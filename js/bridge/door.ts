@@ -30,6 +30,7 @@ import {
 import { frameId } from "../shared/wake.ts";
 import { Backlog } from "./backlog.ts";
 import { CFG } from "./config.ts";
+import { ReleasedFrames } from "./door-released.ts";
 import { registerDoor, unregisterDoor } from "./door-wake.ts";
 import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfiles.ts";
 import { HintAsks } from "./doorhints.ts";
@@ -62,7 +63,10 @@ export interface ChannelEvent {
   code?: number;
   version?: string;
   buffered?: number;
-  /** kind="attached": the seat's delivered-memory file. */
+  /**
+   * kind="attached": this seat's delivered-memory file — the watchdog reads it instead of
+   * deriving the path (it does not know the server).
+   */
   seen?: string;
   /** kind="stale": frames received while unheard or replayed, judged by the watchdog (shared/stalebatch.ts); kind="backlog": shown frames by received_at. */
   frames?: Frame[];
@@ -106,7 +110,10 @@ export interface ChannelEvent {
    * block that closes the wake's text (hints.ts); absent — none open, or an older bridge.
    */
   hints?: string;
-  /** kind="asks": the first word to an attaching client; the ring waits for its answer. */
+  /**
+   * kind="asks", the door's first word to an attaching client: it reads its clients — one that
+   * shows the hints says so (hints.ts), and the ring waits for that answer.
+   */
   hintsAsked?: true;
   /** kind="stopped": the close reason as the service named it (`revoked:person`, `revoked:self`). */
   reason?: string;
@@ -131,13 +138,17 @@ export class Door {
   readonly clients = new Set<Socket>();
   /** Called when a local client leaves (bbwake.ts takes over what it did not deliver). */
   readonly onGone = new Set<() => void>();
-  readonly onClient = new Set<() => Promise<void> | undefined>();
-  /** In-process readers hear every event a watchdog socket would. */
+  /**
+   * In-process readers of what this door gives out (the bridge's own wake consumers, not
+   * local clients): they hear every event a watchdog socket would, without a socket.
+   */
   readonly taps = new Set<(ev: ChannelEvent) => void>();
+  readonly taken = new Set<(id: string) => boolean>();
   /** Its clients' word on the missed hints, and the ring's wait for it (doorhints.ts). */
   readonly hints = new HintAsks();
   /** Clients attached while the orders read after a hello is not through: their ring waits for it (ordergate.ts). */
   private readonly attaching = new Set<Socket>();
+  readonly released = new ReleasedFrames(this.clients, this.attaching, (id) => this.marks(id));
   readonly ring: { raw: string; frame: Frame | null }[] = [];
   /** Delivered frames — the same memory the exit watchdog reads (../shared/seen.ts). */
   seen: Set<string>;
@@ -192,7 +203,6 @@ export class Door {
     this.seen = seenIds(this.seenPath);
     this.retirements = new GraphRetirements(this.seenPath);
   }
-
   /** Receipt reconciliation precedes even a room copy of an old graph event. */
   approveGraph(raw: string, frame: Frame | null): boolean {
     if (frame && isGraphInbox(frame) && this.blockedGraph.length) {
@@ -213,30 +223,24 @@ export class Door {
       return true; // a broken graph ledger must not block ordinary words
     }
   }
-
   /** A seat keeps its delivered memory per server beyond the bridge; the "env" standing's memory dies with it. */
   get persistent(): boolean {
     return this.key !== ENV_KEY;
   }
-
   get seenPath(): string {
     return seenFilePathOf(this.authDir, this.key, this.persistent ? this.serverUrl : "");
   }
-
   get socketPath(): string {
     return socketPathOf(this.authDir, this.key);
   }
-
   /** The socket at the path is this door's, not one a successor laid over it. */
   get ownsSocket(): boolean {
     return !!this.stamps.sock && stampOf(this.socketPath) === this.stamps.sock;
   }
-
   push(raw: string, frame: Frame | null): void {
     this.ring.push({ raw, frame });
     if (this.ring.length > RING) this.ring.shift();
   }
-
   /** Message debt can outlive the socket that accepted it. Do not copy its hello. */
   unmarkedMessages(excluded: ReadonlySet<string> = new Set()): { raw: string; frame: Frame }[] {
     return this.ring
@@ -247,10 +251,8 @@ export class Door {
         return !excluded.has(id) && !this.marks(id);
       });
   }
-
   /** Connected local clients past the initial attach gate (#15067). */
   readyClients = (): number => [...this.clients].filter((c) => !this.attaching.has(c)).length;
-
   broadcast(ev: ChannelEvent): void {
     const out = stampHints(ev); // a wake: the hints still open (hints.ts), stamped once
     for (const tap of this.taps) {
@@ -270,19 +272,24 @@ export class Door {
       }
     }
   }
-
   /** A new listener gets only undelivered frames, then joins live delivery. */
-  replay(put: (ev: ChannelEvent) => void, attached?: (buffered: number) => void): void {
+  replay(
+    put: (ev: ChannelEvent) => void,
+    attached?: (buffered: number) => void,
+    extra: typeof this.ring = [],
+  ): void {
     // The delivering client marks the ring (the file is reread). Frames held in a room
     // batch or at the gate come with that batch; a superseded tact is folded (#6569).
     const folded = foldedTacts(this.ring.map((r) => r.frame));
     for (const f of folded) if (f.id) noteSeen(this.seenPath, String(f.id), this.seen);
     const gated = heldIds();
-    const candidates = this.ring
+    const extraIds = new Set(extra.map(frameId));
+    const candidates = [...extra, ...this.ring.filter((entry) => !extraIds.has(frameId(entry)))]
       .filter(
-        ({ frame }) =>
+        ({ frame, raw }) =>
           frame?.type !== "message" ||
           (!folded.has(frame) &&
+            ![...this.taken].some((holds) => holds(frameId({ frame, raw }))) &&
             !this.marks(String(frame.id ?? "")) &&
             !this.roomBatch.holds(frame) &&
             !gated.has(String(frame.id ?? ""))),
@@ -311,7 +318,6 @@ export class Door {
       if (!countOnly(frame)) send({ kind: "frame", raw, frame, marks: deliveryKeys(frame) });
     }
   }
-
   open(): void {
     const path = this.socketPath;
     const key = this.key;
@@ -336,6 +342,7 @@ export class Door {
     const gone = bindScope((sock: Socket): void => {
       this.clients.delete(sock);
       this.attaching.delete(sock);
+      this.released.take(sock);
       this.hints.gone(sock);
       for (const fn of this.onGone) fn();
     });
@@ -348,18 +355,10 @@ export class Door {
       this.hints.ask(sock); // whether it shows the hints — before the ring (doorhints.ts)
       // While the gate is closed the ring waits, then goes before what the gate held (ordergate.ts).
       this.attaching.add(sock);
-      const waits: Promise<void>[] = [];
-      for (const fn of this.onClient) {
-        try {
-          const wait = fn();
-          if (wait) waits.push(wait);
-        } catch {}
-      }
-      const resume = bindScope(() => whenOrdersRead(() => replay(sock)));
-      if (waits.length) void Promise.allSettled(waits).then(resume);
-      else resume();
+      whenOrdersRead(() => replay(sock));
     });
     const replay = (sock: Socket): void => {
+      const extra = this.released.take(sock);
       this.attaching.delete(sock);
       if (this.closed || sock.destroyed) return;
       this.replay(
@@ -368,6 +367,7 @@ export class Door {
           void sock.write(
             JSON.stringify({ kind: "attached", key, buffered, seen: this.seenPath }) + "\n",
           ),
+        extra,
       );
       // Seat taken and the watchdog re-armed: silence would read as hearing.
       const late = this.hooks.lateEvent();
@@ -430,12 +430,10 @@ export class Door {
     );
     this.aliasServers.push(a);
   }
-
   flushBatches(): void {
     this.backlog.flushNow();
     this.roomBatch.flushNow();
   }
-
   /** The owner's stop (stophold.ts): unsent batches are dropped, not flushed; how many frames. */
   dropBatches(): number {
     const blocked = this.blockedGraph.splice(0).length;
@@ -446,7 +444,6 @@ export class Door {
     }
     return this.backlog.drop() + this.roomBatch.drop() + blocked;
   }
-
   /** Close the door: clients, server, key and socket files. Idempotent (#5831). */
   close(): void {
     // An undelivered batch goes out now rather than being lost silently; then the door is closed.
@@ -460,8 +457,9 @@ export class Door {
       } catch {}
     }
     this.clients.clear();
-    this.onClient.clear();
     this.taps.clear();
+    this.taken.clear();
+    this.released.clear();
     this.hints.clear();
     if (this.freshen) clearInterval(this.freshen);
     const srv = this.server;

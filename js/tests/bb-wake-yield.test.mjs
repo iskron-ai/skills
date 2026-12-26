@@ -1,3 +1,4 @@
+// Frame ownership between BB wake and its watchdog (graph @nks/nks-dev, #14957, #5428).
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
@@ -12,7 +13,7 @@ import { BUILT_BRIDGE } from "./built.mjs";
 import { sleep, waitFor, withMux } from "./mux-kit.mjs";
 import { removeDir } from "./teardown-kit.mjs";
 
-for (const mode of ["waiting", "in-flight", "abandoned"]) {
+for (const mode of ["waiting", "in-flight", "abandoned", "failure", "burst", "burst-failure"]) {
   test(`BB wake yields to an attaching client: ${mode}`, async () => {
     const box = mkdtempSync(join(tmpdir(), "bb-yield-"));
     const cli = join(box, "bb");
@@ -27,13 +28,13 @@ const fs = require("node:fs");
 const busy = ${JSON.stringify(busy)}, started = ${JSON.stringify(started)}, release = ${JSON.stringify(release)}, log = ${JSON.stringify(log)};
 if (process.argv[3] === "show") { fs.writeFileSync(started + ".show", ""); console.log(JSON.stringify({thread:{status:fs.existsSync(busy) ? "active" : "idle"}})); }
 else if (process.argv[3] === "wait") { const t = setInterval(() => { if (!fs.existsSync(busy)) { clearInterval(t); process.exit(0); } }, 20); }
-else { let msg = ""; process.stdin.on("data", c => msg += c); process.stdin.on("end", () => { fs.writeFileSync(started, ""); const send = () => { fs.appendFileSync(log, JSON.stringify(msg) + "\\n"); process.exit(0); }; if (${mode === "in-flight"}) { const t = setInterval(() => { if (fs.existsSync(release)) { clearInterval(t); send(); } }, 20); } else send(); }); }
+else { let msg = ""; process.stdin.on("data", c => msg += c); process.stdin.on("end", () => { fs.writeFileSync(started, ""); const send = () => { if (${mode.includes("failure")}) process.exit(1); fs.appendFileSync(log, JSON.stringify(msg) + "\\n"); process.exit(0); }; if (${mode === "in-flight" || mode === "failure" || mode === "burst-failure"}) { const t = setInterval(() => { if (fs.existsSync(release)) { clearInterval(t); send(); } }, 20); } else send(); }); }
 `,
       { mode: 0o755 },
     );
     const tells = () =>
       existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map(JSON.parse) : [];
-    if (mode !== "in-flight") writeFileSync(busy, "");
+    if (mode !== "in-flight" && mode !== "failure") writeFileSync(busy, "");
     try {
       await withMux(async ({ dir, mux, session }) => {
         const name = "yield-seat";
@@ -54,10 +55,15 @@ else { let msg = ""; process.stdin.on("data", c => msg += c); process.stdin.on("
         );
         let sock;
         try {
-          mux.say(name, "yielded word", "yield-frame");
+          const words = Array.from(
+            { length: mode.startsWith("burst") ? 25 : 1 },
+            (_, i) => `yielded word ${String(i).padStart(2, "0")} end`,
+          );
+          for (const [i, word] of words.entries()) mux.say(name, word, `yield-frame-${i}`);
           await waitFor(
             "bridge has queued or started the tell",
-            () => existsSync(mode === "in-flight" ? started : `${started}.show`),
+            () =>
+              existsSync(mode === "in-flight" || mode === "failure" ? started : `${started}.show`),
             10000,
           );
           if (mode === "abandoned") {
@@ -78,26 +84,30 @@ else { let msg = ""; process.stdin.on("data", c => msg += c); process.stdin.on("
                 name,
               },
             ]);
-            if (mode === "waiting")
-              await waitFor("plugin delivers", () => count(wakes, "yielded word") > 0, 10000);
-            else {
+            if (mode === "in-flight" || mode === "failure") {
               await sleep(800);
               writeFileSync(release, "");
             }
           }
-          if (mode !== "in-flight") unlinkSync(busy);
+          if (existsSync(busy)) unlinkSync(busy);
+          if (mode === "burst-failure") {
+            await waitFor("tell starts", () => existsSync(started), 10000);
+            writeFileSync(release, "");
+          }
           await waitFor(
             "one delivery",
-            () => count([...tells(), ...wakes], "yielded word") > 0,
+            () => words.every((word) => count([...tells(), ...wakes], word) > 0),
             10000,
           );
           await sleep(3500);
-          assert.equal(
-            count([...tells(), ...wakes], "yielded word"),
-            1,
-            `bridge ${JSON.stringify(tells())}; plugin ${JSON.stringify(wakes)}`,
-          );
-          assert.equal(count(wakes, "yielded word"), mode === "waiting" ? 1 : 0);
+          for (const word of words) {
+            assert.equal(
+              count([...tells(), ...wakes], word),
+              1,
+              `bridge ${JSON.stringify(tells())}; plugin ${JSON.stringify(wakes)}`,
+            );
+            assert.equal(count(wakes, word), mode.includes("failure") ? 1 : 0);
+          }
         } finally {
           sock?.destroy();
           await plugin.stopAll();

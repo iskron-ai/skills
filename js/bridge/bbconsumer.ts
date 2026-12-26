@@ -17,6 +17,7 @@ const REGAIN_MS = 2_000;
 export class BbWake {
   private readonly feed: WakeFeed;
   private readonly tap: (ev: ChannelEvent) => void;
+  private readonly holds = (id: string): boolean => this.feed.holds(id);
   readonly door: Door;
   private readonly queue: TellQueue;
   private closed = false;
@@ -53,17 +54,9 @@ export class BbWake {
       if (!this.replaying || ev.kind !== "frame" || ev.frame?.type !== "message") this.event(ev);
     };
     door.taps.add(this.tap);
+    door.taken.add(this.holds);
     door.onGone.add(this.gone);
-    door.onClient.add(this.client);
   }
-
-  private readonly client = (): Promise<void> | undefined => {
-    const dropped = this.queue.drop(this);
-    const pending = this.queue.pendingOrdinary(this.door.key);
-    if (dropped || pending) this.deferred = true;
-    if (pending) return pending.then(() => new Promise<void>((resolve) => setImmediate(resolve)));
-    return undefined;
-  };
 
   /** A client left after a stand-down: unless it re-arms within the grace (a watchdog after
    * its wake), the bridge replays what is still unmarked (died, or a short probe). */
@@ -98,6 +91,16 @@ export class BbWake {
         ...(parts ? { parts } : {}),
         terminal,
         done: (delivered, gone) => {
+          if (!delivered && parts && !this.door.closed && this.door.clients.size) {
+            this.deferred = true; // a client that leaves without printing them hands them back
+            setImmediate(() => {
+              if (!this.door.closed)
+                this.door.released.give([
+                  ...parts.frames.map((frame) => ({ frame, raw: JSON.stringify(frame) })),
+                  ...parts.raw.map((raw) => ({ frame: null, raw })),
+                ]);
+            });
+          }
           if (gone) this.stop(false); // the thread is gone: no more wakes for this door
           done(delivered);
         },
@@ -154,8 +157,8 @@ export class BbWake {
     this.closed = true;
     this.onStop(this);
     this.door.taps.delete(this.tap);
+    this.door.taken.delete(this.holds);
     this.door.onGone.delete(this.gone);
-    this.door.onClient.delete(this.client);
     clearTimeout(this.regain ?? undefined);
     this.regain = null;
     if (!keepQueue) this.discard();
