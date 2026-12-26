@@ -75,7 +75,7 @@ const ROLES_PART_1: readonly RoleSpec[] = [
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then artifact paths, summary per artifact, and concerns.",
         "- Graph is read-only for worker; return graph changes as questions to the caller.",
         "- Stand on your own satellite bridge (`satellite_of`), join the case from the launch line, report progress via `line`, and `leave` when done. If your satellite bridge is unavailable, do not touch the caller's bridge; report it on `NODES:`.",
-        "- Follow Red-before-code from reality-audit before coding. Never interpolate multiline text or special characters into shell arguments — write via a file and reread before push. Inspect actual produced files/diffs before reporting. Do not spawn subagents.",
+        "- Before editing, name and run the probe that exposes the defect. Report its failure or explain why it could not fail. Never interpolate multiline text or special characters into shell arguments — write via a file and reread before push. Inspect actual produced files/diffs before reporting. Do not spawn subagents.",
       ].join("\n"),
     },
   },
