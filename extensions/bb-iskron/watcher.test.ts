@@ -8,6 +8,8 @@ import {
   extractThreadIdFromCwd,
   isValidStandingKey,
   parseStandingKey,
+  readSeats,
+  type SeatState,
 } from "./bridge.ts";
 import { WatcherManager, type WakeOutbox, type WatchBinding } from "./watcher.ts";
 
@@ -325,4 +327,133 @@ test("a frame printed by a watchdog killed before it exited (SIGTERM on stop) is
     rmSync(dir, { recursive: true, force: true });
   }
   assert.deepEqual([...outbox.kept.values()].map((h) => h.payload), ["printed, then killed"]);
+});
+
+test("the bridge's status tells a sleeping seat from one that is over, and never guesses (#14957)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bb-iskron-test-"));
+  const bridgePath = join(dir, "status.mjs");
+  const at = (name: string, realm = "@nks/nks-dev") => ({ name, realm, karta: "931" });
+  const states = async (status: unknown): Promise<Record<string, SeatState>> => {
+    writeFileSync(bridgePath, `process.stdout.write(${JSON.stringify(JSON.stringify(status))});`);
+    const { stateOf } = await readSeats(process.execPath, bridgePath);
+    return Object.fromEntries(
+      ["live", "parked", "leaving", "record", "short", "none"].map((n) => [n, stateOf(`${n}--931--_nks_nks-dev`)]),
+    );
+  };
+  const sessions = [
+    { attached: true, harness: "antigravity-client", places: [at("live")] },
+    { attached: false, harness: "antigravity-client", places: [at("leaving")] },
+    { attached: false, harness: "parked", places: [at("parked"), at("live")] },
+  ];
+  const disk_only = [at("record"), { ...at("short", "nks-dev"), karta: 931 }];
+  const listed = { live: "live", parked: "asleep", leaving: "waiting" };
+  try {
+    const whole = { snapshot_available: true, fallback: [], sessions, disk_only };
+    assert.deepEqual(await states(whole), { ...listed, record: "waiting", short: "waiting", none: "gone" });
+    const unsure = { ...listed, record: "unknown", short: "unknown", none: "unknown" };
+    assert.deepEqual(await states({ ...whole, fallback: [{ pid: 1 }] }), unsure, "a bridge past the daemon");
+    assert.deepEqual(await states({ ...whole, snapshot_available: false }), unsure, "no snapshot");
+    assert.deepEqual(await states({ sessions }), unsure, "an older bridge");
+    const none = async (over: object): Promise<SeatState | undefined> =>
+      (await states({ ...whole, sessions: [], disk_only: [], ...over })).none;
+    const other = { attached: true, harness: "x", places: [at("none", "@other/project")] };
+    assert.equal(await none({ sessions: [other] }), "gone", "the same name in another graph");
+    assert.equal(await none({ disk_only: [at("none", "other")] }), "gone", "another graph's bare slug");
+    assert.equal(await none({ disk_only: [at("none", "r5")] }), "waiting", "rN may be this graph");
+    // A binding under a key of an earlier build, its seat since written by the full graph.
+    await states(whole);
+    const { stateOf } = await readSeats(process.execPath, bridgePath);
+    assert.deepEqual(
+      ["_nks_nks-dev", "nks-dev", "r5", "dev", "_other_nks-dev"].map((g) => stateOf(`live--931--${g}`)),
+      ["live", "live", "live", "gone", "gone"],
+    );
+    const record = at("none");
+    assert.equal(await none({ disk_only: [{ ...record, expired: false }] }), "waiting");
+    assert.equal(await none({ disk_only: [{ ...record, expired: true }] }), "gone", "nobody returns by it");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("temporary unknown seat states do not interrupt sleep", async () => {
+  const states: string[] = [];
+  const warnings: string[] = [];
+  let looks = 0;
+  const manager = new WatcherManager(
+    { ...FAST, bridgePath: "/nonexistent/bridge.mjs", restMs: 20 },
+    {
+      onWake: async () => {},
+      seatState: async () => {
+        looks++;
+        return looks === 2 || looks === 3 ? "unknown" : "asleep";
+      },
+      onStateChange: (state) => states.push(state.status),
+      log: { info: () => {}, warn: (msg) => warnings.push(msg), error: () => {} },
+    },
+  );
+  try {
+    manager.sync([BINDING]);
+    await until("four seat looks", () => looks >= 4);
+    assert.deepEqual(states, ["starting", "asleep"]);
+    assert.equal(manager.getState(BINDING.standingKey)?.status, "asleep");
+    assert.deepEqual(warnings, []);
+  } finally {
+    await manager.stopAll();
+  }
+});
+
+test("three consecutive unknown seat states during sleep retry the door", async () => {
+  let looks = 0;
+  const doorLooks: number[] = [];
+  const manager = new WatcherManager(
+    { ...FAST, bridgePath: "/nonexistent/bridge.mjs", restMs: 20 },
+    {
+      onWake: async () => {},
+      seatState: async () => (++looks === 1 ? "asleep" : "unknown"),
+      onStateChange: (state) => {
+        if (state.status === "starting" && state.pid !== null) doorLooks.push(looks);
+      },
+    },
+  );
+  try {
+    manager.sync([BINDING]);
+    await until("door attempt", () => doorLooks.length > 0);
+    assert.equal(doorLooks[0], 4);
+  } finally {
+    await manager.stopAll();
+  }
+});
+
+test("a seat that is over keeps its binding while a printed frame is still owed (#14957)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bb-iskron-test-"));
+  const outbox = testOutbox();
+  outbox.hold(BINDING, "owed");
+  let accepts = false;
+  const gone: string[] = [];
+  const manager: WatcherManager = new WatcherManager(
+    { ...FAST, bridgePath: join(dir, "never-run.mjs"), restMs: 20 },
+    {
+      outbox,
+      onWake: async () => {
+        if (!accepts) throw new Error("bb send 503");
+      },
+      seatState: async () => "gone",
+      onGone: (b) => {
+        gone.push(b.standingKey);
+        manager.stopKey(b.standingKey);
+      },
+    },
+  );
+  try {
+    manager.sync([BINDING]);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual(gone, []);
+    accepts = true;
+    await until("the binding gone", () => gone.length > 0);
+    assert.equal(outbox.kept.size, 0);
+    assert.deepEqual(manager.getStates(), []);
+  } finally {
+    await manager.stopAll();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

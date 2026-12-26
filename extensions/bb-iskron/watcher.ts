@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import type { SeatState } from "./bridge.ts";
 import { bridgeJoin, PARTS_ENV } from "./parts.ts";
 import { DeliveryPump } from "./pump.ts";
 
@@ -10,7 +11,7 @@ export interface WatchBinding {
   name: string;
 }
 
-export type WatcherStatus = "starting" | "listening" | "delivering" | "reconnecting" | "stopped";
+export type WatcherStatus = "starting" | "listening" | "delivering" | "asleep" | "reconnecting" | "stopped";
 
 export interface WatcherRuntimeState {
   standingKey: string;
@@ -32,6 +33,8 @@ export interface WatcherConfig {
   /** How often a busy thread with kept frames is looked at again (pump.ts). */
   holdMs?: number;
   respawnDelayMs?: number;
+  /** How often a seat without a door is asked about again. */
+  restMs?: number;
   maxOutputBytes?: number;
   killGraceMs?: number;
 }
@@ -74,6 +77,10 @@ export interface WatcherCallbacks {
   onWake: (binding: WatchBinding, text: string, caption: string | null) => Promise<boolean | void>;
   /** Whether the thread takes a wake now; false holds its frames (pump.ts). */
   ready?: (binding: WatchBinding) => Promise<boolean>;
+  /** What the bridge says of the seat; without it every silent door is retried. */
+  seatState?: (binding: WatchBinding, signal: AbortSignal) => Promise<SeatState>;
+  /** The seat is over and nothing kept for it is owed: its binding goes. */
+  onGone?: (binding: WatchBinding) => void;
   outbox?: WakeOutbox;
   onStateChange?: (state: WatcherRuntimeState) => void;
   log?: {
@@ -85,6 +92,9 @@ export interface WatcherCallbacks {
 
 const DEFAULT_BACKOFF_MS = [2_000, 5_000, 15_000, 30_000] as const;
 const DEFAULT_RESPAWN_DELAY_MS = 250;
+const DEFAULT_REST_MS = 15_000;
+/** Consecutive looks before treating a seat as gone or retrying an unknown state. */
+const UNCERTAIN_LOOKS = 3;
 /** Above the longest line the bridge gives as parts (a million signs, js/shared/wakeparts.ts). */
 const DEFAULT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_KILL_GRACE_MS = 2_000;
@@ -245,6 +255,7 @@ export class WatcherManager {
     const killGraceMs = this.config.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
     let failures = 0;
 
+    await this.rest(entry);
     while (!entry.abort.signal.aborted && !this.disposed) {
       const cfg = this.config;
       const args = [cfg.bridgePath, "watchdog-exit", entry.binding.standingKey, "--lang", cfg.lang];
@@ -262,6 +273,12 @@ export class WatcherManager {
         failures = 0;
         this.setState(entry, { status: "starting", pid: null, lastExitCode: 0 });
         await sleepAbortable(respawnDelayMs, entry.abort.signal);
+        continue;
+      }
+
+      // No door because the seat sleeps or is over: nothing to retry and nothing to alarm about.
+      if (await this.rest(entry)) {
+        failures = 0;
         continue;
       }
 
@@ -288,6 +305,34 @@ export class WatcherManager {
 
       await sleepAbortable(delayMs, entry.abort.signal);
     }
+  }
+
+  /**
+   * Wait out a seat that has no door (graph @nks/nks-dev, #14957): asleep, the bridge's daemon
+   * wakes its thread and keeps its frames; back, they come by the door. false — it had no need to.
+   */
+  private async rest(entry: ManagedWatcher): Promise<boolean> {
+    const { seatState, onGone } = this.callbacks;
+    if (!seatState) return false;
+    const { signal } = entry.abort;
+    let gone = 0;
+    let unknown = 0;
+    for (let rested = false; !signal.aborted; rested = true) {
+      const state = await seatState(entry.binding, signal).catch((): SeatState => "unknown");
+      if (signal.aborted) break;
+      if (state === "live") return rested;
+      unknown = state === "unknown" ? unknown + 1 : 0;
+      gone = state === "gone" ? gone + 1 : 0;
+      if (state === "unknown" && (!rested || unknown >= UNCERTAIN_LOOKS)) return rested;
+      if (gone >= UNCERTAIN_LOOKS && !this.outbox.pending(entry.binding).length) {
+        onGone?.(entry.binding);
+        if (signal.aborted) break;
+      }
+      if (entry.state.status !== "asleep")
+        this.setState(entry, { status: "asleep", pid: null, lastError: null });
+      await sleepAbortable(this.config.restMs ?? DEFAULT_REST_MS, signal);
+    }
+    return true;
   }
 
   private spawnOnce(

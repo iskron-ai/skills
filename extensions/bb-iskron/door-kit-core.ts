@@ -1,6 +1,6 @@
 // The stand-in core of door-kit.ts: it does what control.json of the probe says and logs its calls.
 export const CORE = `// VERSION 99.1.0
-import { appendFileSync, copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = process.env.DOOR_KIT;
@@ -17,7 +17,7 @@ else {
     for (const l of c.out ?? []) say(l);
     if (c.words) process.stderr.write(c.words + "\\n");
     const home = join(process.env.HOME, ".iskron-bridge", "iskron-bridge.mjs");
-    if (c.lays && !argv.includes("--plan") && self !== home) { mkdirSync(dirname(home), { recursive: true }); copyFileSync(self, home); }
+    if (c.lays && !argv.includes("--plan") && self !== home) { mkdirSync(dirname(home), { recursive: true }); copyFileSync(self, home + ".new"); renameSync(home + ".new", home); }
     if (c.hangs) setInterval(() => {}, 1000);
     else process.exitCode = c.exit ?? 0;
   } else if (argv[0] === "login") {

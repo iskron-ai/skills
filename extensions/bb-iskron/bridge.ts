@@ -68,7 +68,26 @@ export function extractThreadIdFromCwd(cwd: string): string | null {
   return match?.[1] ?? null;
 }
 
+/**
+ * What the bridge says of a bound seat (graph @nks/nks-dev, #14957): `live` — a session holds its
+ * door; `asleep` — the daemon holds it while BB keeps its thread unloaded, and wakes the thread
+ * itself; `waiting` — only its hold record is left, its session may come back; `gone` — no trace;
+ * `unknown` — the bridge did not say.
+ */
+export type SeatState = "live" | "asleep" | "waiting" | "gone" | "unknown";
+
+/** The harness a parked seat is listed under (js/bridge/dshpark.ts parkSnapshots). */
+const PARKED = "parked";
+
+export interface MachineSeats {
+  places: BridgePlace[];
+  stateOf: (standingKey: string) => SeatState;
+}
+
 interface RawBridgeStatus {
+  snapshot_available?: boolean;
+  fallback?: unknown[];
+  disk_only?: Array<{ name?: string; realm?: string; karta?: string | number; expired?: boolean }>;
   sessions?: Array<{
     attached?: boolean;
     harness?: string;
@@ -92,6 +111,57 @@ export async function listBridgePlaces(
   bridgePath: string,
   signal?: AbortSignal,
 ): Promise<BridgePlace[]> {
+  return (await readSeats(nodeBin, bridgePath, signal)).places;
+}
+
+/** Whether two graphs, as keys write them, may be one. Earlier builds wrote a graph short, a bare
+ * slug or rN, and the bridge still serves a seat's door by such a key (js/bridge/holdcanon.ts); rN
+ * tells no slug, so it may be any. Two full ones (@owner/slug) are one only when equal. */
+function mayBeOneGraph(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b || [a, b].some((g) => /^r?\d+$/u.test(g))) return true;
+  const full = (g: string): boolean => g.startsWith("_");
+  return full(a) !== full(b) && (full(a) ? a.endsWith(`_${b}`) : b.endsWith(`_${a}`));
+}
+
+/** The state of each seat the status names; a key that matches nothing whole is looked up among
+ * the seats of its name and role whose graph may be the same before it is called gone. */
+function seatStates(status: RawBridgeStatus): (standingKey: string) => SeatState {
+  const exact = new Map<string, SeatState>();
+  const loose: Array<{ seat: string; realm: string; state: SeatState }> = [];
+  const note = (p: { name?: string; realm?: string; karta?: string | number }, state: SeatState): void => {
+    const seat = `${p.name ?? ""}--${normalizeKarta(String(p.karta ?? ""))}`;
+    const realm = normalizeRealmForKey(p.realm ?? "");
+    const key = `${seat}--${realm}`;
+    if (!exact.has(key)) exact.set(key, state);
+    loose.push({ seat, realm, state });
+  };
+  const sessions = status.sessions ?? [];
+  const each = (pick: (s: (typeof sessions)[number]) => boolean, state: SeatState): void => {
+    for (const s of sessions) if (pick(s)) for (const p of s.places ?? []) note(p, state);
+  };
+  each((s) => s.attached === true, "live");
+  each((s) => s.harness === PARKED, "asleep");
+  each(() => true, "waiting"); // its process left, the daemon has not judged the end yet
+  // A bridge past the daemon holds a door the snapshot does not list: a record alone says nothing then.
+  const whole =
+    status.snapshot_available === true && Array.isArray(status.disk_only) && !status.fallback?.length;
+  // An expired record is no trace: nobody returns by it, and only a later door sweeps the file.
+  for (const r of status.disk_only ?? []) if (!r.expired) note(r, whole ? "waiting" : "unknown");
+  return (key) => {
+    const at = key.lastIndexOf("--");
+    const [seat, realm] = [key.slice(0, at), key.slice(at + 2)];
+    const near = loose.find((l) => l.seat === seat && mayBeOneGraph(l.realm, realm));
+    return exact.get(key) ?? near?.state ?? (whole ? "gone" : "unknown");
+  };
+}
+
+/** The machine's seats by one `status --json`: the live ones, and what is known of any key. */
+export async function readSeats(
+  nodeBin: string,
+  bridgePath: string,
+  signal?: AbortSignal,
+): Promise<MachineSeats> {
   const raw = await execBounded(
     nodeBin,
     [bridgePath, "status", "--json"],
@@ -132,7 +202,7 @@ export async function listBridgePlaces(
       });
     }
   }
-  return places;
+  return { places, stateOf: seatStates(parsed) };
 }
 
 function execBounded(
