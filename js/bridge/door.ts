@@ -31,7 +31,7 @@ import { frameId } from "../shared/wake.ts";
 import { Backlog } from "./backlog.ts";
 import { CFG } from "./config.ts";
 import { ReleasedFrames, unmarkedMessages } from "./door-released.ts";
-import { registerDoor, unregisterDoor } from "./door-wake.ts";
+import { notifyTaps, registerDoor, unregisterDoor } from "./door-wake.ts";
 import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfiles.ts";
 import { HintAsks } from "./doorhints.ts";
 import { marksOf } from "./fanout.ts";
@@ -257,17 +257,10 @@ export class Door {
   }
   /** Connected local clients past the initial attach gate (#15067). */
   readyClients = (): number => [...this.clients].filter((c) => !this.attaching.has(c)).length;
-  private notifyTaps(out: ChannelEvent): void {
-    for (const tap of this.taps) {
-      try {
-        tap(out);
-      } catch {}
-    }
-  }
   broadcast(ev: ChannelEvent): void {
     const out = stampHints(ev); // a wake: the hints still open (hints.ts), stamped once
     // BB decides whether to send the terminal word after failed writers leave (#15184).
-    if (ev.kind !== "stopped") this.notifyTaps(out);
+    if (ev.kind !== "stopped") notifyTaps(this, out);
     for (const c of this.clients) {
       // A client waiting for its ring gets a frame with it — only a hello reaches here while the gate
       // is closed, and the ring holds it; what the gate holds comes after the ring (ordergate.ts).
@@ -280,7 +273,7 @@ export class Door {
         for (const fn of this.onGone) fn();
       }
     }
-    if (ev.kind === "stopped") this.notifyTaps(out);
+    if (ev.kind === "stopped") notifyTaps(this, out);
   }
   /** A new listener gets only undelivered frames, then joins live delivery. */
   replay(put: (ev: ChannelEvent) => void, attached?: (buffered: number) => void): void {

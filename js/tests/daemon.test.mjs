@@ -2013,7 +2013,7 @@ test("the bridge's own realm list is past --tools: rN into the held graph goes t
       const sat = { realm: "nks-dev", karta: 931, satellite_of: `@tester:${CALLER}` };
       const rs = await stand(s, sat);
       assert.ok(!rs.result?.isError, textOf(rs));
-      process.kill(daemonPids(dir).at(-1), "SIGTERM");
+      process.kill(daemonPids(dir).at(-1), "SIGKILL"); // no handover pause
       await waitFor(
         "the satellite's lost word",
         () =>
@@ -2490,9 +2490,7 @@ test("SIGTERM of the daemon, the place's door up again at the limit: the busy li
   });
 });
 
-// Ревью #291, п.2: спутник на SIGTERM демона отпускается целиком (записи держания
-// у него нет) — и занятость уходит с ним. Сборка b000bde её оставляла.
-test("SIGTERM of the daemon under a satellite: its busy line goes, and its place is revoked", async () => {
+test("SIGTERM of the daemon under a satellite: busy line and seat last until EOF", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const CALLER = "host.repo.opus-5";
     await fake.control({ places: [{ karta: "931", name: CALLER, listening: true }] });
@@ -2512,9 +2510,13 @@ test("SIGTERM of the daemon under a satellite: its busy line goes, and its place
     });
     process.kill(first, "SIGTERM");
     await waitFor("the old daemon gone", () => !alive(first), 30_000);
+    assert.equal(fake.state.status, "спутник пишет");
+    assert.ok(fake.state.places.has(`931:${CALLER}.sub-1`));
+    assert.deepEqual(caseLeaves(fake), []);
+    await endBridge(s);
+    await waitFor("seat released", () => !fake.state.places.has(`931:${CALLER}.sub-1`));
+    await waitFor("busy line cleared", () => fake.state.status === "");
     assert.equal(fake.state.status, "", `the satellite's line is cleared:\n${journalOf(dir)}`);
-    // Потерянное место спутника закрывается (#6593, #6550 п.4): выход из дел и revoke
-    // до выхода демона — не «живой · не слушает».
     assert.ok(
       !fake.state.places.has(`931:${CALLER}.sub-1`),
       `the lost satellite seat is off the board:\n${journalOf(dir)}`,
@@ -2530,10 +2532,8 @@ test("SIGTERM of the daemon under a satellite: its busy line goes, and its place
   });
 });
 
-// Ревью #297, п.1: место спутника на смене демона закрывается — последний снимок
-// расхода, придержанный порогом, ложится до revoke (#6401). Сборка faf654b при
-// передаче не слала его вовсе.
-test("SIGTERM of the daemon under a satellite: the held-back usage snapshot lands before its place is revoked", async () => {
+// The leaving daemon flushes even the last throttled snapshot (#6401).
+test("SIGTERM of the daemon under a satellite: the held-back usage snapshot lands on handover", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const CALLER = "host.repo.opus-5";
     await fake.control({ places: [{ karta: "931", name: CALLER, listening: true }] });
@@ -2546,11 +2546,16 @@ test("SIGTERM of the daemon under a satellite: the held-back usage snapshot land
     assert.equal(first.result?.pushed, true, JSON.stringify(first));
     const held = await s.request("iskron/usage", { tokens: 9000, model: "m2" });
     assert.equal(held.result?.pushed, false, "the gap holds the second snapshot back");
+    const before = fake.state.placeArgs.length;
     const [pid] = daemonPids(dir);
     process.kill(pid, "SIGTERM");
     await waitFor("the old daemon gone", () => !alive(pid), 30_000);
-    assert.ok(!fake.state.places.has(seat), `the seat is revoked:\n${journalOf(dir)}`);
-    const usage = fake.state.placeAttrs.get(seat)?.usage;
+    assert.ok(fake.state.places.has(seat), `the seat survives:\n${journalOf(dir)}`);
+    // The successor registers again with its own attrs. Inspect the outgoing flush itself.
+    const usage = fake.state.placeArgs
+      .slice(before)
+      .find((a) => a.action === "register" && a.name === `${CALLER}.sub-1` && a.attrs?.usage)
+      ?.attrs.usage;
     assert.equal(usage?.tokens, 9000, `${JSON.stringify(usage)}\n${journalOf(dir)}`);
     assert.equal(usage?.model, "m2");
   });
@@ -3152,9 +3157,8 @@ test("a spooled frame of a beside seat that did not come back is not given to th
   });
 });
 
-// Ревью #280 (Opus, п.4), спутник: у спутника записи держания нет — конец демона
-// без преемника обязан стать громким lost и отказом вслух, не молчанием.
-test("SIGTERM of the daemon with a satellite: the lost seat is said and the next call refused", async () => {
+// A crash leaves no handover record for the satellite.
+test("SIGKILL of the daemon with a satellite: the lost seat is said and the next call refused", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
     const CALLER = "host.repo.opus-5";
     await fake.control({ places: [{ karta: "931", name: CALLER, listening: true }] });
@@ -3164,7 +3168,7 @@ test("SIGTERM of the daemon with a satellite: the lost seat is said and the next
     const r = await stand(s, sat);
     assert.ok(!r.result?.isError, textOf(r));
     const [first] = await waitFor("the daemon", () => daemonPids(dir)[0] && daemonPids(dir));
-    process.kill(first, "SIGTERM");
+    process.kill(first, "SIGKILL");
     await waitFor("the successor daemon", () => daemonPids(dir).length === 2, 30_000);
     await waitFor(
       "the word to the harness",
