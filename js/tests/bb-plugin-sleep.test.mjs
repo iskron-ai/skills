@@ -9,6 +9,7 @@ import { test } from "node:test";
 
 import * as bridge from "../../extensions/bb-iskron/bridge.ts";
 import { WatcherManager } from "../../extensions/bb-iskron/watcher.ts";
+import { writeRuns } from "../bridge/orchestra-runs.ts";
 import { count } from "./bb-tell-kit.mjs";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { delay, waitFor } from "./lifeend-kit.mjs";
@@ -18,6 +19,46 @@ const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 const AGY = { client: "antigravity-client" };
 /** Two wakes of one word would both land well within this. */
 const SETTLE_MS = 3_000;
+
+test("Codex without BB_THREAD_ID parks by its confirmed launch pair", async () => {
+  await converse(async (c) => {
+    const pair = { room: "11111111-1111-4111-8111-111111111111", invite: 7 };
+    c.fake.state.structured = true;
+    c.fake.state.futureArgs.iskron_channel = ["spawned_for"];
+    const first = await c.open({ client: "codex", env: { BB_THREAD_ID: "" } });
+    const stood = await c.standIn(first, { spawned_for: pair });
+    assert.ok(!stood.result?.isError, JSON.stringify(stood));
+    const at = new Date().toISOString();
+    writeRuns(c.dir, {
+      codex: {
+        ...pair,
+        realm: "@nks/nks-dev",
+        karta: 931,
+        harness: "codex",
+        state: "raised",
+        standing_id: c.seatId(),
+        at,
+        bb: { thread: "thr_main", provider: "codex", project: "p", dispatched_at: at },
+      },
+    });
+    await c.unload(first);
+    await c.park();
+    assert.equal(c.held().length, 1);
+  });
+});
+
+test("a seat revoked during BB sleep leaves no waiting hold", async () => {
+  await converse(async (c) => {
+    const first = await c.open(AGY);
+    await c.standIn(first);
+    await c.unload(first);
+    await c.park();
+    assert.ok(c.record());
+    await c.fake.control({ ws_close_name: { name: c.name, code: 4001, reason: "revoked:person" } });
+    await waitFor("the parked hold forgotten", () => !c.record(), 5000);
+    assert.deepEqual(c.bb.tells(), []);
+  });
+});
 
 test("agy: the plugin's binding rests while the thread is unloaded, hears again on the same seat, and goes with it", async () => {
   const before = { ...process.env };

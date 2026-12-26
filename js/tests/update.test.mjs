@@ -650,6 +650,20 @@ function runUpdate(h, rel, authDir) {
   });
 }
 
+test("update: an equal-version candidate yields to the published bytes and stays there", async (t) => {
+  const h = home(t);
+  const published = releaseBuildOf(SELF);
+  const rel = await releases(t, `v${MINE}`, { bridge: published });
+  writeFileSync(h.bridgePath, `${published}\n// candidate\n`);
+  const auth = join(h.root, "auth");
+  const r = await runUpdate(h, rel, auth);
+  assert.equal(r.code, 0, r.err);
+  assert.ok(readFileSync(h.bridgePath, "utf8") === published, r.out);
+  const again = await runUpdate(h, rel, auth);
+  assert.equal(again.code, 0, again.err);
+  assert.doesNotMatch(again.out, /положено: .*iskron-bridge\.mjs/);
+});
+
 test("update: fetches the release on demand and reports what was laid where", async (t) => {
   const h = home(t);
   const rel = await releases(t);
@@ -684,7 +698,7 @@ for (const [what, before, laid] of [
 ])
   test(`update at the release's bridge version with ${what} at home: the plugin ${laid ? "is laid" : "is not written"}`, async (t) => {
     const h = home(t);
-    const rel = await releases(t, `v${MINE}`);
+    const rel = await releases(t, `v${MINE}`, { bridge: releaseBuildOf(SELF) });
     const plugins = join(h.root, ".config", "opencode", "plugins");
     mkdirSync(plugins, { recursive: true });
     const plugin = join(plugins, "iskron.js");
