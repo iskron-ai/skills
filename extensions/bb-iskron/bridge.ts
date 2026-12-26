@@ -68,7 +68,26 @@ export function extractThreadIdFromCwd(cwd: string): string | null {
   return match?.[1] ?? null;
 }
 
+/**
+ * What the bridge says of a bound seat (graph @nks/nks-dev, #14957): `live` — a session holds its
+ * door; `asleep` — the daemon holds it while BB keeps its thread unloaded, and wakes the thread
+ * itself; `waiting` — only its hold record is left, its session may come back; `gone` — no trace;
+ * `unknown` — the bridge did not say.
+ */
+export type SeatState = "live" | "asleep" | "waiting" | "gone" | "unknown";
+
+/** The harness a parked seat is listed under (js/bridge/dshpark.ts parkSnapshots). */
+const PARKED = "parked";
+
+export interface MachineSeats {
+  places: BridgePlace[];
+  stateOf: (standingKey: string) => SeatState;
+}
+
 interface RawBridgeStatus {
+  snapshot_available?: boolean;
+  fallback?: unknown[];
+  disk_only?: Array<{ name?: string; realm?: string; karta?: string | number }>;
   sessions?: Array<{
     attached?: boolean;
     harness?: string;
@@ -92,6 +111,41 @@ export async function listBridgePlaces(
   bridgePath: string,
   signal?: AbortSignal,
 ): Promise<BridgePlace[]> {
+  return (await readSeats(nodeBin, bridgePath, signal)).places;
+}
+
+/** The state of each seat the status names; a record may name its graph in a short form, so a key
+ * that matches nothing whole is looked up by name and role before it is called gone. */
+function seatStates(status: RawBridgeStatus): (standingKey: string) => SeatState {
+  const exact = new Map<string, SeatState>();
+  const loose = new Map<string, SeatState>();
+  const note = (p: { name?: string; realm?: string; karta?: string | number }, state: SeatState): void => {
+    const short = `${p.name ?? ""}--${normalizeKarta(String(p.karta ?? ""))}`;
+    const key = `${short}--${normalizeRealmForKey(p.realm ?? "")}`;
+    if (!exact.has(key)) exact.set(key, state);
+    if (!loose.has(short)) loose.set(short, state);
+  };
+  const sessions = status.sessions ?? [];
+  const each = (pick: (s: (typeof sessions)[number]) => boolean, state: SeatState): void => {
+    for (const s of sessions) if (pick(s)) for (const p of s.places ?? []) note(p, state);
+  };
+  each((s) => s.attached === true, "live");
+  each((s) => s.harness === PARKED, "asleep");
+  each(() => true, "waiting"); // its process left, the daemon has not judged the end yet
+  // A bridge past the daemon holds a door the snapshot does not list: a record alone says nothing then.
+  const whole =
+    status.snapshot_available === true && Array.isArray(status.disk_only) && !status.fallback?.length;
+  for (const r of status.disk_only ?? []) note(r, whole ? "waiting" : "unknown");
+  return (key) =>
+    exact.get(key) ?? loose.get(key.split("--").slice(0, 2).join("--")) ?? (whole ? "gone" : "unknown");
+}
+
+/** The machine's seats by one `status --json`: the live ones, and what is known of any key. */
+export async function readSeats(
+  nodeBin: string,
+  bridgePath: string,
+  signal?: AbortSignal,
+): Promise<MachineSeats> {
   const raw = await execBounded(
     nodeBin,
     [bridgePath, "status", "--json"],
@@ -132,7 +186,7 @@ export async function listBridgePlaces(
       });
     }
   }
-  return places;
+  return { places, stateOf: seatStates(parsed) };
 }
 
 function execBounded(

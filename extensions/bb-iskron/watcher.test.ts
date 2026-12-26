@@ -8,6 +8,8 @@ import {
   extractThreadIdFromCwd,
   isValidStandingKey,
   parseStandingKey,
+  readSeats,
+  type SeatState,
 } from "./bridge.ts";
 import { WatcherManager, type WakeOutbox, type WatchBinding } from "./watcher.ts";
 
@@ -325,4 +327,68 @@ test("a frame printed by a watchdog killed before it exited (SIGTERM on stop) is
     rmSync(dir, { recursive: true, force: true });
   }
   assert.deepEqual([...outbox.kept.values()].map((h) => h.payload), ["printed, then killed"]);
+});
+
+test("the bridge's status tells a sleeping seat from one that is over, and never guesses (#14957)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bb-iskron-test-"));
+  const bridgePath = join(dir, "status.mjs");
+  const at = (name: string, realm = "@nks/nks-dev") => ({ name, realm, karta: "931" });
+  const states = async (status: unknown): Promise<Record<string, SeatState>> => {
+    writeFileSync(bridgePath, `process.stdout.write(${JSON.stringify(JSON.stringify(status))});`);
+    const { stateOf } = await readSeats(process.execPath, bridgePath);
+    return Object.fromEntries(
+      ["live", "parked", "leaving", "record", "short", "none"].map((n) => [n, stateOf(`${n}--931--_nks_nks-dev`)]),
+    );
+  };
+  const sessions = [
+    { attached: true, harness: "antigravity-client", places: [at("live")] },
+    { attached: false, harness: "antigravity-client", places: [at("leaving")] },
+    { attached: false, harness: "parked", places: [at("parked"), at("live")] },
+  ];
+  const disk_only = [at("record"), { ...at("short", "nks-dev"), karta: 931 }];
+  const listed = { live: "live", parked: "asleep", leaving: "waiting" };
+  try {
+    const whole = { snapshot_available: true, fallback: [], sessions, disk_only };
+    assert.deepEqual(await states(whole), { ...listed, record: "waiting", short: "waiting", none: "gone" });
+    const unsure = { ...listed, record: "unknown", short: "unknown", none: "unknown" };
+    assert.deepEqual(await states({ ...whole, fallback: [{ pid: 1 }] }), unsure, "a bridge past the daemon");
+    assert.deepEqual(await states({ ...whole, snapshot_available: false }), unsure, "no snapshot");
+    assert.deepEqual(await states({ sessions }), unsure, "an older bridge");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a seat that is over keeps its binding while a printed frame is still owed (#14957)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bb-iskron-test-"));
+  const outbox = testOutbox();
+  outbox.hold(BINDING, "owed");
+  let accepts = false;
+  const gone: string[] = [];
+  const manager: WatcherManager = new WatcherManager(
+    { ...FAST, bridgePath: join(dir, "never-run.mjs"), restMs: 20 },
+    {
+      outbox,
+      onWake: async () => {
+        if (!accepts) throw new Error("bb send 503");
+      },
+      seatState: async () => "gone",
+      onGone: (b) => {
+        gone.push(b.standingKey);
+        manager.stopKey(b.standingKey);
+      },
+    },
+  );
+  try {
+    manager.sync([BINDING]);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual(gone, []);
+    accepts = true;
+    await until("the binding gone", () => gone.length > 0);
+    assert.equal(outbox.kept.size, 0);
+    assert.deepEqual(manager.getStates(), []);
+  } finally {
+    await manager.stopAll();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

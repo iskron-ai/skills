@@ -27,6 +27,7 @@ import {
   listBridgePlaces,
   normalizeKarta,
   parseStandingKey,
+  readSeats,
   type BridgePlace,
 } from "./bridge.ts";
 import { WatcherManager, type WatchBinding } from "./watcher.ts";
@@ -258,6 +259,15 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     {
       onWake: deliverWakeup,
       ready: takesWake,
+      seatState: async ({ standingKey }, signal) => {
+        const bridgePath = (await settings.get()).bridgePath.trim() || DEFAULT_BRIDGE_PATH;
+        return (await readSeats(resolveNodeBin(), bridgePath, signal)).stateOf(standingKey);
+      },
+      onGone: ({ standingKey, threadId }) => {
+        if (!stmtDeleteBinding.run(standingKey, threadId).changes) return;
+        manager.stopKey(standingKey);
+        bb.log.info(`let go of ${standingKey}: the bridge has no such seat any more`);
+      },
       onStateChange: (state) => {
         if (state.status === "reconnecting" && state.lastError) {
           try {
@@ -712,7 +722,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
                 pid: rt?.pid ?? null,
                 wakeCount: row.wake_count,
                 lastWakeAt: row.last_wake_at_ms ? new Date(row.last_wake_at_ms).toISOString() : null,
-                lastError: rt?.lastError ?? row.last_error,
+                lastError: rt ? rt.lastError : row.last_error,
               };
             });
             if (input.options.json) {
@@ -796,7 +806,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
               karta: r.karta,
               status: manager.getState(r.standing_key)?.status ?? "stopped",
               wakeCount: r.wake_count,
-              lastError: manager.getState(r.standing_key)?.lastError ?? r.last_error,
+              lastError: (manager.getState(r.standing_key) ?? { lastError: r.last_error }).lastError,
             })),
           },
           null,

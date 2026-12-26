@@ -31,19 +31,23 @@ async function onBb(
     sent: Sent[];
     logs: string[];
     attach: (key: string, thread: string) => Promise<string>;
+    list: () => Promise<Array<{ standingKey: string; status: string; lastError: string | null }>>;
     start: () => void;
   }) => Promise<void>,
+  /** The rest of the bridge's status: what a bridge that names sleeping seats and records adds. */
+  more: { sessions?: unknown[]; [k: string]: unknown } = {},
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "bb-iskron-server-"));
   const bridgePath = join(dir, "bridge.mjs");
   const status = {
-    sessions: seats.map((s) => ({
+    ...more,
+    sessions: [...seats.map((s) => ({
       attached: true,
       harness: s.harness,
       bb_thread_id: s.thread,
       cwd: dir,
       places: [{ name: s.name, realm: "@nks/nks-dev", karta: "931", listening: true, orchestra: false }],
-    })),
+    })), ...(more.sessions ?? [])],
   };
   writeFileSync(
     bridgePath,
@@ -103,6 +107,8 @@ else { process.stderr.write("listening on it\\n"); setInterval(() => {}, 1000); 
       logs,
       attach: async (standing_key, threadId) =>
         String(await tool!.execute({ action: "attach", standing_key }, { threadId, signal: abort.signal })),
+      list: async () =>
+        JSON.parse(String(await tool!.execute({ action: "list" }, { signal: abort.signal }))).bindings,
       start: () => void (running = service!(abort.signal)),
     });
   } finally {
@@ -212,4 +218,34 @@ test("a repeat kept after the seat was let go (a watcher killed as it printed) g
     await until("the late repeat dropped", () => kept(db).length === 0);
     assert.deepEqual(sent, []);
   });
+});
+
+test("a bound seat its bridge holds asleep rests with no error; one the bridge names nowhere is let go (#14957)", async () => {
+  const place = (name: string) => ({ name, realm: "@nks/nks-dev", karta: "931" });
+  await onBb(
+    [],
+    async ({ db, logs, list, start }) => {
+      for (const name of ["asleep", "record", "over"]) bind(db, name, `thr_${name}`);
+      db.exec("UPDATE bindings SET last_error = 'an error of an earlier life'");
+      start();
+      let rows = await list();
+      for (const end = Date.now() + 10_000; rows.some((r) => r.status !== "asleep") && Date.now() < end; ) {
+        await new Promise((r) => setTimeout(r, 50));
+        rows = await list();
+      }
+      assert.deepEqual(rows.map((r) => [r.status, r.lastError]), Array(3).fill(["asleep", null]));
+      // Three looks 15 s apart.
+      for (const end = Date.now() + 45_000; bound(db).length === 3 && Date.now() < end; )
+        await new Promise((r) => setTimeout(r, 200));
+      assert.deepEqual(bound(db), [key("asleep"), key("record")]);
+      assert.deepEqual(logs.filter((l) => /reconnecting/u.test(l)), []);
+      assert.ok(logs.some((l) => l.includes(`let go of ${key("over")}`)), logs.join("\n"));
+    },
+    {
+      snapshot_available: true,
+      fallback: [],
+      disk_only: [{ ...place("record"), left: false, kind: "record" }],
+      sessions: [{ attached: false, harness: "parked", bb_thread_id: "thr_asleep", places: [place("asleep")] }],
+    },
+  );
 });
