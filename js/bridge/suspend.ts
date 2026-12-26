@@ -13,7 +13,7 @@ import { parkStanding, releaseStanding } from "./hold.ts";
 import { HOLD_RECORD_MAX_AGE_MS, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { P, pauseRecord } from "./pauserecord.ts";
-import { noteSatelliteOf, placeFields } from "./placefields.ts";
+import { placeFields } from "./placefields.ts";
 import { startUnknown } from "./stagecount.ts";
 import { sleep } from "./store.ts";
 import { log } from "./streams.ts";
@@ -122,15 +122,10 @@ export function afterResume(key: string | undefined): void {
   if (!CFG.satellite || !key) return;
   const rec = readHoldRecord(key);
   seedJoined(rec?.cases);
-  if (rec && H.currentKey === key && H.currentUrl) {
-    // Restore only the recorded caller, never infer it from the seat name (#15127).
-    const parent = rec.satelliteParent;
-    if (typeof parent?.address === "string" && typeof parent.id === "string")
-      noteSatelliteOf(parent.address, parent.id);
+  if (rec && H.currentKey === key && H.currentUrl)
     writeHoldRecord(
       key,
       { ...rec, url: H.currentUrl, statusUrl: H.currentStatusUrl, cases: joinedCases() },
       true,
     );
-  }
 }

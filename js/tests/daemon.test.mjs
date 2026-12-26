@@ -973,6 +973,7 @@ test("a planned daemon change pauses a satellite whose bridge lives: its place a
       configure(dir, { observer: satStand.satellite_of, server: fake.mcpUrl, role: "931" });
       await caseJoin(s, "№44");
       assert.deepEqual(buckets(dir), []);
+      const start = fake.state.calls.length;
       d.bump();
       await waitFor(
         "the satellite through the successor",
@@ -992,6 +993,10 @@ test("a planned daemon change pauses a satellite whose bridge lives: its place a
       assert.equal(resumed.standing_id, before.standing_id);
       assert.deepEqual(buckets(dir), [], "no skipped row for the observer's satellite");
       assert.equal(resumed.satellite_of, before.satellite_of);
+      const registration = fake.state.calls
+        .slice(start)
+        .find((c) => c.name === "iskron_channel" && c.arguments.action === "register");
+      assert.equal(registration?.arguments.attrs?.satellite_of, before.satellite_of);
       assert.ok(
         !s.notifications.some((n) => n.params?.data?.kind === "lost"),
         "no lost word to the harness",
