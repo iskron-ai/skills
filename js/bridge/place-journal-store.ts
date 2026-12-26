@@ -88,14 +88,14 @@ export function appendRow(root: string, epoch: string, row: object) {
 }
 
 // Retention continues after observation stops. Catch up after machine sleep or daemon downtime.
+export function sweepJournal(root: string) {
+  try {
+    buckets(root);
+  } catch {
+    /* Retry at the next sweep. */
+  }
+}
 export function expireJournal(root: string) {
-  const sweep = () => {
-    try {
-      buckets(root);
-    } catch {
-      /* Retry at the next sweep. */
-    }
-  };
-  sweep();
-  return setInterval(sweep, 60_000).unref();
+  sweepJournal(root);
+  return setInterval(() => sweepJournal(root), 60_000).unref();
 }

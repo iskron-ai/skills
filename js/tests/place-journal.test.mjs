@@ -204,4 +204,18 @@ test("journal is off by default and cannot start without the observer's live pla
   assert.deepEqual(JSON.parse(cli("status").stdout), { enabled: false });
   assert.equal(cli("on", "@observer:absent").status, 1);
   assert.equal(existsSync(join(dir, "place-journal", "scope.json")), false);
+  configure(dir, null);
+  const stale = join(directory(dir), String(Math.floor(Date.now() / 3600000) - 73) + ".jsonl");
+  writeFileSync(stale, "expired");
+  assert.equal(cli("read").stdout, "");
+  assert.equal(existsSync(stale), false);
+  writeFileSync(stale, "expired");
+  const check = spawnSync(process.execPath, [BUILT_BRIDGE, "--version"], {
+    env: { ...process.env, HOME: dir, ISKRON_BRIDGE_AUTH_DIR: dir },
+    encoding: "utf8",
+    input: "",
+    timeout: 5000,
+  });
+  assert.equal(check.status, 0);
+  assert.equal(existsSync(stale), false);
 });

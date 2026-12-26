@@ -8,6 +8,7 @@ import { runExecPrepare } from "../bridge/exec-prepare.ts";
 import { alignBeside, newerHome } from "../bridge/homealign.ts";
 import { bridgeMain } from "../bridge/main.ts";
 import { runMemorySyncCli } from "../bridge/memory-sync.ts";
+import { sweepJournal } from "../bridge/place-journal-store.ts";
 import { versionLines } from "../bridge/probe.ts";
 import { daemonWanted } from "../bridge/thin-gate.ts";
 import { reexec, updatesDisabled } from "../bridge/update.ts";
@@ -15,6 +16,7 @@ import { CLI, type CliWords, envName } from "../delivery/index.ts";
 import { called } from "../shared/caller.ts";
 import { devOracleCapabilities, setDevOracleMode } from "../shared/dev-oracle.ts";
 import { words } from "../shared/lang.ts";
+import { authDirFromEnv } from "../shared/standings.ts";
 import { parseWatchdogArgs } from "../watchdog/client.ts";
 import { runWatchdogCodex } from "../watchdog/codex.ts";
 import { runWatchdogOpenClaw } from "../watchdog/openclaw.ts";
@@ -76,6 +78,10 @@ const SHORT = new Set<string | undefined>([
 
 const argv = process.argv.slice(2);
 const [first, ...rest] = argv;
+// Retention also applies when the daemon has exited and observation is off (#15112).
+const optionArgs = argv.slice(0, argv.includes("--") ? argv.indexOf("--") : argv.length);
+const authIndex = optionArgs.lastIndexOf("--auth-dir");
+sweepJournal(authIndex < 0 ? authDirFromEnv() : optionArgs[authIndex + 1] || authDirFromEnv());
 
 // A person who called by the command's name is answered in words (person.ts); the empty call and
 // an unknown word of anybody else are the stdio bridge, on which every harness entry stands.
@@ -83,7 +89,6 @@ if (called.byPerson && (await answerPerson(argv, (w) => LONG_LIVED.has(w) || SHO
   process.exit();
 
 // Admission precedes home alignment, re-execution and all command side effects.
-const optionArgs = argv.slice(0, argv.includes("--") ? argv.indexOf("--") : argv.length);
 if (optionArgs.includes("--help") || optionArgs.includes("-h")) {
   process.stdout.write(usage());
   process.exit(0);
