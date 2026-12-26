@@ -17,6 +17,9 @@ const files = {
 const texts = Object.fromEntries(
   Object.entries(files).map(([key, path]) => [key, readFileSync(join(root, path), "utf8")]),
 );
+// Every folder path converges on step 4; earlier steps are skipped by a bound folder.
+files.folderFinal = "skills/onboarding/references/folder.md";
+texts.folderFinal = readFileSync(join(root, files.folderFinal), "utf8").split("\n## 4. ")[1] ?? "";
 const cases = [
   ["personal mind is always addressed as mind", "mind", 'пиши `realm="mind"` во всех вызовах'],
   [
@@ -72,6 +75,27 @@ const cases = [
     "another member cannot confer progress",
     "onboarding",
     "чужая роль или квитанция не засчитываются текущему человеку",
+  ],
+  // Owner's rule, lost once in a rewrite (graph @nks/nks-dev, nodes #15131 and #9313).
+  [
+    "a prepared unbound role with the person's name is bound silently",
+    "onboarding",
+    "Совпадения имени для этого достаточно",
+  ],
+  [
+    "agent roles are never offered as prepared",
+    "onboarding",
+    "роли агентов не бери даже при совпадении имени",
+  ],
+  [
+    "without a prepared role one is created by name",
+    "onboarding",
+    "подходящей нет — сразу заведи одну роль `svatantra` по имени человека",
+  ],
+  [
+    "an already bound folder ensures the person's role too",
+    "folderFinal",
+    "обеспечь её без вопроса по правилу «Роль человека»",
   ],
   [
     "persona is not a progress predicate",

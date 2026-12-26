@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { leadingDsh, MODEL, REALM } from "./dsh-kit.mjs";
-import { bornOf, removeDir } from "./teardown-kit.mjs";
+import { procsIn, removeDir } from "./teardown-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const FAKE_BB = join(dirname(fileURLToPath(import.meta.url)), "fake-bb.mjs");
@@ -30,14 +30,9 @@ export async function bb(
     ...(limit ? { limit } : {}),
     harnesses: () => ({ opencode: { models: [MODEL], bin } }),
     env: { FAKE_BB_STATE: state, FAKE_BB_LOG: log, FAKE_BB_CONTROL: control, ...env },
-    processes: () =>
-      existsSync(state)
-        ? Object.values(JSON.parse(readFileSync(state, "utf8")).threads)
-            .filter((th) => th.runtimePid)
-            .map((th) => ({ pid: th.runtimePid, born: bornOf(th.runtimePid) }))
-        : [],
+    processes: () => procsIn(`${state}.procs`),
   });
-  // After the kit's own cleanup: it reads the threads' processes out of the state here.
+  // After the kit's own cleanup: it reads the threads' processes beside the state here.
   t.after(() => removeDir(box));
   if (hostFile) {
     mkdirSync(join(o.dir, "bb-data"));
