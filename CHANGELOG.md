@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.46.0](https://github.com/iskron-ai/skills/compare/v8.45.0...v8.46.0) (2026-12-26)
+
+
+### Features
+
+* **bridge:** локальный журнал метаданных вызовов мест ([#1197](https://github.com/iskron-ai/skills/issues/1197)) ([a28a9e2](https://github.com/iskron-ai/skills/commit/a28a9e2a88f5a26d4f7e7125cb1ce8e37e20f637))
+
+
+### Bug Fixes
+
+* **bb:** привязка к спящему месту треда молчит и снимается с концом места ([#1204](https://github.com/iskron-ai/skills/issues/1204)) ([9586bf7](https://github.com/iskron-ai/skills/commit/9586bf7f972ac89dc85541cb6d31a3938ca7c85b))
+* **bridge:** дождаться повтора register без Секретаря до отказа запуска ([#1201](https://github.com/iskron-ai/skills/issues/1201)) ([a0e3196](https://github.com/iskron-ai/skills/commit/a0e3196b57be0f7c2243746b744f307d6d32c5b1))
+* **bridge:** сохранять родителя спутника при передаче демона ([#1199](https://github.com/iskron-ai/skills/issues/1199)) ([4d25f54](https://github.com/iskron-ai/skills/commit/4d25f54241f81247ba3ad968f17ed7a559377f56))
+* **onboarding:** молча привязывать заготовленную роль человека по имени ([#1203](https://github.com/iskron-ai/skills/issues/1203)) ([d9b94ef](https://github.com/iskron-ai/skills/commit/d9b94efb066b2fec9e120265387365a73000098c))
+* **onboarding:** подключать рабочую папку через настройки, prepare и посредников ([#1200](https://github.com/iskron-ai/skills/issues/1200)) ([cae3752](https://github.com/iskron-ai/skills/commit/cae37528ae9ada861ac8b5742b69da7d246abb85))
+
 ## [8.45.0](https://github.com/iskron-ai/skills/compare/v8.44.0...v8.45.0) (2026-12-26)
 
 
