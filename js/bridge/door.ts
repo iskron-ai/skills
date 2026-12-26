@@ -30,7 +30,7 @@ import {
 import { frameId } from "../shared/wake.ts";
 import { Backlog } from "./backlog.ts";
 import { CFG } from "./config.ts";
-import { ReleasedFrames } from "./door-released.ts";
+import { ReleasedFrames, unmarkedMessages } from "./door-released.ts";
 import { registerDoor, unregisterDoor } from "./door-wake.ts";
 import { closeServerKeeping, stampOf, unlinkOwned, writeOwned } from "./doorfiles.ts";
 import { HintAsks } from "./doorhints.ts";
@@ -148,7 +148,12 @@ export class Door {
   readonly hints = new HintAsks();
   /** Clients attached while the orders read after a hello is not through: their ring waits for it (ordergate.ts). */
   private readonly attaching = new Set<Socket>();
-  readonly released = new ReleasedFrames(this.clients, this.attaching, (id) => this.marks(id));
+  readonly released = new ReleasedFrames(
+    this.clients,
+    this.attaching,
+    (id) => this.marks(id),
+    this,
+  );
   readonly ring: { raw: string; frame: Frame | null }[] = [];
   /** Delivered frames — the same memory the exit watchdog reads (../shared/seen.ts). */
   seen: Set<string>;
@@ -243,13 +248,12 @@ export class Door {
   }
   /** Message debt can outlive the socket that accepted it. Do not copy its hello. */
   unmarkedMessages(excluded: ReadonlySet<string> = new Set()): { raw: string; frame: Frame }[] {
-    return this.ring
-      .concat(this.blockedGraph)
-      .filter((entry): entry is { raw: string; frame: Frame } => {
-        if (entry.frame?.type !== "message") return false;
-        const id = frameId(entry);
-        return !excluded.has(id) && !this.marks(id);
-      });
+    return unmarkedMessages(
+      [...this.released.read(), ...this.ring, ...this.blockedGraph],
+      excluded,
+      this.marks,
+      this,
+    );
   }
   /** Connected local clients past the initial attach gate (#15067). */
   readyClients = (): number => [...this.clients].filter((c) => !this.attaching.has(c)).length;
@@ -273,18 +277,16 @@ export class Door {
     }
   }
   /** A new listener gets only undelivered frames, then joins live delivery. */
-  replay(
-    put: (ev: ChannelEvent) => void,
-    attached?: (buffered: number) => void,
-    extra: typeof this.ring = [],
-  ): void {
+  replay(put: (ev: ChannelEvent) => void, attached?: (buffered: number) => void): void {
     // The delivering client marks the ring (the file is reread). Frames held in a room
     // batch or at the gate come with that batch; a superseded tact is folded (#6569).
-    const folded = foldedTacts(this.ring.map((r) => r.frame));
+    const debt = this.released.read();
+    const ids = new Set(debt.map(frameId));
+    const all = [...debt, ...this.ring.filter((entry) => !ids.has(frameId(entry)))];
+    const folded = foldedTacts(all.map((r) => r.frame));
     for (const f of folded) if (f.id) noteSeen(this.seenPath, String(f.id), this.seen);
     const gated = heldIds();
-    const extraIds = new Set(extra.map(frameId));
-    const candidates = [...extra, ...this.ring.filter((entry) => !extraIds.has(frameId(entry)))]
+    const candidates = all
       .filter(
         ({ frame, raw }) =>
           frame?.type !== "message" ||
@@ -342,7 +344,6 @@ export class Door {
     const gone = bindScope((sock: Socket): void => {
       this.clients.delete(sock);
       this.attaching.delete(sock);
-      this.released.take(sock);
       this.hints.gone(sock);
       for (const fn of this.onGone) fn();
     });
@@ -358,7 +359,6 @@ export class Door {
       whenOrdersRead(() => replay(sock));
     });
     const replay = (sock: Socket): void => {
-      const extra = this.released.take(sock);
       this.attaching.delete(sock);
       if (this.closed || sock.destroyed) return;
       this.replay(
@@ -367,7 +367,6 @@ export class Door {
           void sock.write(
             JSON.stringify({ kind: "attached", key, buffered, seen: this.seenPath }) + "\n",
           ),
-        extra,
       );
       // Seat taken and the watchdog re-armed: silence would read as hearing.
       const late = this.hooks.lateEvent();
@@ -437,12 +436,13 @@ export class Door {
   /** The owner's stop (stophold.ts): unsent batches are dropped, not flushed; how many frames. */
   dropBatches(): number {
     const blocked = this.blockedGraph.splice(0).length;
+    const released = this.released.clear();
     try {
       this.retirements.clear();
     } catch (e) {
       this.hooks.onError(`graph retirement stop failed: ${(e as Error).message}`);
     }
-    return this.backlog.drop() + this.roomBatch.drop() + blocked;
+    return this.backlog.drop() + this.roomBatch.drop() + blocked + released;
   }
   /** Close the door: clients, server, key and socket files. Idempotent (#5831). */
   close(): void {

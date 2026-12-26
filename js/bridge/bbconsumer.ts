@@ -21,6 +21,8 @@ export class BbWake {
   readonly door: Door;
   private readonly queue: TellQueue;
   private closed = false;
+  /** The seat's stop was given: an ordinary word it cut goes back to no one. */
+  private stopped = false;
   private replaying = true;
   private deferred = false;
   private regain: ReturnType<typeof setTimeout> | null = null;
@@ -91,8 +93,8 @@ export class BbWake {
         ...(parts ? { parts } : {}),
         terminal,
         done: (delivered, gone) => {
-          if (!delivered && parts && !this.door.closed && this.door.clients.size) {
-            this.deferred = true; // a client that leaves without printing them hands them back
+          if (!delivered && parts && !this.door.closed && !this.stopped) {
+            if (this.door.clients.size) this.deferred = true;
             setImmediate(() => {
               if (!this.door.closed)
                 this.door.released.give([
@@ -135,6 +137,7 @@ export class BbWake {
       case "evicted":
         return this.stop(false);
       case "stopped":
+        this.stopped = true;
         this.queue.cut(this.door.key);
         this.stop(false);
         // Every door hears this event, but only the primary sends the terminal word.
