@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { SERVICE_ID } from "../shared/serviceid.ts";
 import { bridgeClient } from "./fake-bridge-client.mjs";
+import { bornOf, killAndWait, procsIn } from "./teardown-kit.mjs";
 
 const PERMISSION_MODES = {
   "acp-opencode": ["accept-edits", "full"],
@@ -69,7 +70,19 @@ function flagOf(argv, name) {
   return i >= 0 && i + 1 < argv.length ? argv[i + 1] : undefined;
 }
 
+/** Every runtime a thread ever had, as pairs beside the state: a tell starts another one and the
+ * state keeps only the latest pid (#14902). */
+function logRuntime(thread, pid) {
+  if (stateFile)
+    appendFileSync(`${stateFile}.procs`, JSON.stringify({ thread, pid, born: bornOf(pid) }) + "\n");
+}
+
 async function runWorkerTurn(threadId, worktree, promptText) {
+  // An idle runtime lives until `bb thread stop` unloads it, just like BB's runtime — or until its
+  // state is gone with the probe's dir: then nobody is left to stop it.
+  setInterval(() => {
+    if (!stateFile || !existsSync(stateFile)) process.exit(0);
+  }, 1_000);
   const coldIdleMs = Number(process.env.FAKE_BB_COLD_IDLE_MS || "0");
   if (coldIdleMs > 0) {
     await new Promise((r) => setTimeout(r, coldIdleMs));
@@ -174,8 +187,6 @@ async function runWorkerTurn(threadId, worktree, promptText) {
     t.updatedAt = new Date().toISOString();
     saveState(cur);
   }
-  // Keep an idle runtime process alive until `bb thread stop` unloads it, just like BB's runtime.
-  setInterval(() => {}, 1_000);
 }
 
 const argv = process.argv.slice(2);
@@ -286,6 +297,7 @@ if (argv[0] === "--worker") {
     },
   );
   worker.unref();
+  logRuntime(id, worker.pid);
   const state = loadState();
   const thread = {
     id,
@@ -388,6 +400,7 @@ if (argv[0] === "--worker") {
     },
   );
   worker.unref();
+  logRuntime(id, worker.pid);
   thread.status = coldIdle ? "idle" : "active";
   thread.runtimePid = worker.pid;
   thread.runtimeStopped = false;
@@ -407,6 +420,7 @@ if (argv[0] === "--worker") {
       /* already exited */
     }
   }
+  if (stateFile) await killAndWait(procsIn(`${stateFile}.procs`).filter((p) => p.thread === id));
   thread.runtimeStopped = true;
   if (thread.status === "active" || thread.status === "starting" || thread.status === "pending") {
     thread.status = "idle";

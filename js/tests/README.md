@@ -7,6 +7,10 @@
 носитель там, где это поддерживает конкретная проба. Исходные `.ts` импорты
 проверяют модуль, а не автоматически весь собранный вход.
 
+`probe-leftovers.test.mjs` — после прогона не живёт ни один его процесс (#14902). Раннер метит окружение прогона
+(`ISKRON_TEST_RUN`); что осталось через 3 с после конца — гасит, называет и роняет прогон (`scripts/test-leftovers.mjs`),
+а при гибели самого раннера гасит его страж. Прямой `node --test` мимо раннера этой защиты не имеет. На Windows остатки не ищутся.
+
 `oracle-wave1-hooks.test.mjs`, `skill-iter1-narrow-402.test.mjs` и `opencode-context-gate.test.mjs` проверяют доступность двери в узком профиле, ограду остальных скиллов и восстановление после сжатия в OpenCode. `stand-narrow-secretary.test.mjs` и `opencode-narrow-flow-mode.test.mjs` проверяют узкий режим `flow_mode=mediated` (`oracle,collab`): собственное ролевое место через `iskron_stand` с `secretary: "auto"` рядом с `:secretary` и синхронизацию `secretary: null`/`"auto"` при смене режима, сохранение активных тулов при переключении `classic ↔ mediated` в OpenCode, `pi` и `agy`, а также узкие слова хуков сжатия без требования `iskron` и `recall`.
 
 `bb-tell-queue.test.mjs` — очередь слов одному треду BB (`TellQueue`, подставной `bb` из `bb-tell-kit.mjs`):

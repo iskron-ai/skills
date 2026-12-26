@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { parseLauncher } from "../bridge/orchestra-launchers.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { cli, invite, leadingDsh, MODEL } from "./dsh-kit.mjs";
-import { removeDir } from "./teardown-kit.mjs";
+import { procsIn, removeDir } from "./teardown-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
@@ -118,13 +118,7 @@ test("adapter bb: raises opencode from flat spawn JSON across cold-idle startup,
       BB_THREAD_TOKEN: "tok_parent_leak",
     },
     serverFile: false,
-    processes: () => {
-      if (!existsSync(bbState)) return [];
-      const s = JSON.parse(readFileSync(bbState, "utf8"));
-      return Object.values(s.threads)
-        .filter((th) => th.runtimePid)
-        .map((th) => ({ pid: th.runtimePid }));
-    },
+    processes: () => procsIn(`${bbState}.procs`),
   });
   writeFileSync(authHolder, o.dir);
   writeFileSync(sourceHolder, o.checkout);
@@ -271,13 +265,7 @@ exit $CODE
       FAKE_BB_HOLD_MS: "800",
     },
     serverFile: false,
-    processes: () => {
-      if (!existsSync(bbState)) return [];
-      const s = JSON.parse(readFileSync(bbState, "utf8"));
-      return Object.values(s.threads)
-        .filter((th) => th.runtimePid)
-        .map((th) => ({ pid: th.runtimePid }));
-    },
+    processes: () => procsIn(`${bbState}.procs`),
   });
   writeFileSync(authHolder, o.dir);
   writeFileSync(sourceHolder, o.checkout);
