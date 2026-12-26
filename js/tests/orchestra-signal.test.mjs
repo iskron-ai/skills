@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -10,6 +11,7 @@ const { ORCHESTRA_HEADER, VERSION } = await import(join(source, "delivery/index.
 const { writeAuto } = await import(join(source, "bridge/orchestra-auto.ts"));
 const { writeOrchestraFlag } = await import(join(source, "bridge/orchestra-flag.ts"));
 const { stepTact } = await import(join(source, "bridge/orchestra-tact.ts"));
+const { pauseModel, recoveredModel } = await import(join(source, "shared/provider-limit.ts"));
 const { placeFields, withPlaceFields } = await import(join(source, "bridge/placefields.ts"));
 const { setConfig } = await import(join(source, "bridge/config.ts"));
 const { newScope, runIn } = await import(join(source, "shared/scope.ts"));
@@ -91,6 +93,87 @@ test("stepTact sends X-Iskron-Orchestra on invites and raised, reflects auto, om
     await api.close();
     rmSync(authDir, { recursive: true, force: true });
   }
+});
+
+test("model pause on live invites keeps the source deadline and disappears on recovery (#15101)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-health-"));
+  const api = await startApi();
+  t.after(() => api.close());
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const model = "provider/example";
+  writeAuto(dir, { on: true, by: "terminal" });
+  writeOrchestraFlag(dir, {
+    on: true,
+    realms: [],
+    consent: { by: "terminal", at: new Date().toISOString() },
+  });
+  const bin = join(dir, "bb");
+  // provider list shape already consumed by orchestra-capabilities.ts (#14646).
+  writeFileSync(
+    bin,
+    `#!/bin/sh\necho '[{"id":"pi","available":true},{"id":"codex","available":false}]'\n`,
+    { mode: 0o700 },
+  );
+  const old = process.env.BB_CLI;
+  process.env.BB_CLI = bin;
+  t.after(() => {
+    if (old === undefined) delete process.env.BB_CLI;
+    else process.env.BB_CLI = old;
+  });
+  const validUntil = pauseModel(dir, model);
+  const registry = join(dir, "run", "orchestra-runs.json");
+  writeFileSync(
+    registry,
+    JSON.stringify({
+      runs: {
+        a: { state: "raised" },
+        b: { state: "ended" },
+        c: { state: "raised", closed: "client_exited" },
+      },
+    }),
+  );
+  const key = "x-iskron-model-health";
+  const step = async (dry = false) => {
+    api.seen.length = 0;
+    assert.ok(
+      (await stepTact(dir, api.base, "tok", ["@owner/demo"], undefined, undefined, dry)).ok,
+    );
+    const [invites, raised] = api.seen;
+    assert.equal(raised.headers[key], undefined);
+    return invites.headers[key];
+  };
+  assert.equal(await step(true), undefined);
+  const header = await step();
+  assert.ok(header);
+  const decode = (h) => JSON.parse(Buffer.from(h, "base64url").toString());
+  const snapshot = decode(header);
+  assert.equal(snapshot.active_runs, 1);
+  const bb = snapshot.harnesses.filter((h) => h.adapter === "bb");
+  assert.equal(bb.length, 1);
+  const [pi] = bb;
+  assert.equal(pi.harness, "pi");
+  assert.equal(pi.adapter, "bb");
+  assert.equal(pi.healthy, true);
+  assert.equal(pi.validUntil - pi.observedAt, 180000);
+  assert.deepEqual(snapshot.paused, [
+    {
+      harness: "opencode",
+      modelHash: createHash("sha256").update(model).digest("hex"),
+      validUntil,
+    },
+  ]);
+  assert.deepEqual(decode(await step()).paused, snapshot.paused);
+  recoveredModel(dir, model, validUntil);
+  assert.deepEqual(decode(await step()).paused, []);
+  writeAuto(dir, { on: false, by: "terminal" });
+  assert.equal(await step(), undefined);
+  writeAuto(dir, { on: true, by: "terminal" });
+  writeFileSync(registry, "{");
+  assert.equal(await step(), undefined);
+  writeFileSync(registry, '{"runs":{}}');
+  assert.ok(await step());
+  for (let i = 0; i < 40; i++) pauseModel(dir, "provider/" + i);
+  assert.equal(await step(), undefined, "overflow must not truncate exclusions");
 });
 
 test("placeFields and withPlaceFields carry attrs.orchestra {on, auto, host} from machine state (#14921)", async () => {

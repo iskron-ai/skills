@@ -1,0 +1,31 @@
+// One private snapshot per live tact (graph @nks/nks-dev, #15101, #15095).
+import { modelPauses } from "../shared/provider-limit.ts";
+import { readyHarnesses } from "./orchestra-capabilities.ts";
+import { orchestraAdmitted, readOrchestraFlag } from "./orchestra-flag.ts";
+import { holdsSlot } from "./orchestra-resolve.ts";
+import { readRuns } from "./orchestra-runs.ts";
+
+/** Machine-wide occupancy is conservative. Admission still checks the individual launcher.
+ * A missing snapshot leaves the queues usable and proves no readiness. */
+export async function healthHeader(authDir: string): Promise<string | undefined> {
+  try {
+    if (!readOrchestraFlag(authDir)?.on || !orchestraAdmitted(authDir)) return undefined;
+    const observedAt = Date.now();
+    const validUntil = observedAt + 180_000;
+    const harnesses = (await readyHarnesses()).map((h) => ({
+      ...h,
+      healthy: true,
+      observedAt,
+      validUntil,
+    }));
+    const active_runs = Object.values(readRuns(authDir)).filter(holdsSlot).length;
+    const paused = modelPauses(authDir, Date.now());
+    const encoded = Buffer.from(JSON.stringify({ active_runs, harnesses, paused })).toString(
+      "base64url",
+    );
+    // Never truncate the list of exclusions to fit the transport.
+    return encoded.length <= 4096 ? encoded : undefined;
+  } catch {
+    return undefined;
+  }
+}

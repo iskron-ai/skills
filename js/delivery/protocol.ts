@@ -74,6 +74,7 @@ export const COLLAB_KEY = `${PRODUCT}/collab`;
  * подтверждений и версия моста на уже идущих запросах invites/raised — сервер отмечает живость.
  */
 export const ORCHESTRA_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Orchestra`;
+export const MODEL_HEALTH_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Model-Health`;
 
 /**
  * Ключи протокола сервера, которые из имени продукта не выводятся: их значение

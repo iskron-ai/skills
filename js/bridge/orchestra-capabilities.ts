@@ -52,6 +52,22 @@ const MACHINE: Look = {
 
 const offered = (adapter: Adapter): string[] => Object.keys(LAUNCHER_DEFAULTS.offers[adapter]);
 
+/** Local readiness includes explicit offers (pi too), independently of automatic registration.
+ * No call to a model or a remote Orca to fill a pulse (#15101). */
+export async function readyHarnesses(look: Look = MACHINE) {
+  const bb = look.bb();
+  const providers = bb ? await look.providers(bb) : null;
+  const names = Object.keys(HARNESS_ADAPTER);
+  return [
+    ...names
+      .filter((h) => isBbHarness(h) && providers?.includes(BB_PROVIDER[h]))
+      .map((harness) => ({ adapter: "bb", harness })),
+    ...names
+      .filter((h) => HARNESS_ADAPTER[h] === "bridge" && look.bridged(h))
+      .map((harness) => ({ adapter: "bridge", harness })),
+  ];
+}
+
 /** The harnesses found here that the adapter raises only without confirmations: the table of the
  * defaults offers none of them (orchestra-defaults.ts). */
 export async function unaskedFound(adapter: Adapter, look: Look = MACHINE): Promise<string[]> {
