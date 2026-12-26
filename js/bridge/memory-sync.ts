@@ -21,6 +21,7 @@ import { sameDir } from "../shared/canon.ts";
 import { canonFolder } from "../shared/folderreg.ts";
 import { words } from "../shared/lang.ts";
 import { isDelegatedHookPayload, spawnDetachedMemorySync } from "../shared/memory-hook-spawn.ts";
+import type { Adapter } from "../shared/oracle-evidence.ts";
 import { runIn } from "../shared/scope.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { callTool } from "./call.ts";
@@ -73,6 +74,8 @@ export interface MemorySyncRequest {
   userPrompt?: string;
   previousAssistantReply?: string;
   transcriptPath?: string;
+  adapter?: Adapter;
+  leaf?: string;
   delegated?: boolean;
 }
 
@@ -332,6 +335,8 @@ async function flushMemoryCandidate(
       {
         trigger,
         transcriptPath: req.transcriptPath,
+        adapter: req.adapter,
+        leaf: req.leaf,
         cwd: req.cwd,
         authDir,
         turnFingerprint: dialogue.fingerprint,

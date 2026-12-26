@@ -261,7 +261,13 @@ export function setupBridge(
             try {
               const result = await live.request(
                 "tools/call",
-                { name, arguments: withModel(name, params ?? {}, c, seats) },
+                {
+                  name,
+                  arguments: withModel(name, params ?? {}, c, seats),
+                  ...(name === tool("oracle")
+                    ? { _meta: { leaf: c?.sessionManager?.getLeafId?.() } }
+                    : {}),
+                },
                 { signal }, // no ceiling: the first call may go to the human's browser
               );
               // A tool's refusal is a throw — only it sets isError.

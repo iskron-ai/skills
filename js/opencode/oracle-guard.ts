@@ -92,3 +92,16 @@ export async function applySessionDirToCall(
     };
   }
 }
+
+export async function sessionCall(
+  name: string,
+  args: Record<string, unknown>,
+  session: string,
+  slot: Slot,
+  directoryOf: (session: string) => Promise<string | null>,
+  evidenceFor: (session: string) => unknown,
+) {
+  await applySessionDirToCall(name, args, session, slot, directoryOf);
+  const events = name === toolName("oracle") ? evidenceFor(session) : undefined;
+  return { name, arguments: args, ...(events ? { _meta: { events } } : {}) };
+}
