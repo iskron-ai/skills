@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.46.0](https://github.com/iskron-ai/skills/compare/v8.45.0...v8.46.0) (2026-12-26)
+
+
+### Features
+
+* **bridge:** локальный журнал метаданных вызовов мест ([#1197](https://github.com/iskron-ai/skills/issues/1197)) ([a28a9e2](https://github.com/iskron-ai/skills/commit/a28a9e2a88f5a26d4f7e7125cb1ce8e37e20f637))
+
 ## [8.45.0](https://github.com/iskron-ai/skills/compare/v8.44.0...v8.45.0) (2026-12-26)
 
 
