@@ -12,9 +12,7 @@ for (const scenario of ["accepted", "denied", "rebind"]) {
     const { up, fake, cwd } = await setup(t);
     fake.state.structured = true;
     fake.state.futureArgs.iskron_channel = ["spawned_for", "secretary"];
-    const refusals = [
-      { status: 502, text: "/api/chat/collab/seat request_id=test", rule: "mediator_unavailable" },
-    ];
+    const refusals = [{ status: 502, text: "/api/chat/collab/seat request_id=test" }];
     if (scenario !== "rebind") fake.state.registerRefuseNext = refusals;
     if (denied)
       fake.state.registerRefuseNext.push({
@@ -54,3 +52,18 @@ for (const scenario of ["accepted", "denied", "rebind"]) {
       );
   });
 }
+
+test("a launch refusal naming secretary stays terminal (#9959)", async (t) => {
+  const { up, fake, cwd } = await setup(t);
+  fake.state.structured = true;
+  fake.state.futureArgs.iskron_channel = ["spawned_for", "secretary"];
+  fake.state.registerRefuseNext = [
+    { status: 409, rule: "spawned_for_claimed", text: "claimed by @tester:secretary" },
+  ];
+  const b = await up(undefined, {}, [], undefined, cwd);
+  const result = await stand(b, { realm, karta: "931", name: "taken", spawned_for: pair });
+  assert.ok(result.result?.isError || result.error, textOf(result));
+  assert.equal(fake.state.calls.filter((c) => c.arguments.action === "register").length, 1);
+  await write(b, realm);
+  assert.equal(fake.state.writes.length, 0);
+});
