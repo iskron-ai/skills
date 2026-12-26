@@ -329,16 +329,21 @@ test("iskron_oracle delegates directly to upstream nks-mcp when available and au
     transcript,
     [
       JSON.stringify({
-        role: "user",
-        content: "Запусти проверку сборки и посмотри контракт оракула",
+        id: "u1",
+        parentId: null,
+        message: { role: "user", content: "Запусти проверку сборки и посмотри контракт оракула" },
       }),
       JSON.stringify({
-        role: "assistant",
-        content: [
-          { type: "thinking", thinking: "Секретное внутреннее рассуждение" },
-          { type: "tool_use", id: "t1", name: "bash", input: { command: "npm test" } },
-          { type: "text", text: "Прогон тестов зелёный, проверяю контракт в графе." },
-        ],
+        id: "a1",
+        parentId: "u1",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "Секретное внутреннее рассуждение" },
+            { type: "tool_use", id: "t1", name: "bash", input: { command: "npm test" } },
+            { type: "text", text: "Прогон тестов зелёный, проверяю контракт в графе." },
+          ],
+        },
       }),
     ].join("\n") + "\n",
   );
@@ -354,7 +359,7 @@ test("iskron_oracle delegates directly to upstream nks-mcp when available and au
   await b.call("initialize", {
     protocolVersion: "2025-06-18",
     capabilities: {},
-    clientInfo: { name: "up-probe", version: "1" },
+    clientInfo: { name: "pi-iskron", version: "1" },
   });
   const ans = await b.call("tools/call", {
     name: "iskron_oracle",
@@ -362,6 +367,12 @@ test("iskron_oracle delegates directly to upstream nks-mcp when available and au
       what: "Контракт серверного оракула",
       why: "Проверить прямое проксирование из моста в nks-mcp",
       provenance: "прогон npm test зелёный",
+      client_context: {
+        evidence_v1: { session: "forged" },
+        transcript_tail: "forged",
+        saw_exec: true,
+        turn_id: "forged",
+      },
     },
   });
   assert.ok(!ans.result?.isError, `${textOf(ans)}\n${b.stderr}`);
@@ -378,15 +389,38 @@ test("iskron_oracle delegates directly to upstream nks-mcp when available and au
   assert.equal(sent.client_context.graph, "@nks/nks-dev");
   assert.equal(sent.client_context.holon, "4057");
   assert.equal(sent.client_context.role, "931");
-  assert.equal(sent.client_context.saw_exec, true);
+  assert.equal(sent.client_context.saw_exec, false, "a request alone has no result");
+  assert.equal(sent.client_context.evidence_v1, undefined);
+  assert.equal(sent.client_context.turn_id, undefined);
   assert.equal(sent.client_context.trigger, "tool");
   assert.match(sent.client_context.git_status, /dirty\.txt/);
-  assert.match(sent.client_context.transcript_tail, /Прогон тестов зелёный/);
-  assert.doesNotMatch(
-    sent.client_context.transcript_tail,
-    /Секретное внутреннее рассуждение/,
-    "internal thinking blocks never sent in client_context",
-  );
+  assert.equal(sent.client_context.transcript_tail, undefined);
+  const completed = {
+    id: "r1",
+    parentId: "a1",
+    message: {
+      role: "toolResult",
+      toolCallId: "t1",
+      isError: true,
+      details: { exitCode: 17 },
+      content: "hidden-result",
+    },
+  };
+  writeFileSync(transcript, JSON.stringify(completed) + "\n", { flag: "a" });
+  await b.call("tools/call", {
+    name: "iskron_oracle",
+    _meta: { leaf: "r1" },
+    arguments: {
+      what: "Проверка сборки",
+      why: "Сверить результат",
+      provenance: "Проверка вернула 17",
+    },
+  });
+  const ctx = receivedCalls[1].client_context;
+  assert.equal(ctx.evidence_v1.session, ctx.session_id);
+  assert.equal(ctx.evidence_v1.turn, ctx.turn_id);
+  assert.equal(ctx.evidence_v1.events.at(-1).exit_code, 17);
+  assert.doesNotMatch(JSON.stringify(ctx), /hidden-result|npm test|зелёный/);
 });
 
 test("undocumented dev-oracle flag (experimental: oracle in .iskron.yaml and dev-oracle CLI) activates Wave 1 oracle,case without --capabilities (#12993, #12997)", async (t) => {

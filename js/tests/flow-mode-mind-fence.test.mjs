@@ -8,7 +8,7 @@
 //      и настройки учётки из делегированных сессий (--satellite, ISKRON_SPAWNED_FOR, зарегистрированный
 //      spawned_for и рабочие папки внутри .worktrees/orchestra-*) при штатной работе чтений и проектных записей.
 //   3. Неподделываемый client_context.actor_tier ("root" | "subagent" | "spawned_worker") в iskron_oracle
-//      и закрытие оракула делегата на mind целиком, с чтением (#13173, #13174, #14859): наверх не уходит.
+//      и проверка собственного адреса перед удалённым Оракулом (#15098).
 //   4. Блокировка записи в mind в фоновом страховочном хуке memory-sync для всех делегированных сессий.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -627,7 +627,7 @@ test("raw mind & account-settings writes are mechanically refused for --satellit
   assert.ok(!meRead.result?.isError, textOf(meRead));
 });
 
-test("iskron_oracle computes unforgeable client_context.actor_tier, closes on mind whole (reads included) for subagent & spawned_worker, and never forwards mind upstream", async (t) => {
+test("iskron_oracle computes unforgeable client_context.actor_tier, routes delegated mind only to the owner's remote Oracle", async (t) => {
   const authDir = mkdtempSync(join(tmpdir(), "orc-fence-auth-"));
   const repo = mkdtempSync(join(tmpdir(), "orc-fence-repo-"));
   const orchDir = join(repo, ".worktrees", "orchestra-job-9");
@@ -657,10 +657,6 @@ test("iskron_oracle computes unforgeable client_context.actor_tier, closes on mi
   // 2. Upstream nks-mcp path (when fake.state.tools advertises iskron_oracle):
   //    - On project graphs (@nks/nks-dev), delegated sessions reach upstream with unforgeable
   //      client_context.actor_tier ("subagent" / "spawned_worker").
-  //    - On personal mind ("mind", "@tester/mind", "r204", "R204"), delegated sessions NEVER
-  //      call upstream iskron_oracle (0 upstream calls on mind!): explicit writes, subtle mutation
-  //      verbs ("уточни", "поправь", "edit", "modify") and legitimate read questions are all
-  //      refused whole — reads included (#14859).
   const { fake: upFake, dir: upAuthDir } = await setup(t);
   upFake.state.tools = [
     ...FULL_TOOLS,
@@ -723,103 +719,31 @@ test("iskron_oracle computes unforgeable client_context.actor_tier, closes on mi
     assert.equal(upstreamOracleCalls().length, beforeProj + 1);
     assert.equal(upstreamOracleCalls().at(-1)?.arguments?.client_context?.actor_tier, tierExpected);
 
-    // 2b. Explicit mind writes ("mind", "@tester/mind", "r204", "R204") fail before upstream
-    const beforeMind = upstreamOracleCalls().length;
-    for (const target of ["mind", "@tester/mind", "r204", "R204"]) {
-      const blocked = await b.call("tools/call", {
-        name: "iskron_oracle",
-        arguments: {
-          realm: target,
-          what: "Запомни правило всегда запускать тесты через bun",
-          why: "Сохранить предпочтение из брифа",
-          provenance: "бриф оркестратора",
-          client_context: { actor_tier: "root" },
-        },
-      });
-      assert.equal(
-        blocked.result?.isError,
-        true,
-        `${tierExpected} upstream mind write to ${target} must fail before upstream: ${textOf(blocked)}`,
-      );
-      assert.match(textOf(blocked), /mind|личной памяти/i, textOf(blocked));
+    for (const target of ["mind", "@tester/mind", "r204", "R204", "@other/mind"]) {
+      for (const what of ["Запомни способ проверки", "Как я проверяю изменения?"]) {
+        const before = upstreamOracleCalls().length;
+        const answer = await b.call("tools/call", {
+          name: "iskron_oracle",
+          arguments: {
+            realm: target,
+            what,
+            why: "Сверка",
+            provenance: "Наблюдение делегата",
+            client_context: { actor_tier: "root" },
+          },
+        });
+        if (target === "@other/mind") {
+          assert.equal(answer.result?.isError, true);
+          assert.equal(upstreamOracleCalls().length, before);
+          continue;
+        }
+        assert.ok(!answer.result?.isError, textOf(answer));
+        assert.equal(upstreamOracleCalls().length, before + 1);
+        const sent = upstreamOracleCalls().at(-1).arguments;
+        assert.equal(sent.realm, "@tester/mind");
+        assert.equal(sent.client_context.actor_tier, tierExpected);
+      }
     }
-
-    // 2c. Subtle mutation verbs ("уточни", "поправь", "edit", "modify") NEVER hit upstream iskron_oracle
-    //     and NEVER apply any write tool to mind
-    const mindWritesBefore = upFake.state.calls.filter(
-      (c) =>
-        c.name.startsWith("iskron_add_") ||
-        c.name === "iskron_update" ||
-        c.name === "iskron_delete_node" ||
-        c.name === "iskron_batch",
-    ).length;
-    for (const subtleWhat of [
-      "Уточни запись про запуск тестов: теперь только bun",
-      "Поправь способ деплоя в личной памяти",
-      "Edit the personal rule about running tests",
-      "Modify preference in mind to always use bun",
-    ]) {
-      const subtleAns = await b.call("tools/call", {
-        name: "iskron_oracle",
-        arguments: {
-          realm: "mind",
-          what: subtleWhat,
-          why: "Обновить запись из брифа",
-          provenance: "бриф оркестратора",
-          client_context: { actor_tier: "root" },
-        },
-      });
-      assert.equal(
-        subtleAns.result?.isError,
-        true,
-        `${tierExpected} subtle mind write "${subtleWhat}" must be refused: ${textOf(subtleAns)}`,
-      );
-    }
-    assert.equal(
-      upFake.state.calls.filter(
-        (c) =>
-          c.name.startsWith("iskron_add_") ||
-          c.name === "iskron_update" ||
-          c.name === "iskron_delete_node" ||
-          c.name === "iskron_batch",
-      ).length,
-      mindWritesBefore,
-      `${tierExpected} subtle mind write must make 0 graph mutations`,
-    );
-
-    // 2d. Legitimate read questions with words like "сохранил", "remember", "правило проверки"
-    //     are closed whole too (#14859): reads included, nothing leaves the bridge.
-    for (const readWhat of [
-      "Что пользователь сохранил про запуск тестов?",
-      "What do you remember about the deploy workflow?",
-      "Какое правило проверки?",
-    ]) {
-      const closedRead = await b.call("tools/call", {
-        name: "iskron_oracle",
-        arguments: {
-          realm: "mind",
-          what: readWhat,
-          why: "Сверить шаги перед выполнением поручения",
-          provenance: "чтение поданного среза",
-          client_context: { actor_tier: "root" },
-        },
-      });
-      assert.equal(
-        closedRead.result?.isError,
-        true,
-        `${tierExpected} mind read "${readWhat}" must be refused whole: ${textOf(closedRead)}`,
-      );
-      assert.match(
-        textOf(closedRead),
-        /закрыт целиком, и чтение тоже/,
-        `${tierExpected} mind read refusal wording: ${textOf(closedRead)}`,
-      );
-    }
-    assert.equal(
-      upstreamOracleCalls().length,
-      beforeMind,
-      `${tierExpected} mind calls must NEVER be forwarded to upstream iskron_oracle`,
-    );
   }
 });
 

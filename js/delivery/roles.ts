@@ -111,12 +111,12 @@ const ROLES_PART_1: readonly RoleSpec[] = [
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: что изменено, на каком решении стоит, расхождения и открытые вопросы.",
         "- Не хватает референсов или всплыла новая развилка решения — `NEEDS_CONTEXT`, сам решение не достраивай.",
         "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` через `iskron_collab`, в конце `leave`. Без своего моста-спутника в граф и дело не пиши.",
-        "- По **weaving** запроси у Оракула передачи до правки, передай принятое решение, затем проверь восстановленный путь. Правь только назначенный проектный граф: к поданному срезу личной памяти `mind` у субагента `satellite_of` доступ только на чтение и ноль прав на запись в `mind` и настройки аккаунта. Код и git не трогай; суббагентов не порождай.",
+        "- По **weaving** запроси у Оракула передачи до правки, передай принятое решение, затем проверь восстановленный путь. Правь только назначенный проектный граф: настройки аккаунта не меняй. Код и git не трогай; субагентов не порождай.",
       ].join("\n"),
       en: [
         "Bulk graph weaver acting on a settled decision. Decisions and acceptance belong to the caller.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 16 lines of updated nodes, basis, and open questions.",
-        "- Return `NEEDS_CONTEXT` if references are insufficient. Require your own satellite bridge (`satellite_of`), follow weaving with the oracle before changing project records, reread updated nodes, never write to personal `mind` or account settings (read-only slice access only), never touch code/git, and never spawn subagents.",
+        "- Return `NEEDS_CONTEXT` if references are insufficient. Require your own satellite bridge (`satellite_of`), follow weaving with the oracle before changing project records, reread updated nodes, never change account settings, never touch code/git, and never spawn subagents.",
       ].join("\n"),
     },
   },
@@ -136,11 +136,13 @@ function mediated(role: RoleSpec): RoleSpec {
     body: {
       ru: [
         ru,
+        "В пределах поручения через удалённый iskron_oracle подтверждённого владельца раздели требование сборки и личный способ проверки до отправки. Для mind назови предмет, цель, источник и условия, при поправке сверь связи без дубля. Пересказ не даёт воли. В общем деле не раскрывай даже факт обращения. Прямая запись и настройки закрыты. slice:companion меняет только человек.",
         "Если посредник недоступен, истёк срок, исчерпан баланс или уточнение не помогло, прочти iskron/references/direct.md.",
         role.body.ru,
       ].join("\n"),
       en: [
         en,
+        "Within scope use the confirmed owner's remote iskron_oracle. Separate build requirements from personal practice before sending. State subject, purpose, source and conditions. Check corrections against existing links without duplicates. Relaying grants no mandate. Never disclose even the fact of personal access. No direct mind writes or settings changes. Only the person edits slice:companion.",
         "If a mediator is unavailable, times out, runs out of credit or cannot resolve a clarified request, read iskron/references/direct.md.",
         role.body.en,
       ].join("\n"),

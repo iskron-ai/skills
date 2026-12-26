@@ -195,12 +195,17 @@ test("a server without the Oracle is said so, and nothing runs in its place", as
   assert.equal(runs.length, 0);
 });
 
-test("a delegate's word on the personal graph is neither sent nor run here", async (t) => {
-  const { oracle, names, runs } = await launch(t, { tools: WITH_ORACLE, flags: ["--satellite"] });
+test("the delegate sees the remote F7 refusal unchanged, without a local model or retry", async (t) => {
+  const { fake, oracle, names, runs } = await launch(t, {
+    tools: WITH_ORACLE,
+    flags: ["--satellite"],
+  });
+  fake.state.callReply = (name) =>
+    name === "iskron_oracle" ? failure("F7: companion_prompt_is_persons") : null;
   const got = await oracle({ realm: "mind", what: "Какие способы деплоя записаны у человека" });
   assert.equal(got.result?.isError, true);
-  assert.match(textOf(got), /закрыт целиком, и чтение тоже/);
-  assert.ok(!names().includes("iskron_oracle"), "nothing is sent");
+  assert.match(textOf(got), /F7: companion_prompt_is_persons/);
+  assert.equal(names().filter((n) => n === "iskron_oracle").length, 1);
   assert.ok(!names().some((n) => /orient|look|search/.test(n)), "nothing is read here");
   assert.equal(runs.length, 0);
 });
