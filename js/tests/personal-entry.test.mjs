@@ -73,6 +73,22 @@ const cases = [
     "onboarding",
     "чужая роль или квитанция не засчитываются текущему человеку",
   ],
+  // Owner's rule, lost once in a rewrite (graph @nks/nks-dev, nodes #15131 and #9313).
+  [
+    "a prepared unbound role with the person's name is bound silently",
+    "onboarding",
+    "Совпадения имени для этого достаточно",
+  ],
+  [
+    "agent roles are never offered as prepared",
+    "onboarding",
+    "роли агентов не бери даже при совпадении имени",
+  ],
+  [
+    "without a prepared role one is created by name",
+    "onboarding",
+    "подходящей нет — сразу заведи одну роль `svatantra` по имени человека",
+  ],
   [
     "persona is not a progress predicate",
     "onboarding",
