@@ -62,10 +62,7 @@ export interface ChannelEvent {
   code?: number;
   version?: string;
   buffered?: number;
-  /**
-   * kind="attached": this seat's delivered-memory file — the watchdog reads it instead of
-   * deriving the path (it does not know the server).
-   */
+  /** kind="attached": the seat's delivered-memory file. */
   seen?: string;
   /** kind="stale": frames received while unheard or replayed, judged by the watchdog (shared/stalebatch.ts); kind="backlog": shown frames by received_at. */
   frames?: Frame[];
@@ -109,10 +106,7 @@ export interface ChannelEvent {
    * block that closes the wake's text (hints.ts); absent — none open, or an older bridge.
    */
   hints?: string;
-  /**
-   * kind="asks", the door's first word to an attaching client: it reads its clients — one that
-   * shows the hints says so (hints.ts), and the ring waits for that answer.
-   */
+  /** kind="asks": the first word to an attaching client; the ring waits for its answer. */
   hintsAsked?: true;
   /** kind="stopped": the close reason as the service named it (`revoked:person`, `revoked:self`). */
   reason?: string;
@@ -137,10 +131,8 @@ export class Door {
   readonly clients = new Set<Socket>();
   /** Called when a local client leaves (bbwake.ts takes over what it did not deliver). */
   readonly onGone = new Set<() => void>();
-  /**
-   * In-process readers of what this door gives out (the bridge's own wake consumers, not
-   * local clients): they hear every event a watchdog socket would, without a socket.
-   */
+  readonly onClient = new Set<() => Promise<void> | undefined>();
+  /** In-process readers hear every event a watchdog socket would. */
   readonly taps = new Set<(ev: ChannelEvent) => void>();
   /** Its clients' word on the missed hints, and the ring's wait for it (doorhints.ts). */
   readonly hints = new HintAsks();
@@ -356,7 +348,16 @@ export class Door {
       this.hints.ask(sock); // whether it shows the hints — before the ring (doorhints.ts)
       // While the gate is closed the ring waits, then goes before what the gate held (ordergate.ts).
       this.attaching.add(sock);
-      whenOrdersRead(() => replay(sock));
+      const waits: Promise<void>[] = [];
+      for (const fn of this.onClient) {
+        try {
+          const wait = fn();
+          if (wait) waits.push(wait);
+        } catch {}
+      }
+      const resume = bindScope(() => whenOrdersRead(() => replay(sock)));
+      if (waits.length) void Promise.allSettled(waits).then(resume);
+      else resume();
     });
     const replay = (sock: Socket): void => {
       this.attaching.delete(sock);
@@ -459,6 +460,7 @@ export class Door {
       } catch {}
     }
     this.clients.clear();
+    this.onClient.clear();
     this.taps.clear();
     this.hints.clear();
     if (this.freshen) clearInterval(this.freshen);

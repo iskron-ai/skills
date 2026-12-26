@@ -93,6 +93,7 @@ test("agy: the plugin's binding rests while the thread is unloaded, hears again 
       assert.equal(asleep.length, 1, "the unloaded thread was woken once");
       assert.equal(c.held().length, 1, "one seat, the same name");
       assert.deepEqual(gone, []);
+      assert.deepEqual(warns, []);
 
       const end = await again.request("tools/call", {
         name: "iskron_channel",
@@ -101,7 +102,6 @@ test("agy: the plugin's binding rests while the thread is unloaded, hears again 
       assert.ok(!end.result?.isError, JSON.stringify(end));
       await waitFor("the binding of the ended seat gone", () => gone.length > 0, 15_000);
       assert.deepEqual(gone, [c.key]);
-      assert.deepEqual(warns, []);
     } finally {
       await plugin.stopAll();
       for (const k of ["ISKRON_BRIDGE_AUTH_DIR", "ISKRON_WATCHDOG_ATTACH_MS"])

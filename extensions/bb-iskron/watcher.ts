@@ -93,9 +93,8 @@ export interface WatcherCallbacks {
 const DEFAULT_BACKOFF_MS = [2_000, 5_000, 15_000, 30_000] as const;
 const DEFAULT_RESPAWN_DELAY_MS = 250;
 const DEFAULT_REST_MS = 15_000;
-/** A seat is over when the bridge named it nowhere this many looks in a row: one may fall between
- * a daemon's change and the seat's return. */
-const GONE_LOOKS = 3;
+/** Consecutive looks before treating a seat as gone or retrying an unknown state. */
+const UNCERTAIN_LOOKS = 3;
 /** Above the longest line the bridge gives as parts (a million signs, js/shared/wakeparts.ts). */
 const DEFAULT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_KILL_GRACE_MS = 2_000;
@@ -317,12 +316,15 @@ export class WatcherManager {
     if (!seatState) return false;
     const { signal } = entry.abort;
     let gone = 0;
+    let unknown = 0;
     for (let rested = false; !signal.aborted; rested = true) {
       const state = await seatState(entry.binding, signal).catch((): SeatState => "unknown");
       if (signal.aborted) break;
-      if (state === "live" || state === "unknown") return rested;
+      if (state === "live") return rested;
+      unknown = state === "unknown" ? unknown + 1 : 0;
       gone = state === "gone" ? gone + 1 : 0;
-      if (gone >= GONE_LOOKS && !this.outbox.pending(entry.binding).length) {
+      if (state === "unknown" && (!rested || unknown >= UNCERTAIN_LOOKS)) return rested;
+      if (gone >= UNCERTAIN_LOOKS && !this.outbox.pending(entry.binding).length) {
         onGone?.(entry.binding);
         if (signal.aborted) break;
       }

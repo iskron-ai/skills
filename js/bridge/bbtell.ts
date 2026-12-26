@@ -66,6 +66,10 @@ export class TellQueue {
     return this.running?.item.owner.door.key === key ? this.running.result : undefined;
   }
 
+  pendingOrdinary(key: string): Promise<void> | undefined {
+    return this.running?.item.terminal ? undefined : this.pending(key);
+  }
+
   cut(key: string): void {
     const running = this.running;
     if (!running || running.item.terminal) return;
@@ -74,8 +78,10 @@ export class TellQueue {
   }
 
   /** A consumer left: its waiting messages are not delivered (their frames stay unmarked). */
-  drop(owner: TellOwner): void {
-    this.dropWhere((w) => w.owner === owner);
+  drop(owner: TellOwner): boolean {
+    const waiting = this.items.some((w) => w.owner === owner && !w.terminal);
+    this.dropWhere((w) => w.owner === owner && !w.terminal);
+    return waiting;
   }
 
   private dropWhere(gone: (item: Tell) => boolean): void {

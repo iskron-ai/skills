@@ -375,6 +375,55 @@ test("the bridge's status tells a sleeping seat from one that is over, and never
   }
 });
 
+test("temporary unknown seat states do not interrupt sleep", async () => {
+  const states: string[] = [];
+  const warnings: string[] = [];
+  let looks = 0;
+  const manager = new WatcherManager(
+    { ...FAST, bridgePath: "/nonexistent/bridge.mjs", restMs: 20 },
+    {
+      onWake: async () => {},
+      seatState: async () => {
+        looks++;
+        return looks === 2 || looks === 3 ? "unknown" : "asleep";
+      },
+      onStateChange: (state) => states.push(state.status),
+      log: { info: () => {}, warn: (msg) => warnings.push(msg), error: () => {} },
+    },
+  );
+  try {
+    manager.sync([BINDING]);
+    await until("four seat looks", () => looks >= 4);
+    assert.deepEqual(states, ["starting", "asleep"]);
+    assert.equal(manager.getState(BINDING.standingKey)?.status, "asleep");
+    assert.deepEqual(warnings, []);
+  } finally {
+    await manager.stopAll();
+  }
+});
+
+test("three consecutive unknown seat states during sleep retry the door", async () => {
+  let looks = 0;
+  const doorLooks: number[] = [];
+  const manager = new WatcherManager(
+    { ...FAST, bridgePath: "/nonexistent/bridge.mjs", restMs: 20 },
+    {
+      onWake: async () => {},
+      seatState: async () => (++looks === 1 ? "asleep" : "unknown"),
+      onStateChange: (state) => {
+        if (state.status === "starting" && state.pid !== null) doorLooks.push(looks);
+      },
+    },
+  );
+  try {
+    manager.sync([BINDING]);
+    await until("door attempt", () => doorLooks.length > 0);
+    assert.equal(doorLooks[0], 4);
+  } finally {
+    await manager.stopAll();
+  }
+});
+
 test("a seat that is over keeps its binding while a printed frame is still owed (#14957)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bb-iskron-test-"));
   const outbox = testOutbox();
