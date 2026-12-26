@@ -47,6 +47,7 @@ import { seatNotify } from "./orchestra-notify-seat.ts";
 import { discoveredRealms, rootRealms } from "./orchestra-realms.ts";
 import { flushRefusals } from "./orchestra-refusal-store.ts";
 import { pauseForHandover } from "./pauserecord.ts";
+import { journalPeers, journalPlace } from "./place-journal.ts";
 import { seatHolders } from "./places.ts";
 import { endDeadRun, endUnreturnedPause } from "./runend.ts";
 import { type BridgeSession, openSession } from "./session.ts";
@@ -129,6 +130,11 @@ export async function daemonMain(argv: string[]): Promise<void> {
 
   const sessions = new Map<string, SeamSession>();
   const engines = new Map<string, BridgeSession>();
+  journalPeers(() =>
+    Array.from(engines.values(), (e) => (e.scope ? runIn(e.scope, journalPlace) : null)).filter(
+      (p) => p !== null,
+    ),
+  );
   /** Sessions whose thin bridge is attached now. */
   const attached = new Set<string>();
   /** Thin bridge pid per session: seam cut but bridge alive means it is within the reattach window. */

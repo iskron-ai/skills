@@ -25,6 +25,7 @@ import { runWatchdogExit } from "../watchdog/watchdog-exit.ts";
 import { runCodexHook } from "./codex-hook.ts";
 import { runDoctor } from "./doctor.ts";
 import { runInstall } from "./install.ts";
+import { runJournal } from "./journal.ts";
 import { runLogin } from "./login.ts";
 import { runOrchestra } from "./orchestra.ts";
 import { answerPerson } from "./person.ts";
@@ -51,6 +52,7 @@ const LONG_LIVED = new Set<string | undefined>([
 ]);
 const SHORT = new Set<string | undefined>([
   "doctor",
+  "journal",
   "status",
   "skills",
   "login",
@@ -123,6 +125,9 @@ if (longLived && !updatesDisabled() && !process.env[envName("BRIDGE_REEXEC")]) {
 
 function dispatch(): void {
   switch (first) {
+    case "journal":
+      void runJournal(rest);
+      break;
     case "exec-prepare":
       void runExecPrepare(rest);
       break;
