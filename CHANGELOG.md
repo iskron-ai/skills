@@ -1,5 +1,16 @@
 # Changelog
 
+## [8.46.1](https://github.com/iskron-ai/skills/compare/v8.46.0...v8.46.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **bridge:** match refused Codex launches against the stand directory ([#1209](https://github.com/iskron-ai/skills/issues/1209)) ([09db32d](https://github.com/iskron-ai/skills/commit/09db32de90d63ae9d1be7b0aa7421d6eb5d79d17))
+* **bridge:** retire refused BB launches and preserve live seats across daemon changes ([#1205](https://github.com/iskron-ai/skills/issues/1205)) ([354d838](https://github.com/iskron-ai/skills/commit/354d838b95edba60b3b1fc7affe886be69e5d105))
+* согласовать границы ревью, исход поручения и решение владельца ([#1211](https://github.com/iskron-ai/skills/issues/1211)) ([dd7b12a](https://github.com/iskron-ai/skills/commit/dd7b12a65710ad2e0c040b4803a35e770f84fd1d))
+* согласовать инструкции агентов и восстановление после сжатия без кэша ([#1206](https://github.com/iskron-ai/skills/issues/1206)) ([53ed2fd](https://github.com/iskron-ai/skills/commit/53ed2fdf86c95c9290413aedcea0e3399a8dacb2))
+* уточнить разрешение на правила, границы резерва и независимость проверяющих ([#1210](https://github.com/iskron-ai/skills/issues/1210)) ([ecba4f9](https://github.com/iskron-ai/skills/commit/ecba4f9778defd8ca862b951bf2cfa2f8809cb1b))
+
 ## [8.46.0](https://github.com/iskron-ai/skills/compare/v8.45.0...v8.46.0) (2026-12-26)
 
 
