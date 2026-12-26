@@ -2,11 +2,12 @@
 // (`bb guide json`, `bb thread spawn --help`, graph @nks/nks-dev, nodes #13430, #13431).
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { SERVICE_ID } from "../shared/serviceid.ts";
 import { bridgeClient } from "./fake-bridge-client.mjs";
+import { bornOf, killAndWait, procsIn } from "./teardown-kit.mjs";
 
 const PERMISSION_MODES = {
   "acp-opencode": ["accept-edits", "full"],
@@ -43,7 +44,11 @@ function loadState() {
 }
 
 function saveState(s) {
-  if (stateFile) writeFileSync(stateFile, JSON.stringify(s, null, 2));
+  if (!stateFile) return;
+  // Whole or not at all: the CLI and the runtimes read it while another writes.
+  const next = `${stateFile}.${process.pid}`;
+  writeFileSync(next, JSON.stringify(s, null, 2));
+  renameSync(next, stateFile);
 }
 
 function recordCall(entry) {
@@ -69,7 +74,20 @@ function flagOf(argv, name) {
   return i >= 0 && i + 1 < argv.length ? argv[i + 1] : undefined;
 }
 
+/** Every runtime a thread ever had, as pairs beside the state: a tell starts another one and the
+ * state keeps only the latest pid (#14902). After the state is saved: ps is slow on a busy machine,
+ * and the runtime rewrites that state meanwhile. */
+function logRuntime(thread, pid) {
+  if (stateFile)
+    appendFileSync(`${stateFile}.procs`, JSON.stringify({ thread, pid, born: bornOf(pid) }) + "\n");
+}
+
 async function runWorkerTurn(threadId, worktree, promptText) {
+  // An idle runtime lives until `bb thread stop` unloads it, just like BB's runtime — or until its
+  // state is gone with the probe's dir: then nobody is left to stop it.
+  setInterval(() => {
+    if (!stateFile || !existsSync(stateFile)) process.exit(0);
+  }, 1_000);
   const coldIdleMs = Number(process.env.FAKE_BB_COLD_IDLE_MS || "0");
   if (coldIdleMs > 0) {
     await new Promise((r) => setTimeout(r, coldIdleMs));
@@ -174,8 +192,6 @@ async function runWorkerTurn(threadId, worktree, promptText) {
     t.updatedAt = new Date().toISOString();
     saveState(cur);
   }
-  // Keep an idle runtime process alive until `bb thread stop` unloads it, just like BB's runtime.
-  setInterval(() => {}, 1_000);
 }
 
 const argv = process.argv.slice(2);
@@ -310,6 +326,7 @@ if (argv[0] === "--worker") {
   };
   state.threads[id] = thread;
   saveState(state);
+  logRuntime(id, worker.pid);
   recordCall({
     cmd: "thread spawn",
     id,
@@ -393,6 +410,7 @@ if (argv[0] === "--worker") {
   thread.runtimeStopped = false;
   thread.updatedAt = new Date().toISOString();
   saveState(state);
+  logRuntime(id, worker.pid);
   recordCall({ cmd: "thread tell", id, mode: flagOf(argv, "--mode"), msg });
   process.stdout.write(JSON.stringify({ threadId: id, delivery: "started" }) + "\n");
 } else if (argv[0] === "thread" && argv[1] === "stop") {
@@ -414,6 +432,7 @@ if (argv[0] === "--worker") {
   thread.updatedAt = new Date().toISOString();
   saveState(state);
   recordCall({ cmd: "thread stop", id });
+  if (stateFile) await killAndWait(procsIn(`${stateFile}.procs`).filter((p) => p.thread === id));
   process.stdout.write(JSON.stringify({ ok: true, progress: "complete", threadId: id }) + "\n");
 } else if (argv[0] === "thread" && argv[1] === "archive") {
   const id = argv[2];

@@ -32,6 +32,7 @@ import { BUILT_BRIDGE } from "./built.mjs";
 import { startFakeCodex } from "./fake-codex.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { progress } from "./room-frames.mjs";
+import { putDownRaised } from "./teardown-kit.mjs";
 
 const PARTS = 3;
 const PART = Number(process.env.ISKRON_STAND_PART ?? 1) - 1;
@@ -723,6 +724,7 @@ async function ready(t, init = INIT, env = {}) {
   const bridge = startBridge(fake.mcpUrl, dir, process.cwd(), env);
   t.after(async () => {
     await bridge.stop();
+    await putDownRaised(dir); // with ISKRON_BRIDGE_DAEMON=1 the bridge raised one of its own
     await fake.stop();
   });
   const reply = await bridge.call("initialize", init);
@@ -2056,6 +2058,7 @@ async function holderReady(t, { file = FILE, env = {}, init = INIT } = {}) {
   const bridge = startBridge(fake.mcpUrl, dir, process.cwd(), { ...NO_SET, ...env }, [], file);
   t.after(async () => {
     await bridge.stop();
+    await putDownRaised(dir); // with ISKRON_BRIDGE_DAEMON=1 the bridge raised one of its own
     await fake.stop();
   });
   const reply = await bridge.call("initialize", init);

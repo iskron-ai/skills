@@ -5,20 +5,20 @@
 //   (a) the browser: `open` and `xdg-open` stand first on PATH as blockers that
 //       only record the call; a probe that wants a browser puts its own fake
 //       before them, so any record left here is a leak and fails the run;
-//   (b) leaked daemons: after the run, a dev daemon of this tree (dist/dev) whose
-//       parent is gone and whose auth dir lies under the temp dir is stopped by
-//       SIGTERM — never the home daemon, never another tree's.
+//   (b) leftovers: every process the run started and left alive — a daemon, a
+//       stand-in's runtime — is stopped, told and fails the run; if the runner
+//       itself is killed, its guard does the stopping (test-leftovers.mjs).
+//       Never the home daemon, never another run's.
 //
 //   node scripts/run-tests.mjs <node --test arguments…>
-import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const DEV = join(ROOT, "dist", "dev") + "/";
-const TMP = [tmpdir(), realpathSync(tmpdir())];
+import { putDownRun, RUN_ENV } from "./test-leftovers.mjs";
 
 const shim = mkdtempSync(join(tmpdir(), "iskron-no-browser-"));
 const record = join(shim, "opened.txt");
@@ -42,45 +42,33 @@ const {
   ISKRON_HARNESS_VERSION: _harnessVer,
   ...env
 } = process.env;
+const id = randomUUID();
+// Its stdin is this process's pipe: closed by the runner's end, even by SIGKILL. Its own group and
+// no mark in its environment — neither Ctrl-C nor the sweep takes it with the run.
+const guard = spawn(
+  process.execPath,
+  [fileURLToPath(new URL("./test-leftovers.mjs", import.meta.url)), id],
+  { detached: true, env: { PATH: process.env.PATH }, stdio: ["pipe", "ignore", "ignore"] },
+);
+guard.unref();
 const run = spawnSync(process.execPath, ["--test", ...process.argv.slice(2)], {
   stdio: "inherit",
   // ISKRON_ORCHESTRA_DEFAULT: this machine's bb or Orca must not switch a probe's daemon on
   // (js/bridge/orchestra-default.ts); the default's own probe puts it back.
   env: {
     ...env,
+    [RUN_ENV]: id,
     ISKRON_BRIDGE_NO_UPDATE: "1",
     ISKRON_ORCHESTRA_DEFAULT: "0",
     PATH: `${shim}${delimiter}${process.env.PATH}`,
   },
 });
 
-function leakedDaemons() {
-  if (process.platform === "win32") return [];
-  const out = execFileSync("ps", ["-axww", "-o", "pid=,ppid=,command="], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return out
-    .split("\n")
-    .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/))
-    .filter((m) => m && m[2] === "1" && m[3].includes(DEV) && / daemon( |$)/.test(m[3]))
-    .filter((m) => {
-      const dir = m[3].match(/--auth-dir\s+(\S+)/)?.[1];
-      return dir && TMP.some((t) => dir.startsWith(t));
-    })
-    .map((m) => Number(m[1]));
-}
-
-const reaped = leakedDaemons();
-for (const pid of reaped) {
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch {
-    /* already gone */
-  }
-}
-if (reaped.length)
-  console.error(`run-tests: stopped ${reaped.length} leaked dev daemon(s): ${reaped.join(" ")}`);
+// A daemon may still be ending by its own idle window: that is no leak. PROBES_GRACE_MS — the
+// runner's own probe does not wait so long.
+const left = await putDownRun(id, { grace: Number(process.env.PROBES_GRACE_MS ?? 10_000) });
+if (left.length)
+  console.error(`run-tests: ${left.length} process(es) left by the probes, stopped:\n${left.join("\n")}`);
 
 let opened = "";
 try {
@@ -93,4 +81,4 @@ if (opened) {
   console.error(`run-tests: a bridge under test tried to open the real browser:\n${opened}`);
   process.exit(1);
 }
-process.exit(run.status ?? 1);
+process.exit(run.status || (left.length || run.status === null ? 1 : 0));

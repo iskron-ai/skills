@@ -21,7 +21,7 @@ import { BUILT_BRIDGE } from "./built.mjs";
 import { cli, REALM, ROOM } from "./dsh-kit.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { initCheckout } from "./git-checkout.mjs";
-import { bornOf, killAndWait, putDownRaised, removeDir } from "./teardown-kit.mjs";
+import { procsIn, putDownLogged, putDownRaised, removeDir } from "./teardown-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
@@ -173,9 +173,8 @@ export async function machine(t, { cards = [], key = true, root = key, flag, env
   };
   t.after(async () => {
     await leaveAll();
-    const threads = Object.values((await read(state))?.threads ?? {}).filter((x) => x.runtimePid);
-    await killAndWait(threads.map((x) => ({ pid: x.runtimePid, born: bornOf(x.runtimePid) })));
     await stop();
+    await putDownLogged(() => procsIn(`${state}.procs`));
     await putDownRaised(dir);
     await fake.stop();
     removeDir(dir);

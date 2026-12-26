@@ -1,11 +1,13 @@
 // A machine for the probes of a lead's units (graph @nks/nks-dev, #14774–#14777): the fake bb with
 // the threads the probe names, an api of cases and seats, an auth dir.
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { procsIn, putDownLogged, removeDir } from "./teardown-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const FAKE = fileURLToPath(new URL("./fake-bb.mjs", import.meta.url));
@@ -19,8 +21,11 @@ export async function machine(
   { cases = {}, seats = {}, threads = {}, parentKnown = true } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "children-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const [bin, log, control, state] = ["bb", "log", "control", "state"].map((n) => join(dir, n));
+  t.after(async () => {
+    await putDownLogged(() => procsIn(`${state}.procs`));
+    removeDir(dir);
+  });
   writeFileSync(
     bin,
     `#!/bin/sh\nFAKE_BB_LOG="${log}" FAKE_BB_CONTROL="${control}" FAKE_BB_STATE="${state}" exec "${NODE}" "${FAKE}" "$@"\n`,
