@@ -105,10 +105,10 @@ export function claimResult(
     if (
       !replay &&
       !claimReceipt(a) &&
-      refusal?.status === 422 &&
-      refusal.rule === "spawned_for_unknown"
+      ((refusal?.status === 422 && refusal.rule === "spawned_for_unknown") ||
+        (refusal?.status === 409 && refusal.rule === "spawned_for_claimed"))
     )
-      noteBbRefusal(a.spawned_for);
+      noteBbRefusal(a);
     refuseClaim(replyText(m));
   }
   return m;

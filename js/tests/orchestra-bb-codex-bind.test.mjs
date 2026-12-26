@@ -247,13 +247,9 @@ test("#14982: unseated BB clean exit with active joined seat in open case keeps 
   const runs = readRuns(authDir);
   runs[key].bb.bin = bin;
   writeRuns(authDir, runs);
-  const reject = (thread, status) =>
+  const reject = (thread, status, rule = "spawned_for_unknown", cwd = box) =>
     runIn(
-      newScope(
-        "s",
-        { cwd: box, env: { BB_THREAD_ID: thread }, pid: process.pid, path: "" },
-        () => true,
-      ),
+      newScope("s", { cwd, env: { BB_THREAD_ID: thread }, pid: process.pid, path: "" }, () => true),
       () => {
         setConfig(readArgs(["--auth-dir", authDir]));
         claimResult(
@@ -262,17 +258,29 @@ test("#14982: unseated BB clean exit with active joined seat in open case keeps 
             result: {
               isError: true,
               content: [],
-              _meta: { [serverProtocol.refusal]: { status, rule: "spawned_for_unknown" } },
+              _meta: { [serverProtocol.refusal]: { status, rule } },
             },
           },
         );
       },
     );
-  reject("thr_other", 422);
+  reject("thr_other", 422, "spawned_for_unknown", worktree);
+  reject("", 409, "spawned_for_claimed");
   reject("thr_codex_live", 503);
   await observeExec(authDir, base, "tok");
   assert.equal(readRuns(authDir)[key].state, "ambiguity");
-  reject("thr_codex_live", 422);
+  for (const args of [
+    ["thr_codex_live", 422],
+    ["thr_codex_live", 409, "spawned_for_claimed"],
+    ["", 422, "spawned_for_unknown", worktree],
+  ]) {
+    reject(...args);
+    const marked = readRuns(authDir);
+    assert.equal(marked[key].bb_refused_thread, "thr_codex_live", JSON.stringify(args));
+    delete marked[key].bb_refused_thread;
+    writeRuns(authDir, marked);
+  }
+  reject("", 409, "spawned_for_claimed", worktree);
   await observeExec(authDir, base, "tok");
   const ended = readRuns(authDir)[key];
   assert.equal(ended.state, "ended");
