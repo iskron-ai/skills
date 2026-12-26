@@ -31,13 +31,20 @@ test("first bound start and compact teach both mediators before the account cach
 });
 
 for (const mode of ["folder", "global", "classic"]) {
-  test(`bound hooks respect ${mode} opt-out on fresh sessions`, (t) => {
+  test(`bound hooks respect explicit off on fresh sessions (${mode})`, (t) => {
     const cwd = mkdtempSync(join(tmpdir(), "bound-off-"));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
     writeFileSync(join(cwd, ".iskron.yaml"), "graph: @test/demo\nholon: 42\nagent_role: 7\n");
-    if (mode === "classic")
+    if (mode === "classic") {
       writeFileSync(join(cwd, "server-flow-mode.json"), JSON.stringify({ flow_mode: mode }));
-    else setDevOracleMode("off", { dir: cwd, authDir: cwd, global: mode === "global" });
+      const { messages } = evaluateLifecycleHook(
+        { cwd, harness: "claude-code", event: "SessionStart", source: "compact", session_id: mode },
+        { authDir: cwd },
+      );
+      assert.match(messages?.join("\n") ?? "", /iskron_oracle/);
+      assert.match(messages?.join("\n") ?? "", /iskron_collab/);
+    }
+    setDevOracleMode("off", { dir: cwd, authDir: cwd, global: mode === "global" });
     for (const source of ["startup", "compact"]) {
       const { messages } = evaluateLifecycleHook(
         { cwd, harness: "claude-code", event: "SessionStart", source, session_id: source },

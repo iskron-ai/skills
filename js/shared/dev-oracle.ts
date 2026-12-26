@@ -141,7 +141,7 @@ export function devOracleCapabilities(
         (raw.includes(",") || /^(oracle-only|pure-oracle)$/i.test(raw.trim()));
       return command && !explicit ? "graph,collab" : value;
     }
-    if (bound && mixedForBoundHook && serverMode === undefined) return MIXED_CAPS;
+    if (bound && mixedForBoundHook) return MIXED_CAPS;
   } catch {
     /* non-fatal */
   }
