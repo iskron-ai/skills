@@ -25,12 +25,14 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { buckets, configure } from "../bridge/place-journal-store.ts";
 import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { socketPathOf } from "../shared/standings.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { pastRelease, startFakeNks } from "./fake-nks.mjs";
 import { publishedBytes, VERSION } from "./skill-release.mjs";
+import { status } from "./status-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -962,9 +964,15 @@ test("a planned daemon change pauses a satellite whose bridge lives: its place a
       await fake.control({ places: [{ karta: "931", name: SAT_CALLER, listening: true }] });
       const s = bridge({}, ["--satellite"]);
       await handshake(s);
-      const r = await stand(s, satStand);
+      const r = await stand(s, { ...satStand, realm: "@nks/nks-dev" });
       assert.ok(!r.result?.isError, textOf(r));
+      const seat = () => JSON.parse(status(dir, ["--json"]).stdout).sessions[0].places[0];
+      const before = seat();
+      assert.ok(before.standing_id);
+      assert.equal(before.satellite_of, satStand.satellite_of);
+      configure(dir, { observer: satStand.satellite_of, server: fake.mcpUrl, role: "931" });
       await caseJoin(s, "№44");
+      assert.deepEqual(buckets(dir), []);
       d.bump();
       await waitFor(
         "the satellite through the successor",
@@ -980,6 +988,10 @@ test("a planned daemon change pauses a satellite whose bridge lives: its place a
       assert.deepEqual(caseLeaves(fake), [], `no case left on the change:\n${journalOf(dir)}`);
       assert.deepEqual(placeRevokes(fake), [], "the place is not revoked on the change");
       assert.ok(fake.state.places.has(SAT_SEAT), "the place stays on the board");
+      const resumed = seat();
+      assert.equal(resumed.standing_id, before.standing_id);
+      assert.deepEqual(buckets(dir), [], "no skipped row for the observer's satellite");
+      assert.equal(resumed.satellite_of, before.satellite_of);
       assert.ok(
         !s.notifications.some((n) => n.params?.data?.kind === "lost"),
         "no lost word to the harness",
