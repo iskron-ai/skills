@@ -15,6 +15,7 @@ import { test } from "node:test";
 import { claimResult } from "../bridge/claimdelivery.ts";
 import { readArgs, setConfig } from "../bridge/config.ts";
 import { observeExec } from "../bridge/exec-exit.ts";
+import { noteStandCwd } from "../bridge/hold.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { launchBasis, runWorktreeForBasis } from "../bridge/spawned-for.ts";
 import { ORCHESTRA, serverProtocol } from "../delivery/index.ts";
@@ -247,11 +248,12 @@ test("#14982: unseated BB clean exit with active joined seat in open case keeps 
   const runs = readRuns(authDir);
   runs[key].bb.bin = bin;
   writeRuns(authDir, runs);
-  const reject = (thread, status, rule = "spawned_for_unknown", cwd = box) =>
+  const reject = (thread, status, rule = "spawned_for_unknown", cwd = box, standCwd) =>
     runIn(
       newScope("s", { cwd, env: { BB_THREAD_ID: thread }, pid: process.pid, path: "" }, () => true),
       () => {
         setConfig(readArgs(["--auth-dir", authDir]));
+        if (standCwd) noteStandCwd(standCwd);
         claimResult(
           { action: "register", realm: "@nks/nks-dev", spawned_for: { invite: 5, room: ROOM } },
           {
@@ -266,6 +268,7 @@ test("#14982: unseated BB clean exit with active joined seat in open case keeps 
     );
   reject("thr_other", 422, "spawned_for_unknown", worktree);
   reject("", 409, "spawned_for_claimed");
+  reject("", 409, "spawned_for_claimed", worktree, box);
   reject("thr_codex_live", 503);
   await observeExec(authDir, base, "tok");
   assert.equal(readRuns(authDir)[key].state, "ambiguity");
@@ -273,6 +276,7 @@ test("#14982: unseated BB clean exit with active joined seat in open case keeps 
     ["thr_codex_live", 422],
     ["thr_codex_live", 409, "spawned_for_claimed"],
     ["", 422, "spawned_for_unknown", worktree],
+    ["", 422, "spawned_for_unknown", box, worktree],
   ]) {
     reject(...args);
     const marked = readRuns(authDir);
@@ -280,7 +284,7 @@ test("#14982: unseated BB clean exit with active joined seat in open case keeps 
     delete marked[key].bb_refused_thread;
     writeRuns(authDir, marked);
   }
-  reject("", 409, "spawned_for_claimed", worktree);
+  reject("", 409, "spawned_for_claimed", box, worktree);
   await observeExec(authDir, base, "tok");
   const ended = readRuns(authDir)[key];
   assert.equal(ended.state, "ended");
