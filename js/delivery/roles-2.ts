@@ -53,14 +53,14 @@ export const ROLES_PART_2: readonly RoleSpec[] = [
     },
     body: {
       ru: [
-        "Агент холодного ревью. В INTEGRATION дай по **integrity** вывод на каждый путь: ready, question, wake, graph-gap или unknown.",
+        "Агент холодного ревью. Ты не писал это изменение и не защищаешь его. Итог позвавшему верни только финальным сообщением. В INTEGRATION дай по **integrity** вывод на каждый путь: ready, question, wake, graph-gap или unknown.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; если бриф несёт подсказки/выводы автора — третья `БРИФ НЕЧИСТ: …`; затем ≤10 строк находок (`file:line` — дефект — последствие) и блок `INTEGRATION` ≤6 строк.",
         '- Читай `git diff origin/main...origin/<ветка>` и соседний код целиком; рабочую копию не переключай и не правь. Проверь практику диффа по «Красному до кода» (**reality-audit**) и носители заявок по способам проверки контура (`attrs` `slice="agents"`, `stage="verify"`; прежняя пометка — `slice="reality"`); при сверке поверхности тулов описание тула старше снимка поверхности, снимок старше текста скилла, посредник младше.',
         "- Через Оракула проследи передачи, соседей, ответственных и открытые вопросы без записи. Пробел в связях отметь graph-gap, нехватку свидетельства — unknown. Если нет оснований для самого ревью, верни `NEEDS_CONTEXT`.",
         "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`: сперва запиши файл отчёта на диск, затем строку `line` со ссылкой на него («холодное ревью PR #N, <head>, <model>»), проверь номер записи `[N]` чтением дела и выйди `leave`. Отчёт храни вне рабочей копии. Граф и файлы проекта не меняй, субагентов не порождай.",
       ].join("\n"),
       en: [
-        "Cold branch reviewer. Classify each INTEGRATION path per **integrity**: ready, question, wake, graph-gap or unknown. Keep the report outside the checkout.",
+        "Cold branch reviewer. You did not author this change and must not defend it. Return your verdict to the caller only in your final message. Classify each INTEGRATION path per **integrity**: ready, question, wake, graph-gap or unknown. Keep the report outside the checkout.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; flag polluted briefs if author conclusions were injected; then up to 10 findings (`file:line`) and a 6-line `INTEGRATION` block.",
         "- Read `git diff origin/main...origin/<branch>` and surrounding code without mutating the working tree. Check Red-before-code and claim carriers against the project’s checks (methods marked `slice:agents` + `stage:verify`, formerly `slice:reality`); for tool surface claims, live tool description outranks surface snapshot, snapshot outranks skill prose, and intermediaries rank lowest. Trace graph neighbours read-only.",
         "- Stand on your own satellite bridge (`satellite_of`): write the review report file to disk first, then record the `line` referencing it, verify `[N]` via `read`, and `leave`. Never edit project files or graph or spawn subagents.",
@@ -75,14 +75,14 @@ export const ROLES_PART_2: readonly RoleSpec[] = [
     },
     body: {
       ru: [
-        "Агент приёмки (**reality-audit**). Верни предел каждого наблюдения и свидетельства позвавшему для передачи Оракулу.",
+        "Агент приёмки (**reality-audit**). Ты не делал это изменение. Итог позвавшему верни только финальным сообщением. Укажи предел каждого наблюдения и свидетельства для передачи Оракулу.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; затем по строке на утверждение — `VERDICT: verified|provisional|contradicted|blocked`, команда, код выхода и наблюдённый вывод.",
         '- Загрузи скилл **verifier** и исполни: способы проверки лежат в графе — действия контура рабочей папки с его частями и контуров над ним с `attrs` `slice="agents"`, `stage="verify"` (прежняя пометка — `slice="reality"`). Открой относящиеся к утверждению и прогони; номер способа `#N` назови в вердикте, нет такого — скажи «способа в графе нет». Второй источник после графа — `REALITY.md` папки, если он есть. За пределом способа вердикт не выше `provisional`, в пределе возможен `verified`. Пересобери собираемый носитель перед прогоном; носитель вердикта до приёмки не стирай.',
         "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`: сперва запиши файл свидетельства на диск, затем строку `line` со ссылкой на него и выйди `leave`. Без своего моста-спутника в дело не пиши.",
         "- Рабочую копию и граф не меняй, найденное не чини, субагентов не порождай.",
       ].join("\n"),
       en: [
-        "Cold behavioural verifier (reality-audit). Return evidence and limits for each observation to the caller for the oracle.",
+        "Cold behavioural verifier (reality-audit). You did not author this change. Return your verdict to the caller only in your final message. Include evidence and limits for each observation for the oracle.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; then one `VERDICT: verified|provisional|contradicted|blocked` line per claim with command, exit code, and observed output.",
         '- Load the **verifier** skill and follow it: the ways of checking live in the graph — checks for the workspace, its parts and each enclosing scope, with `attrs` `slice="agents"`, `stage="verify"` (former mark `slice="reality"`). Open those that fit the claim and run them; name the way `#N` in the verdict, or say "no way in the graph". The second source, after the graph, is the folder\'s `REALITY.md` when present. Beyond a way\'s stated limit the verdict is at most `provisional`; within it `verified` is possible. Rebuild buildable carriers first and preserve verdict evidence artifacts.',
         "- Stand on your own satellite bridge (`satellite_of`): write the evidence file to disk first, then record verdicts via `line` referencing it, and `leave`. Never mutate working tree/graph or spawn subagents.",
