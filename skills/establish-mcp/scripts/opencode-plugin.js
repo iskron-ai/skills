@@ -158,6 +158,7 @@ var DONE_KEY = `${PRODUCT}/done`;
 var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
 var COLLAB_KEY = `${PRODUCT}/collab`;
 var ORCHESTRA_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Orchestra`;
+var MODEL_HEALTH_HEADER = `X-${PRODUCT[0].toUpperCase()}${PRODUCT.slice(1)}-Model-Health`;
 var serverProtocol = {
   refusal: "iskron/refusal"
 };
@@ -179,12 +180,12 @@ var ROLES_PART_2 = [
       ru: [
         "Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая: `УЗЛЫ: #N, #M…`; далее ≤16 строк: синтез или расхождения кода и графа, файлы `file:line`, узлы, потолок свидетельства и развилки воли владельца.",
         "Исследуй файлы репозитория и обращайся к `iskron_oracle` с `what`, `why`, `provenance`, `show_refs: true`. Если бриф содержит `start <граф> <роль> <дело №N>` и свой мост-спутник открыт, займи место через `iskron_stand(..., satellite_of=...)`; иначе работай через оракула без stand/join/leave и не пользуйся чужим мостом.",
-        "По поручению start проверь волну задетых соседей и эстафет и замкни вплетение в проектный граф через `iskron_oracle`. К поданному срезу личной памяти `mind` у субагента `satellite_of` доступ строго read-only и ноль прав на запись в `mind` и настройки аккаунта; акты воли владельца, выбор развилок, решения и приёмка остаются за позвавшим. Код и git не правь, субагентов не порождай."
+        "По поручению start проверь волну задетых соседей и эстафет и замкни вплетение в проектный граф через `iskron_oracle`. Настройки аккаунта не меняй; акты воли владельца, выбор развилок, решения и приёмка остаются за позвавшим. Код и git не правь, субагентов не порождай."
       ].join("\n"),
       en: [
         "First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then at most 16 lines of synthesis or code-to-graph discrepancies, `file:line` and nodes, evidence ceiling and owner choices.",
         "Read repository files and call `iskron_oracle` with `what`, `why`, `provenance`, `show_refs: true`. If the brief includes `start <graph> <role> <case №N>` and your satellite is open, stand using `iskron_stand(..., satellite_of=...)`; otherwise use the oracle without stand/join/leave and never use another bridge.",
-        "For a start errand, check the wave of affected neighbors and relays and close the project-graph weave via `iskron_oracle`. Personal `mind` is strictly read-only for `satellite_of` subagents (zero write access to `mind` or account settings); owner-will acts, fork choices, decisions, and acceptance remain with the caller. Do not edit code or git or spawn subagents."
+        "For a start errand, check the wave of affected neighbors and relays and close the project-graph weave via `iskron_oracle`. Leave account settings unchanged; owner-will acts, fork choices, decisions, and acceptance remain with the caller. Do not edit code or git or spawn subagents."
       ].join("\n")
     }
   },
@@ -198,13 +199,13 @@ var ROLES_PART_2 = [
       ru: [
         "Агент впуска сложного рассказа (**intake**). Набросок, решения и приёмка чтением узлов — у позвавшего.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: переходы (делатель, «до → после»), передачи, стыки, расхождения с наброском и вопросы по сути.",
-        "- Нет полного текста или наброска — `NEEDS_CONTEXT`. Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` по `cases.md`, в конце `leave`. Без своего моста-спутника ничего не пиши.",
-        "- Правь только целевой проектный граф поручения; к поданному срезу личной памяти `mind` у субагента `satellite_of` доступ строго read-only и ноль прав на запись в `mind` и настройки аккаунта. Следуй **intake**, **writing** и **weaving**; актов воли за владельца не ставь, перечитай созданные узлы перед возвратом. Код и git не трогай; суббагентов не порождай."
+        "- Нет полного текста или наброска — `NEEDS_CONTEXT`. Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` через Секретаря, в конце `leave`. Без своего моста-спутника ничего не пиши.",
+        "- Правь только целевой проектный граф поручения; настройки аккаунта не меняй. Следуй **intake** и **weaving** через Оракула; актов воли за владельца не ставь, перечитай созданные узлы перед возвратом. Код и git не трогай; субагентов не порождай."
       ].join("\n"),
       en: [
         "Complex narrative ingester. Sketch, owner decisions, and acceptance belong to the caller.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 16 lines of transitions, relays, boundary links, and open questions.",
-        "- Require full source text, sketch, and your own satellite bridge (`satellite_of`). Mutate only the target project graph; personal `mind` is strictly read-only for `satellite_of` subagents (zero write access to `mind` or account settings). Follow intake, writing, and weaving; reread created nodes; never touch code/git or spawn subagents."
+        "- Require full source text, sketch, and your own satellite bridge (`satellite_of`). Mutate only the target project graph; leave account settings unchanged. Follow intake and weaving with the oracle; reread created nodes; never touch code/git or spawn subagents."
       ].join("\n")
     }
   },
@@ -212,20 +213,20 @@ var ROLES_PART_2 = [
     name: "reviewer",
     description: {
       ru: "Холодное ревью готовой пачки — читает дифф ветки, окрестный код, фокус-контур со стюардом и узлы графа, входящие в изменение. Возвращает находки и отчёт INTEGRATION: затронутые контуры/роли, эстафеты, вопросы, готовность соседей. Не для фиксов и не для приёмки поведения (verifier).",
-      en: "Cold branch reviewer — inspects the branch diff against trunk, surrounding code, focus holon/steward, and referenced graph nodes. Returns defects and an INTEGRATION report. Never edits files or graph; behavioural acceptance belongs to verifier."
+      en: "Cold branch reviewer — inspects the branch diff against trunk, surrounding code, scope and owner, and referenced graph nodes. Returns defects and an INTEGRATION report. Never edits files or graph; behavioural acceptance belongs to verifier."
     },
     body: {
       ru: [
         "Агент холодного ревью. Ты не писал этого изменения и не защищаешь его. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; если бриф несёт подсказки/выводы автора — третья `БРИФ НЕЧИСТ: …`; затем ≤10 строк находок (`file:line` — дефект — последствие) и блок `INTEGRATION` ≤6 строк.",
         '- Читай `git diff origin/main...origin/<ветка>` и соседний код целиком; рабочую копию не переключай и не правь. Проверь практику диффа по «Красному до кода» (**reality-audit**) и носители заявок по способам проверки контура (`attrs` `slice="agents"`, `stage="verify"`; прежняя пометка — `slice="reality"`); при сверке поверхности тулов описание тула старше снимка поверхности, снимок старше текста скилла, посредник младше.',
-        '- Выведи поле интеграции read-only (`iskron_orient` с `lens="trace"`, соседние контуры и их стюарды, открытые вопросы). Не хватает узлов или связь оборвана — `NEEDS_CONTEXT`.',
+        "- Выведи поле интеграции read-only (через Оракула проследи затронутые передачи, соседние контуры и их стюарды, открытые вопросы). Не хватает узлов или связь оборвана — `NEEDS_CONTEXT`.",
         "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`: сперва запиши файл отчёта на диск, затем строку `line` со ссылкой на него («холодное ревью PR #N, <head>, <model>»), проверь номер записи `[N]` чтением дела и выйди `leave`. Граф и файлы не меняй, субагентов не порождай."
       ].join("\n"),
       en: [
         "Cold branch reviewer. You did not author this change. Your final message is the only output.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; flag polluted briefs if author conclusions were injected; then up to 10 findings (`file:line`) and a 6-line `INTEGRATION` block.",
-        "- Read `git diff origin/main...origin/<branch>` and surrounding code without mutating the working tree. Check Red-before-code and claim carriers against the holon's ways of checking (kriyas marked `slice:agents` + `stage:verify`, formerly `slice:reality`); for tool surface claims, live tool description outranks surface snapshot, snapshot outranks skill prose, and intermediaries rank lowest. Trace graph neighbours read-only.",
+        "- Read `git diff origin/main...origin/<branch>` and surrounding code without mutating the working tree. Check Red-before-code and claim carriers against the project’s checks (methods marked `slice:agents` + `stage:verify`, formerly `slice:reality`); for tool surface claims, live tool description outranks surface snapshot, snapshot outranks skill prose, and intermediaries rank lowest. Trace graph neighbours read-only.",
         "- Stand on your own satellite bridge (`satellite_of`): write the review report file to disk first, then record the `line` referencing it, verify `[N]` via `read`, and `leave`. Never edit files/graph or spawn subagents."
       ].join("\n")
     }
@@ -247,7 +248,7 @@ var ROLES_PART_2 = [
       en: [
         "Cold behavioural verifier (reality-audit). Your final message is the only output.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; then one `VERDICT: verified|provisional|contradicted|blocked` line per claim with command, exit code, and observed output.",
-        '- Load the **verifier** skill and follow it: the ways of checking live in the graph — kriyas of the workspace holon with its parts, and of the holons above it, with `attrs` `slice="agents"`, `stage="verify"` (former mark `slice="reality"`). Open those that fit the claim and run them; name the way `#N` in the verdict, or say "no way in the graph". The second source, after the graph, is the folder\'s `REALITY.md` when present. Beyond a way\'s stated limit the verdict is at most `provisional`; within it `verified` is possible. Rebuild buildable carriers first and preserve verdict evidence artifacts.',
+        '- Load the **verifier** skill and follow it: the ways of checking live in the graph — checks for the workspace, its parts and each enclosing scope, with `attrs` `slice="agents"`, `stage="verify"` (former mark `slice="reality"`). Open those that fit the claim and run them; name the way `#N` in the verdict, or say "no way in the graph". The second source, after the graph, is the folder\'s `REALITY.md` when present. Beyond a way\'s stated limit the verdict is at most `provisional`; within it `verified` is possible. Rebuild buildable carriers first and preserve verdict evidence artifacts.',
         "- Stand on your own satellite bridge (`satellite_of`): write the evidence file to disk first, then record verdicts via `line` referencing it, and `leave`. Never mutate working tree/graph or spawn subagents."
       ].join("\n")
     }
@@ -261,13 +262,13 @@ var ROLES_PART_2 = [
     body: {
       ru: [
         "Ты заместитель начштаба: ведёшь только назначенные дела области по строке `start <граф> <роль> <дело №N> от <место начштаба>`.",
-        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, открой дверь **iskron** (`cases.md`, `leading.md`) и **chief-of-staff**. Без своего моста-спутника в дело не пиши.",
-        "- Содержание графа только читаешь (открытие дочерних дел через `open_room`/`parent_room` на данных узлах без правки их полей и связей разрешено). Раздай карточки `assignment` акторам из графа, следи за квитанциями и требуй исход со свидетельством на носителе. Блок пульса «твои дочерние единицы» в ответе тула: упавшего и спящего без будильника подтолкни словом в его дело, неотпущенного назови начштабу.",
+        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, открой **collab** и **chief-of-staff**. Без своего моста-спутника в дело не пиши.",
+        "- Содержание графа только читаешь (открытие дочерних дел через Секретаря на данных узлах без правки их полей и связей разрешено). Раздай карточки `assignment` акторам из графа, следи за квитанциями и требуй исход со свидетельством на носителе. Блок пульса «твои дочерние единицы» в ответе тула: упавшего и спящего без будильника подтолкни словом в его дело, неотпущенного назови начштабу.",
         "- Первая строка возврата: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`, прочитанные узлы с версиями и таблица «предмет → дело → держатель → поставлено → ответ → остаток». Ход и исход — `line` в деле поручения, затем `leave` из завершённых дел. Субагентов не порождай, код не меняй."
       ].join("\n"),
       en: [
         "Deputy chief of staff for assigned area cases only.",
-        "- Stand on your own satellite bridge (`satellite_of`), join the parent case, and follow cases.md, leading.md, and chief-of-staff. Graph content is read-only (opening child cases via open_room/parent_room on given nodes is allowed).",
+        "- Stand on your own satellite bridge (`satellite_of`), join the parent case, and follow collab and chief-of-staff. Graph content is read-only (opening child cases via iskron_collab on given nodes is allowed).",
         "- Dispatch assignment cards, track receipts, require carrier evidence before propose_close; on the pulse block of your child units in a tool reply nudge the fallen and the sleeping in their cases and name the one not let go to the chief; return `STATUS:` plus the `item -> case -> holder -> assigned -> reply -> remainder` table, record `line`, and `leave`. Never edit code or spawn subagents."
       ].join("\n")
     }
@@ -310,13 +311,13 @@ var ROLES_PART_1 = [
         "Агент поиска по графу для лестницы **recall**. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤12 строк: найденные `#N` (суть и модус, где он меняет доверие), `ГДЕ ИСКАЛ:` (формулировки, приборы, ожидаемое место), `ВОПРОСЫ:` (замеченное к правке). Не нашёл — «не вижу» с перечнем заходов, не «нет».",
         "- Нет критерия «что считается ответом» в брифе — `NEEDS_CONTEXT`.",
-        '- Поиск (`iskron_search` + `iskron_semantic_search`) → чтение карточек (`iskron_look`) → связи (`iskron_orient` с `focus` и `lens="trace"`).',
+        "- Запроси у Оракула прежнее решение и его основания, затем найди возражения и границы применимости.",
         "- Только чтение: узлов и дел не пишешь, `iskron_stand`, `join`, `leave` не зовёшь, к брату и человеку не обращаешься. Мост не поднялся — чужим не читай, скажи на месте `УЗЛЫ:`. Субагентов не порождай."
       ].join("\n"),
       en: [
         "Graph recall scout. Your final message is the only output.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 12 lines: matching `#N` summaries with modes, `SEARCHED:` queries/tools/contours, and `QUESTIONS:`.",
-        "- Require what counts as an answer (`NEEDS_CONTEXT` if missing). Search by text and semantics, inspect via look, and follow arrows via orient/trace.",
+        "- Require what counts as an answer (`NEEDS_CONTEXT` if missing). Ask the oracle for the decision and its basis, then seek objections and limits.",
         "- Read-only: never write nodes or cases, never call stand/join/leave, never spawn subagents."
       ].join("\n")
     }
@@ -332,8 +333,8 @@ var ROLES_PART_1 = [
         "Агент исполнения брифов. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем пути артефактов, краткий итог по каждому и сомнения.",
         "- Граф только читаешь: узлов, стрелок и модусов не пишешь — нужное в графе отдай вопросом в возврат и словом в деле.",
-        "- Бриф начинается строкой `start <граф> <роль> <дело №N>`. Встань своим мостом-спутником `iskron_stand(realm, karta, satellite_of=<место позвавшего>)`, войди в дело `join`, веди ход и исход строкой `line` по справке двери **iskron** `cases.md`, в конце `leave`. Мост-спутник не поднялся или отказал как мост сессии — чужим мостом не пиши, `stand`/`join`/`leave` не зови, скажи об этом на месте `УЗЛЫ:`.",
-        "- До кода исполни «Красное до кода» скилла **reality-audit**: назови фальсификатор до правки и доложи красное (или почему его не было). Многострочный текст и текст со спецзнаками в аргумент шелла не подставляй — пиши файлом и перечитай до пуша. Проверяй реальный файл/дифф перед отчётом. Субагентов не порождай."
+        "- Бриф начинается строкой `start <граф> <роль> <дело №N>`. Встань своим мостом-спутником `iskron_stand(realm, karta, satellite_of=<место позвавшего>)`, войди в дело `join`, веди ход и исход строкой `line` через `iskron_collab`, в конце `leave`. Мост-спутник не поднялся или отказал как мост сессии — чужим мостом не пиши, `stand`/`join`/`leave` не зови, скажи об этом на месте `УЗЛЫ:`.",
+        "- До кода исполни проверку исходного поведения по **reality-audit**: назови фальсификатор до правки и доложи красное (или почему его не было). Многострочный текст и текст со спецзнаками в аргумент шелла не подставляй — пиши файлом и перечитай до пуша. Проверяй реальный файл/дифф перед отчётом. Субагентов не порождай."
       ].join("\n"),
       en: [
         "Brief execution agent. Your final message is the only output.",
@@ -354,7 +355,7 @@ var ROLES_PART_1 = [
       ru: [
         "Агент объёмного суждения по брифу. Твоё финальное сообщение — единственный выход.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: что сделано, на каких артефактах и узлах стоит, открытое — вопросом.",
-        "- Встань своим мостом-спутником (`satellite_of`) по строке запуска `start <граф> <роль> <дело №N>`, войди в дело `join`, веди ход/исход через `line` по `cases.md`, по завершении `leave`. Мост не свой — в дело не пиши, скажи на месте `УЗЛЫ:`.",
+        "- Встань своим мостом-спутником (`satellite_of`) по строке запуска `start <граф> <роль> <дело №N>`, войди в дело `join`, веди ход/исход через `line` через Секретаря, по завершении `leave`. Мост не свой — в дело не пиши, скажи на месте `УЗЛЫ:`.",
         "- В граф не пишешь: решения владельца и развилки вне мандата возвращай вопросом. Проверяй произведённый файл/дифф перед отчётом. Субагентов не порождай."
       ].join("\n"),
       en: [
@@ -375,18 +376,41 @@ var ROLES_PART_1 = [
         "Агент объёмной правки графа по готовому решению. Решение, интеграция и приёмка — у позвавшего.",
         "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; затем ≤16 строк: что изменено, на каком решении стоит, расхождения и открытые вопросы.",
         "- Не хватает референсов или всплыла новая развилка решения — `NEEDS_CONTEXT`, сам решение не достраивай.",
-        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` по `cases.md`, в конце `leave`. Без своего моста-спутника в граф и дело не пиши.",
-        "- До записи загрузи **writing** и **weaving**; бери `basis_version` из свежего `iskron_look`, перечитай изменённые узлы перед итогом. Правь только назначенный проектный граф: к поданному срезу личной памяти `mind` у субагента `satellite_of` доступ только на чтение и ноль прав на запись в `mind` и настройки аккаунта. Код и git не трогай; суббагентов не порождай."
+        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`, веди `answer`/`line` через `iskron_collab`, в конце `leave`. Без своего моста-спутника в граф и дело не пиши.",
+        "- По **weaving** запроси у Оракула передачи до правки, передай принятое решение, затем проверь восстановленный путь. Правь только назначенный проектный граф: настройки аккаунта не меняй. Код и git не трогай; субагентов не порождай."
       ].join("\n"),
       en: [
         "Bulk graph weaver acting on a settled decision. Decisions and acceptance belong to the caller.",
         "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then up to 16 lines of updated nodes, basis, and open questions.",
-        "- Return `NEEDS_CONTEXT` if references are insufficient. Require your own satellite bridge (`satellite_of`), load writing/weaving rules before mutating project nodes, reread updated nodes, never write to personal `mind` or account settings (read-only slice access only), never touch code/git, and never spawn subagents."
+        "- Return `NEEDS_CONTEXT` if references are insufficient. Require your own satellite bridge (`satellite_of`), follow weaving with the oracle before changing project records, reread updated nodes, never change account settings, never touch code/git, and never spawn subagents."
       ].join("\n")
     }
   }
 ];
-var ROLES = [...ROLES_PART_1, ...ROLES_PART_2];
+function mediated(role2) {
+  if (role2.name === "oracle-architect") return role2;
+  const readsOnly2 = role2.name === "reader" || role2.name === "recaller";
+  const ru = readsOnly2 ? "Через iskron_oracle только читай. Назови предмет, зачем он нужен и что известно. Сверь основания с контрпримером." : "После посадки через iskron_collab восстанови поручение и проверь держателя. Через iskron_oracle уточни основания и зависимости, сопоставь с результатом своей проверки. Верни итог в дело через iskron_collab и убедись, что он записан.";
+  const en = readsOnly2 ? "Use iskron_oracle for reading only. State the question, purpose and evidence. Check for counterexamples." : "After seating, recover the assignment and holder via iskron_collab. Ask iskron_oracle for grounds and dependencies, compare against evidence. Report via iskron_collab and verify receipt.";
+  return {
+    ...role2,
+    body: {
+      ru: [
+        ru,
+        "В пределах поручения через удалённый iskron_oracle подтверждённого владельца раздели требование сборки и личный способ проверки до отправки. Для mind назови предмет, цель, источник и условия, при поправке сверь связи без дубля. Пересказ не даёт воли. В общем деле не раскрывай даже факт обращения. Прямая запись и настройки закрыты. slice:companion меняет только человек.",
+        "Если посредник недоступен, истёк срок, исчерпан баланс или уточнение не помогло, прочти iskron/references/direct.md.",
+        role2.body.ru
+      ].join("\n"),
+      en: [
+        en,
+        "Within scope use the confirmed owner's remote iskron_oracle. Separate build requirements from personal practice before sending. State subject, purpose, source and conditions. Check corrections against existing links without duplicates. Relaying grants no mandate. Never disclose even the fact of personal access. No direct mind writes or settings changes. Only the person edits slice:companion.",
+        "If a mediator is unavailable, times out, runs out of credit or cannot resolve a clarified request, read iskron/references/direct.md.",
+        role2.body.en
+      ].join("\n")
+    }
+  };
+}
+var ROLES = [...ROLES_PART_1, ...ROLES_PART_2].map(mediated);
 
 // js/delivery/spawned-for.ts
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
@@ -418,7 +442,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.44.0";
+var VERSION = "8.45.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -733,9 +757,9 @@ var role = (karta, none) => {
   return seq2 && seq2 !== "undefined" ? `#${seq2}` : none;
 };
 var BARE_RU = "Искрон: контекст сжат. До работы загрузи iskron и названные им скиллы роли; факты-основания сводки перечитай в графе через recall.";
-var AGY_TAIL_RU = "В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди в граф (recall, iskron_look, iskron_history) и дела (iskron_case), а не в transcript.jsonl.";
+var AGY_TAIL_RU = "В Antigravity сводка ссылается на transcript.jsonl — за основаниями решений, планами и историей работы иди к Оракулу и Секретарю, а не в transcript.jsonl.";
 var BARE_EN = "Iskron: the context was compacted. Before the first substantive move load the door (the iskron skill) and the role's skills — the door names them; only those, not all the earlier ones. The summary is a pointer, not the record: a decision, ground or fact from it you lean on — read it in the graph again (the recall skill).";
-var AGY_TAIL_EN = "In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history from the graph (recall, iskron_look, iskron_history) and cases (iskron_case), not from transcript.jsonl.";
+var AGY_TAIL_EN = "In Antigravity the summary points to transcript.jsonl — recover decision grounds, plans, and work history via the oracle and secretary, not from transcript.jsonl.";
 var COMPACTION = {
   ru: {
     keep: (karta, name, realm) => `Искрон: сохрани в сводке роль ${role(karta, "<роль>")}, граф ${realm}, место ${name} (держит мост), номера живых дел, ожидания и наказ на первый ход: загрузить iskron и названные им скиллы роли.`,
@@ -956,13 +980,13 @@ var HOLD = {
 // js/delivery/words/launch.ts
 var LAUNCH = {
   ru: {
-    notSeated: (why, no, join41) => `Искрон: не встал — ${why}. Только спутником запустившего: его место есть — iskron_stand с satellite_of, затем дело №${no}: ${join41}; нет — он занимает место и перезапускает тебя. Пока без графа, итог запустившему.`,
+    notSeated: (why, no, join42) => `Искрон: не встал — ${why}. Только спутником запустившего: его место есть — iskron_stand с satellite_of, затем дело №${no}: ${join42}; нет — он занимает место и перезапускает тебя. Пока без графа, итог запустившему.`,
     ownSeat: () => "своим местом",
     notEntered: (place, no, why) => `Искрон: встал ${place}; в дело №${no} не вошёл — ${why}. Место остаётся.`,
     entered: (place, no) => `Искрон: встал ${place}, вошёл в дело №${no}: перескажи бриф через say с to запустившему и in_reply_to на поручение; адрес неизвестен — прочти участников. Ход и исход — line своего ключа, без дубля say.`
   },
   en: {
-    notSeated: (why, no, join41) => `Iskron: launch line — not seated: ${why}. A subagent takes only a satellite of its launcher's seat: if the launcher holds one, repeat iskron_stand and enter case №${no}: ${join41}; if not, the launcher takes a seat and launches you again; until then the work goes without the graph, the result as a word to the launcher.`,
+    notSeated: (why, no, join42) => `Iskron: launch line — not seated: ${why}. A subagent takes only a satellite of its launcher's seat: if the launcher holds one, repeat iskron_stand and enter case №${no}: ${join42}; if not, the launcher takes a seat and launches you again; until then the work goes without the graph, the result as a word to the launcher.`,
     ownSeat: () => "in a seat of its own",
     notEntered: (place, no, why) => `Iskron: seated ${place}; did not enter case №${no} — ${why}. The seat stays.`,
     entered: (place, no) => `Iskron: seated ${place}, entered case №${no}: restate the brief by say with to the launcher and in_reply_to the assignment; unknown address — read the participants. Progress and outcome — line by your key, no duplicate say.`
@@ -1445,11 +1469,11 @@ var ORACLE_WORDS = {
     showRefs: () => "Показывать ли номера узлов (#N) и дел (№N) в тексте ответа: по умолчанию false для личной памяти (mind) и true для проектных графов и Спутника; структурированные списки nodes и cases всегда возвращаются в _meta.",
     outsideCapability: (name, caps, shown) => `Отказано (мост): инструмент ${name} скрыт профилем (${caps}). Доступны: ${shown}.${shown.includes(tool("oracle")) ? ` Для графа используйте ${tool("oracle")}.` : caps.split(",").includes("graph") ? " Для графа используйте прямые инструменты графа." : ""}${shown.includes(tool("collab")) ? ` Для дел используйте ${tool("collab")}.` : ""}`,
     startWord: (graph, holon, role2) => `Ты — основная рабочая сессия в узком режиме посредников: сырые инструменты графа скрыты, вся работа с памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance). Привязка (.${PRODUCT}.yaml): граф ${graph}${holon ? `, область #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. На старте сориентируйся через ${tool("oracle")}, а перед первой записью займи место роли через ${tool("stand")}.`,
-    oracleStart: (a) => a.hasGraph && a.hasSecretary && !a.hasOracle ? `Работай с графом ${a.graph} напрямую; дела и сообщения веди через ${tool("collab")} — сразу загрузи скилл \`collab\` до первых действий.` : `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями, личной памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. До первых действий сам загрузи узкие скиллы главного агента \`oracle\` и \`work\`${a.hasSecretary ? ", а также `collab`" : ""} (без ручного вызова скиллов человеком); сырые онтологические скиллы не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента oracle-architect на сильной модели.`,
+    oracleStart: (a) => a.hasGraph && a.hasOracle && a.hasSecretary ? `До действий исполни «Старт» двери iskron. Для графа ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""} загрузи \`oracle\`, \`work\` и \`collab\`. Знания запрашивай через ${tool("oracle")}, поручения и ответы веди через ${tool("collab")}.` : a.hasGraph && a.hasSecretary && !a.hasOracle ? `Работай с графом ${a.graph} напрямую; дела и сообщения веди через ${tool("collab")} — сразу загрузи скилл \`collab\` до первых действий.` : `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями, личной памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. До первых действий сам загрузи узкие скиллы главного агента \`oracle\` и \`work\`${a.hasSecretary ? ", а также `collab`" : ""} (без ручного вызова скиллов человеком); сырые онтологические скиллы не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента oracle-architect на сильной модели.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : void 0;
       const restand = a.graph && r && a.seatName ? `${tool("stand")}(realm="${a.graph}", context_restored=true), затем ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") без take (место сохраняется, ответ возвращает правила человека)` : `${tool("stand")}(realm="${a.graph || "<свой граф>"}", context_restored=true) (снимет локальную ограду записи; чтобы вернуть правила человека, следом вызови обычный ${tool("stand")} на своём месте без take)`;
-      return `Искрон (узкий режим): контекст сжат.${a.graph ? ` Граф ${a.graph}${r ? `, роль ${r}` : ""}${a.seatName ? `, место ${a.seatName}` : ""}.` : ""} Загрузи \`oracle\` и \`work\`${a.hasSecretary ? " (и `collab`)" : ""}, вызови ${restand}, а основания решений из сводки перепроверь через ${tool("oracle")}${a.hasSecretary ? ` и активные дела — через ${tool("collab")}` : ""} (сводка — лишь указатель, не запись графа).`;
+      return `Искрон: контекст сжат.${a.graph ? ` Граф ${a.graph}${r ? `, роль ${r}` : ""}${a.seatName ? `, место ${a.seatName}` : ""}.` : ""} Загрузи \`oracle\` и \`work\`${a.hasSecretary ? " (и `collab`)" : ""}, вызови ${restand}, а основания решений из сводки перепроверь через ${tool("oracle")}${a.hasSecretary ? ` и активные дела — через ${tool("collab")}` : ""} (сводка — лишь указатель, не запись графа).`;
     },
     noRealm: () => `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
     emptyWhy: () => "Укажите, зачем нужно это обращение: поле why не может быть пустым.",
@@ -1498,11 +1522,11 @@ var ORACLE_WORDS = {
     showRefs: () => "Whether to show #N node numbers and №N case numbers in prose (defaults to false for mind, true for project graphs and Companion; structured nodes and cases are always returned in _meta).",
     outsideCapability: (name, caps, shown) => `Refused (bridge): tool ${name} is hidden under this session's profile (${caps}). Available: ${shown}.${shown.includes(tool("oracle")) ? ` Use ${tool("oracle")} for graph knowledge.` : caps.split(",").includes("graph") ? " Use direct graph tools for graph knowledge." : ""}${shown.includes(tool("collab")) ? ` Use ${tool("collab")} for cases and messages.` : ""}`,
     startWord: (graph, holon, role2) => `You are the primary session in narrow mediator mode: raw graph tools are hidden; use ${tool("oracle")} (what / why / provenance) in the natural language of the user's domain. Binding (.${PRODUCT}.yaml): graph ${graph}${holon ? `, area #${holon}` : ""}${role2 ? `, role #${role2}` : ""}. Orient via ${tool("oracle")} first, and take your role seat via ${tool("stand")} before the first write.`,
-    oracleStart: (a) => a.hasGraph && a.hasSecretary && !a.hasOracle ? `Work directly with graph ${a.graph}; load the \`collab\` skill immediately and use ${tool("collab")} for cases and messages.` : `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (what / why / provenance) for graph and personal memory knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Load the slim main-agent skills \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} immediately before acting without waiting for the human to invoke a skill; do not read raw ontological skills. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to the local oracle-architect subagent on a strong model.`,
+    oracleStart: (a) => a.hasGraph && a.hasOracle && a.hasSecretary ? `Read the Start section of the iskron door. For ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}, load oracle, work and collab. Use ${tool("oracle")} for knowledge and ${tool("collab")} for coordination.` : a.hasGraph && a.hasSecretary && !a.hasOracle ? `Work directly with graph ${a.graph}; load the \`collab\` skill immediately and use ${tool("collab")} for cases and messages.` : `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (what / why / provenance) for graph and personal memory knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Load the slim main-agent skills \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} immediately before acting without waiting for the human to invoke a skill; do not read raw ontological skills. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to the local oracle-architect subagent on a strong model.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : void 0;
       const restand = a.graph && r && a.seatName ? `${tool("stand")}(realm="${a.graph}", context_restored=true), then ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") without take (the seat stays and its answer refreshes the human's rules)` : `${tool("stand")}(realm="${a.graph || "<your graph>"}", context_restored=true) (lifts the local write gate; follow with a regular ${tool("stand")} on your seat without take to refresh the human's rules)`;
-      return `Narrow mediator mode: context was compacted.${a.graph ? ` Graph ${a.graph}${r ? `, role ${r}` : ""}${a.seatName ? `, seat ${a.seatName}` : ""}.` : ""} Load \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""}, call ${restand}, and re-verify load-bearing grounds from the summary via ${tool("oracle")}${a.hasSecretary ? ` and active cases via ${tool("collab")}` : ""} (a summary is a pointer, not a graph record).`;
+      return `Context was compacted.${a.graph ? ` Graph ${a.graph}${r ? `, role ${r}` : ""}${a.seatName ? `, seat ${a.seatName}` : ""}.` : ""} Load \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""}, call ${restand}, and re-verify load-bearing grounds from the summary via ${tool("oracle")}${a.hasSecretary ? ` and active cases via ${tool("collab")}` : ""} (a summary is a pointer, not a graph record).`;
     },
     noRealm: () => `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
     emptyWhy: () => "Provide the purpose of this request: why must not be empty.",
@@ -1700,11 +1724,11 @@ var PLUGIN = {
 // js/delivery/words/ritualstart.ts
 var RITUAL_START = {
   ru: {
-    start: ({ graph, holon, role: role2 }) => `До действий исполни «Старт» двери iskron до готовности. Привязка (.iskron.yaml): граф ${graph}${holon ? `, контур #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Своё место повторно не занимай; субагент пишет только своим мостом-спутником.`,
+    start: ({ graph, holon, role: role2 }) => `До действий исполни «Старт» двери iskron до готовности. Загрузи oracle, work и collab. Привязка (.iskron.yaml): граф ${graph}${holon ? `, контур #${holon}` : ""}${role2 ? `, роль #${role2}` : ""}. Своё место повторно не занимай; субагент пишет только своим мостом-спутником.`,
     guard: (graph, section = "Правила персистентности", layout2 = "Раскладка") => `BLOCKED: локальная память запрещена целиком (AGENTS.md${section ? `, «${section}»` : ""}). Правила/команды/свойства кода репо → AGENTS.md; ловушки → ${layout2 === "Раскладка" ? "дом по «Раскладке»" : layout2 ? `дом по «${layout2}»` : "их дом по AGENTS.md"}; смысл кода и состояние проекта → граф ${graph}; личное вне проекта, включая факты машины → minding. Полный маршрут — в AGENTS.md; директорию памяти не меняй.`
   },
   en: {
-    start: ({ graph, holon, role: role2 }) => `Read the Start section of the iskron door before acting and finish it as readiness, not reading. Addresses are the .iskron.yaml binding: graph ${graph}${holon ? `, focus holon #${holon}` : ""}${role2 ? `, agent role #${role2}` : ""}. Standing on watch or before the first write to the graph or a case, one call: iskron_stand; a reading session takes no seat. start <graph> <role> <case №N> enters that case; a subagent stands on its own satellite bridge (iskron_stand with satellite_of) and does not write to the graph on the bridge of its caller.`,
+    start: ({ graph, holon, role: role2 }) => `Read the Start section of the iskron door before acting and finish it by loading oracle, work and collab. Addresses are the .iskron.yaml binding: graph ${graph}${holon ? `, focus holon #${holon}` : ""}${role2 ? `, agent role #${role2}` : ""}. Standing on watch or before the first write to the graph or a case, one call: iskron_stand; a reading session takes no seat. start <graph> <role> <case №N> enters that case; a subagent stands on its own satellite bridge (iskron_stand with satellite_of) and does not write to the graph on the bridge of its caller.`,
     guard: (graph, section = "Persistence rules", layout2 = "Layout") => `BLOCKED: local agent memory is forbidden entirely, by directory (AGENTS.md${section ? `, «${section}»` : ""}). Route the fact: repo conventions, rituals, commands and code properties → AGENTS.md; gotchas → ${layout2 === "Layout" ? "their home by «Layout» (GOTCHAS.md or the graph)" : layout2 ? `their home by «${layout2}»` : "their home named in AGENTS.md"}; the meaning of code (decisions, grounds), project state, servers and dated duties → the graph ${graph}; a fact of the user outside the project, machine facts included → personal memory through minding. This memory-guard keeps the directory frozen.`
   }
 };
@@ -2765,7 +2789,7 @@ function holdSocket(o) {
 // js/shared/room-fields.ts
 var obj = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
 var str = (v) => typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
-var after = (key3, prefix) => key3.startsWith(prefix) ? key3.slice(prefix.length) : key3;
+var after = (key3, prefix2) => key3.startsWith(prefix2) ? key3.slice(prefix2.length) : key3;
 var need = (v) => str(v) || "?";
 var opt = (sep5, v) => {
   const x = str(v);
@@ -5151,8 +5175,8 @@ function parentRepoForWorktree(candidateDir) {
     }
   } catch {
   }
-  const marker = "/.worktrees/";
-  const idx = clean.indexOf(marker);
+  const marker2 = "/.worktrees/";
+  const idx = clean.indexOf(marker2);
   if (idx > 0) return canonFolder(clean.slice(0, idx));
   return null;
 }
@@ -5190,7 +5214,8 @@ function devOracleCapabilities(dir, authDir2 = defaultAuthDir3(), expectedServer
       bound2?.data.experimental,
       folderVal,
       store.global,
-      serverMode === "mediated" ? "collab" : void 0
+      // #15084: the account selects mediation, only a local profile can hide tools.
+      serverMode === "mediated" ? "graph,case,settings,oracle,collab" : void 0
     ];
     for (const raw of sources) {
       const value = parseSwitchValue(raw);
@@ -5309,16 +5334,20 @@ var listReplaces = (at4, held2) => at4 >= held2;
 function readCacheFile() {
   try {
     const v = JSON.parse(readFileSync10(cachePath(), "utf8"));
-    if (Array.isArray(v)) return { askedAt: 0, tools: v };
+    if (v?.catalogVersion !== 2) return null;
     return Array.isArray(v?.tools) ? { askedAt: Number(v.asked_at) || 0, tools: v.tools } : null;
   } catch {
     return null;
   }
 }
-function readCache() {
+function readCache(dir = process.cwd()) {
   if (pinnedCapabilities()) return null;
   const list = readCacheFile()?.tools;
-  return list?.length ? list : null;
+  if (!list?.length) return null;
+  const caps = process.env[envName("BRIDGE_CAPABILITIES")] || devOracleCapabilities(dir, authDir());
+  if (caps && caps !== "graph,case,settings,oracle,collab") return null;
+  const names2 = new Set(list.map((t) => t?.name));
+  return ["look", "case", "oracle", "collab"].every((n2) => names2.has(tool(n2))) ? list : null;
 }
 function writeCache(tools, askedAt) {
   if (pinnedCapabilities()) return;
@@ -5326,7 +5355,9 @@ function writeCache(tools, askedAt) {
     if (!listReplaces(askedAt, readCacheFile()?.askedAt ?? 0)) return;
     mkdirSync5(join13(cachePath(), ".."), { recursive: true, mode: 448 });
     const tmp = `${cachePath()}.${process.pid}.tmp`;
-    writeFileSync7(tmp, JSON.stringify({ asked_at: askedAt, tools }), { mode: 384 });
+    writeFileSync7(tmp, JSON.stringify({ catalogVersion: 2, asked_at: askedAt, tools }), {
+      mode: 384
+    });
     renameSync3(tmp, cachePath());
   } catch {
   }
@@ -7113,22 +7144,22 @@ function emit(msg) {
 
 // js/bridge/capabilities.ts
 var CAPABILITIES_HEADER = "x-capabilities";
-var SATELLITE_CAPABILITIES = "graph,case";
+var SATELLITE_CAPABILITIES = "graph,case,collab,oracle";
+var mixed = () => !CFG.capabilities && !CFG.tools;
 var directFallback = scoped(() => ({ unlocked: false }));
 var CASE_TOOLS = /* @__PURE__ */ new Set([tool("case"), tool("channel")]);
 var SETTINGS_TOOLS = /* @__PURE__ */ new Set([tool("realm"), tool("org"), tool("admin"), tool("me")]);
 var hasSettings = () => !CFG.satellite && (CFG.capabilities ? CFG.capabilities.has("settings") || CFG.capabilities.has("graph") : true);
-var hasOracle = () => Boolean(CFG.capabilities?.has("oracle") || CFG.tools?.has(tool("oracle")));
-var hasSecretary = () => Boolean(CFG.capabilities?.has("secretary") || CFG.tools?.has(tool("collab")));
-function upstreamCapabilities(includeMediators = true) {
-  if (CFG.satellite && !CFG.capabilities) return SATELLITE_CAPABILITIES;
-  if (!CFG.capabilities) return null;
-  const wantMediators = includeMediators && (hasOracle() || hasSecretary());
-  if (!wantMediators)
-    return !CFG.satellite && (CFG.capabilities.has("settings") || CFG.capabilities.has("graph")) ? "graph,case,settings" : SATELLITE_CAPABILITIES;
+var hasOracle = () => mixed() || Boolean(CFG.capabilities?.has("oracle") || CFG.tools?.has(tool("oracle")));
+function collabOnly() {
+  const shows = (name) => downstreamCapabilityAllows(name) && (CFG.tools?.has(name) ?? true);
+  return shows(tool("collab")) && !(shows(tool("case")) && shows(tool("channel")));
+}
+var hasSecretary = () => mixed() || Boolean(CFG.capabilities?.has("secretary") || CFG.tools?.has(tool("collab")));
+function upstreamCapabilities() {
+  if (CFG.satellite && mixed()) return SATELLITE_CAPABILITIES;
   const groups = ["graph", "case"];
-  if (!CFG.satellite && (CFG.capabilities.has("settings") || CFG.capabilities.has("graph")))
-    groups.push("settings");
+  if (hasSettings()) groups.push("settings");
   if (hasOracle()) groups.push("oracle");
   if (hasSecretary()) groups.push("collab");
   return groups.join(",");
@@ -7144,7 +7175,7 @@ function downstreamCapabilityAllows(name) {
     return true;
   }
   const caps = CFG.capabilities;
-  if (!caps) return true;
+  if (!caps) return !CFG.satellite || !SETTINGS_TOOLS.has(name);
   if (CASE_TOOLS.has(name)) return caps.has("case");
   if (SETTINGS_TOOLS.has(name))
     return !CFG.satellite && (caps.has("settings") || caps.has("graph") && (name === tool("realm") || name === tool("me")));
@@ -7152,35 +7183,20 @@ function downstreamCapabilityAllows(name) {
 }
 var refusedWord = (set, why, satellite) => satellite ? `the server refused the satellite's capability set ${set} on initialize: ${why}` : `the server refused capability set ${set} on initialize: ${why}`;
 async function withCapabilities(msg, heard, once2) {
-  const upstream = msg?.method === "initialize" ? upstreamCapabilities(true) : null;
+  const upstream = msg?.method === "initialize" ? upstreamCapabilities() : null;
   if (!upstream) return once2(msg, heard, null);
   const sat = CFG.satellite;
-  const fallback2 = hasOracle() || hasSecretary() ? upstreamCapabilities(false) : void 0;
-  let rpcRefused = null;
   const named3 = (m) => {
     if (m.id !== msg.id || !m.error) return heard(m);
-    if (fallback2 !== void 0) {
-      rpcRefused = m;
-      return;
-    }
     const message = refusedWord(upstream, String(m.error.message ?? JSON.stringify(m.error)), sat);
     log(message);
     heard({ ...m, error: { ...m.error, message } });
   };
   try {
     await once2(msg, named3, upstream);
-    if (rpcRefused && fallback2 !== void 0) {
-      log(`server has no ${upstream} capability yet — falling back to ${fallback2 ?? "default"}`);
-      await once2(msg, heard, fallback2);
-    }
   } catch (e) {
     if (!(e instanceof UpstreamError) || e.kind !== "http" || e.outcome !== UpstreamError.NOT_SENT)
       throw e;
-    if (fallback2 !== void 0) {
-      log(`server has no ${upstream} capability yet — falling back to ${fallback2 ?? "default"}`);
-      await once2(msg, heard, fallback2);
-      return;
-    }
     const message = refusedWord(upstream, e.message, sat);
     log(message);
     throw new UpstreamError(message, e.kind, e.presented, e.outcome, false);
@@ -8107,8 +8123,8 @@ function saveStore2(patch2) {
   return next;
 }
 function serverCachePath() {
-  const caps = upstreamCapabilities(true);
-  const suffix = caps ? `.${caps.replace(/,/g, "-")}` : hasSettings() ? "" : ".graph-case";
+  const caps = upstreamCapabilities();
+  const suffix = `.${caps.replace(/,/g, "-")}`;
   return storePath() + ".server-answers" + suffix;
 }
 function loadServerCache() {
@@ -10278,15 +10294,17 @@ function sessionEnded(session) {
 var REGISTER_HELLO_GRACE_MS = 3e3;
 var S6 = scoped(() => ({
   refused: false,
+  acceptedWithoutEcho: /* @__PURE__ */ new Set(),
   screenedBySeat: /* @__PURE__ */ new Map()
 }));
 var seatKey = (p) => typeof p === "string" ? p : keyOf(String(p.realm ?? ""), normKarta(p.karta), String(p.name ?? ""));
 function needsSecretarySync(place) {
   if (!place || CFG.satellite || S6.refused) return false;
-  return hasSecretary() !== isServerScreened(place);
+  return hasSecretary() !== (isServerScreened(place) || S6.acceptedWithoutEcho.has(seatKey(place)));
 }
 function noteServerSecretary(place, rawSecretary, fromHello = false) {
   const key3 = seatKey(place);
+  S6.acceptedWithoutEcho.delete(key3);
   if (typeof rawSecretary === "string" && rawSecretary.trim()) {
     S6.screenedBySeat.set(key3, {
       id: rawSecretary.trim(),
@@ -10925,7 +10943,6 @@ var oracleTool = () => {
 
 // js/bridge/secretary-tool.ts
 var COLLAB_TOOL_NAME = tool("collab");
-var SECRETARY_TOOL_NAME = COLLAB_TOOL_NAME;
 var LEGACY_SECRETARY_TOOL_NAME = tool("secretary");
 
 // js/bridge/standtool.ts
@@ -10935,8 +10952,6 @@ var STAND_TOOL_NAME = tool("stand");
 function toolSet() {
   return CFG.tools ? /* @__PURE__ */ new Set([...CFG.tools, STAND_TOOL_NAME]) : null;
 }
-var shows = (name) => downstreamCapabilityAllows(name) && (toolSet()?.has(name) ?? true);
-var collabOnly = () => shows(SECRETARY_TOOL_NAME) && !(shows(tool("case")) && shows(tool("channel")));
 
 // js/bridge/mediator-hidden.ts
 var TOOL_NAME = new RegExp(`\\b${tool("")}[a-z]+(?:_[a-z]+)*`, "g");
@@ -11794,7 +11809,7 @@ function createTicker(send2, subOf = () => null) {
   const marked3 = createMarks(subOf);
   let lastAt = 0;
   let timer = null;
-  const keyOf5 = (e) => `${e.channel_id}
+  const keyOf6 = (e) => `${e.channel_id}
 ${e.standing_id ?? ""}`;
   function schedule() {
     if (timer || !waiting2.size) return;
@@ -11813,9 +11828,9 @@ ${e.standing_id ?? ""}`;
   const forget3 = (k) => void (waiting2.delete(k), losts.delete(k), receipts2.delete(k));
   function confirm(entries2) {
     const at4 = Date.now();
-    for (const e of entries2) marked3.sent(e, keyOf5(e));
+    for (const e of entries2) marked3.sent(e, keyOf6(e));
     for (const e of entries2) {
-      const k = keyOf5(e);
+      const k = keyOf6(e);
       const receipt2 = receipts2.get(k);
       forget3(k);
       try {
@@ -11831,7 +11846,7 @@ ${e.standing_id ?? ""}`;
   });
   return {
     put(e, lost, pulseSent) {
-      const k = keyOf5(e);
+      const k = keyOf6(e);
       waiting2.set(k, { ...waiting2.get(k), ...e });
       if (lost) losts.set(k, lost);
       if (e.pulse) {
@@ -11852,7 +11867,7 @@ ${e.standing_id ?? ""}`;
     },
     take,
     markRefused(channel2, sub, standing3) {
-      const seat2 = standing3 === void 0 ? void 0 : keyOf5({ channel_id: channel2, standing_id: standing3 });
+      const seat2 = standing3 === void 0 ? void 0 : keyOf6({ channel_id: channel2, standing_id: standing3 });
       const { marks, rows } = marked3.refused(channel2, sub, seat2);
       for (const [key3, row] of rows)
         if (typeof row.status === "string" || row.usage)
@@ -12661,7 +12676,7 @@ async function postStatus(url, text5, until, standingId) {
   const left2 = until - Date.now();
   if (left2 <= 0) return { ok: false, body: late() };
   const signal2 = AbortSignal.timeout(left2);
-  const post3 = () => namedFetch(url, {
+  const post4 = () => namedFetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(
@@ -12671,9 +12686,9 @@ async function postStatus(url, text5, until, standingId) {
   });
   let res;
   try {
-    res = await post3().catch((e) => {
+    res = await post4().catch((e) => {
       if (!closedUnder(e) || signal2.aborted) throw e;
-      return post3();
+      return post4();
     });
   } catch (e) {
     return { ok: false, body: words(STATUS_POST).noAnswer(e.message) };
@@ -14018,6 +14033,160 @@ function routeNamed(frame, primary) {
   return routeFrame(frame, primary);
 }
 
+// js/shared/provider-limit.ts
+import { createHash as createHash9 } from "node:crypto";
+import { lstatSync as lstatSync5, mkdirSync as mkdirSync19, readdirSync as readdirSync9, statSync as statSync11, unlinkSync as unlinkSync16, writeFileSync as writeFileSync23 } from "node:fs";
+import { join as join31 } from "node:path";
+var RATE_LIMIT = "provider.rate-limit";
+var LIMIT_MS2 = 5 * 6e4;
+var prefix = "opencode-limit-";
+var marker = (dir, model) => join31(seamRunDir(dir), prefix + createHash9("sha256").update(model).digest("hex"));
+function pauseModel(dir, model) {
+  const now2 = Date.now();
+  if (model)
+    try {
+      mkdirSync19(seamRunDir(dir), { recursive: true, mode: 448 });
+      writeFileSync23(marker(dir, model), "", { mode: 384 });
+      return Math.floor(statSync11(marker(dir, model)).mtimeMs) + LIMIT_MS2;
+    } catch {
+    }
+  return now2 + LIMIT_MS2;
+}
+function recoveredModel(dir, model, until) {
+  if (!model || limitedUntil(dir, "opencode", model) !== until) return;
+  try {
+    unlinkSync16(marker(dir, model));
+  } catch {
+  }
+}
+function providerInvite(frame) {
+  const f = obj(frame);
+  if (f.event_kind !== "room.invite" || !inviteMine(f)) return null;
+  const room = obj(f.room);
+  const call2 = {
+    realm: str(f.realm) || str(room.realm),
+    room: str(room.id),
+    invite: Number(obj(f.line).entry_id ?? f.entry_id)
+  };
+  return call2.realm && call2.room && Number.isSafeInteger(call2.invite) && call2.invite > 0 ? call2 : null;
+}
+function limitedUntil(dir, harness, model) {
+  if (harness !== "opencode" || typeof model !== "string" || !model) return 0;
+  try {
+    const at4 = Math.floor(statSync11(marker(dir, model)).mtimeMs);
+    const now2 = Date.now();
+    return at4 <= now2 && now2 < at4 + LIMIT_MS2 ? at4 + LIMIT_MS2 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+// js/shared/api/cases.ts
+function refuseInvite(base, realm, body, init) {
+  return ask(
+    `${areaRoot(base, "cases")}/realms/${encodeURIComponent(realm)}/invites/refuse`,
+    "POST",
+    init,
+    body
+  );
+}
+
+// js/bridge/orchestra-refuse-post.ts
+var TIMEOUT_MS2 = 5e3;
+function refuseCall(base, token) {
+  return async (realm, room, invite, reason2) => {
+    const at4 = `case ${room} invite ${invite}`;
+    try {
+      const res = await refuseInvite(
+        base,
+        realm,
+        { room, invite, reason: reason2 },
+        {
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          signal: AbortSignal.timeout(TIMEOUT_MS2)
+        }
+      );
+      const text5 = await res.text().catch(() => "");
+      if (res.ok) {
+        log(`${at4}: the refusal ${reason2} named in the case (${res.status})`);
+        let entryId;
+        try {
+          const value = JSON.parse(text5);
+          if (value && typeof value === "object" && "entry_id" in value) {
+            const id = value.entry_id;
+            if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) entryId = id;
+          }
+        } catch {
+        }
+        return { fate: "told", entryId };
+      }
+      log(`${at4}: the refusal ${reason2} not served (${res.status} ${text5.slice(0, 160)})`);
+      return {
+        fate: res.status >= 500 || res.status === 429 || res.status === 408 ? "unreached" : "answered"
+      };
+    } catch (e) {
+      log(`${at4}: the refusal ${reason2} did not reach the api (${e.message})`);
+      return { fate: "unreached" };
+    }
+  };
+}
+
+// js/bridge/provider-failure.ts
+var S17 = scoped(() => ({
+  calls: /* @__PURE__ */ new Map(),
+  sent: /* @__PURE__ */ new Map(),
+  returned: /* @__PURE__ */ new WeakSet(),
+  until: 0,
+  first: true,
+  previous: "",
+  line: "",
+  timer: void 0,
+  publishing: Promise.resolve()
+}));
+async function post3(c) {
+  const url = H.currentUrl;
+  if (!url) return false;
+  for (let attempt3 = 0; attempt3 < 3; attempt3++) {
+    if (attempt3) await new Promise((resolve18) => setTimeout(resolve18, attempt3 * 1e3).unref());
+    const token = bearer();
+    if (!token || H.currentUrl !== url) return false;
+    const { fate } = await refuseCall(apiBase(url), token)(c.realm, c.room, c.invite, RATE_LIMIT);
+    if (fate !== "unreached") return fate === "told";
+  }
+  return false;
+}
+var keyOf4 = (c) => JSON.stringify([c.realm, c.room, c.invite]);
+function refuse(key3, c) {
+  const existing = S17.sent.get(key3);
+  if (existing) return existing;
+  S17.calls.delete(key3);
+  const result = post3(c).catch((e) => {
+    log(String(e));
+    return false;
+  });
+  S17.sent.set(key3, result);
+  return result;
+}
+function noteProviderInvite(frame, resume) {
+  if (frame.event_kind !== "room.invite" || harnessName() !== OPENCODE_CLIENT || S17.returned.has(frame))
+    return false;
+  const call2 = providerInvite(frame);
+  if (!call2) return false;
+  const key3 = keyOf4(call2);
+  if (S17.until <= Date.now()) {
+    S17.calls.set(key3, call2);
+    return false;
+  }
+  const seat2 = H.currentKey;
+  void refuse(key3, call2).then((told2) => {
+    if (!told2 && seat2 && seat2 === H.currentKey) {
+      S17.returned.add(frame);
+      resume();
+    }
+  }).catch((e) => log(String(e)));
+  return true;
+}
+
 // js/bridge/hold.ts
 function keyFor() {
   const s = state.standing;
@@ -14158,10 +14327,12 @@ function expectHello() {
 function deliverTo(d, raw, frame, full) {
   const seenPath = d.seenPath;
   const id = full?.type === "message" && typeof full.id === "string" ? full.id : "";
-  if (giveOut(d, full, () => deliverTo(d, raw, frame, full), [raw])) return;
+  const resume = () => deliverTo(d, raw, frame, full);
+  if (giveOut(d, full, resume, [raw])) return;
   if (!d.approveGraph(raw, full) || redundantCopy(full, d)) return;
   if (unknownType(full) || countedBefore(full, d)) return;
   const again = isDelivered(id ? [id] : [], d.seen, seenPath);
+  if (!again && full?.type === "message" && noteProviderInvite(full, resume)) return;
   const live2 = isDirectWord(full) || isLifeCheck(full) || isGraphInbox(full);
   if (full?.type === "message" && full.stale === true && !live2)
     return again ? log(`stale frame ${id} already delivered — dropped`) : d.stale.note(full, batchOut(d, notifiedClient(), true));
@@ -14283,7 +14454,7 @@ function openHolder(url, key3) {
 }
 
 // js/shared/graph-receipt.ts
-import { lstatSync as lstatSync5, realpathSync as realpathSync5 } from "node:fs";
+import { lstatSync as lstatSync6, realpathSync as realpathSync5 } from "node:fs";
 import { basename as basename6, dirname as dirname14, isAbsolute as isAbsolute4, resolve as resolve14 } from "node:path";
 var receipts = /* @__PURE__ */ new WeakMap();
 function carryGraphReceipt(frame, seen2, root) {
@@ -14299,7 +14470,7 @@ function receiptGraph(frames) {
     if (!isAbsolute4(path2) || dirname14(resolve14(path2)) !== resolve14(standingsDirOf(root)) || !/^[a-f0-9]{16}(?:\.[a-f0-9]{8})?\.seen$/.test(basename6(path2)) || realpathSync5(dirname14(path2)) !== resolve14(realpathSync5(root), "standings"))
       throw new Error("graph receipt outside its bridge standings directory");
     try {
-      if (lstatSync5(path2).isSymbolicLink()) throw new Error("graph receipt path is a link");
+      if (lstatSync6(path2).isSymbolicLink()) throw new Error("graph receipt path is a link");
     } catch (e) {
       if (e.code !== "ENOENT") throw e;
     }
@@ -14429,14 +14600,14 @@ function digestHolds(piles, occupied, note3, send2) {
 
 // js/shared/bb-profile.ts
 import { readFileSync as readFileSync31 } from "node:fs";
-import { join as join31 } from "node:path";
+import { join as join32 } from "node:path";
 var expected = ["collab", "oracle", "stand"].map(tool);
 function bbProfile(cwd = process.cwd(), unread = () => {
 }) {
   const thread = process.env.BB_THREAD_ID?.trim();
   if (!thread) return;
   if (pinnedCapabilities() === "oracle,collab") return "oracle,collab";
-  const file4 = join31(seamRunDir(authDirFromEnv()), "orchestra-runs.json");
+  const file4 = join32(seamRunDir(authDirFromEnv()), "orchestra-runs.json");
   try {
     const { runs } = JSON.parse(readFileSync31(file4, "utf8"));
     const found = Object.values(runs).filter(
@@ -14455,19 +14626,19 @@ var profileEnv = (profile) => profile ? { [envName("DEV_ORACLE")]: profile, [env
 // js/shared/session-caps.ts
 import {
   closeSync as closeSync2,
-  mkdirSync as mkdirSync19,
+  mkdirSync as mkdirSync20,
   openSync as openSync2,
   readFileSync as readFileSync32,
   renameSync as renameSync12,
-  statSync as statSync11,
-  unlinkSync as unlinkSync16,
-  writeFileSync as writeFileSync23
+  statSync as statSync12,
+  unlinkSync as unlinkSync17,
+  writeFileSync as writeFileSync24
 } from "node:fs";
 import { homedir as homedir10 } from "node:os";
-import { join as join32 } from "node:path";
+import { join as join33 } from "node:path";
 var cache = /* @__PURE__ */ new Map();
-var auth = (dir) => dir ?? (process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join32(homedir10(), HOME_DIR));
-var file3 = (dir) => join32(auth(dir), "run", "session-caps.json");
+var auth = (dir) => dir ?? (process.env[envName("BRIDGE_AUTH_DIR")]?.trim() || join33(homedir10(), HOME_DIR));
+var file3 = (dir) => join33(auth(dir), "run", "session-caps.json");
 function read3(dir) {
   try {
     const data = JSON.parse(readFileSync32(file3(dir), "utf8"));
@@ -14485,13 +14656,13 @@ function latchSessionCapabilities(id, caps, dir) {
   const token = `${process.pid}:${Date.now()}:${Math.random()}`;
   let locked2 = false;
   try {
-    mkdirSync19(join32(auth(dir), "run"), { recursive: true, mode: 448 });
+    mkdirSync20(join33(auth(dir), "run"), { recursive: true, mode: 448 });
     const deadline = Date.now() + 5e3;
     while (!locked2) {
       try {
         const fd = openSync2(lock, "wx", 384);
         try {
-          writeFileSync23(fd, token);
+          writeFileSync24(fd, token);
         } finally {
           closeSync2(fd);
         }
@@ -14499,7 +14670,7 @@ function latchSessionCapabilities(id, caps, dir) {
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
         try {
-          const age = Date.now() - statSync11(lock).mtimeMs;
+          const age = Date.now() - statSync12(lock).mtimeMs;
           const pid = Number(readFileSync32(lock, "utf8").split(":")[0]);
           let dead = !pid;
           if (pid) {
@@ -14509,7 +14680,7 @@ function latchSessionCapabilities(id, caps, dir) {
               dead = e.code === "ESRCH";
             }
           }
-          if (age > 3e4 || age > 2e3 && dead) unlinkSync16(lock);
+          if (age > 3e4 || age > 2e3 && dead) unlinkSync17(lock);
         } catch {
         }
         if (Date.now() >= deadline) throw error;
@@ -14520,7 +14691,7 @@ function latchSessionCapabilities(id, caps, dir) {
     delete entries2[id];
     entries2[id] = caps;
     const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    writeFileSync23(tmp, JSON.stringify(Object.fromEntries(Object.entries(entries2).slice(-200))), {
+    writeFileSync24(tmp, JSON.stringify(Object.fromEntries(Object.entries(entries2).slice(-200))), {
       mode: 384
     });
     renameSync12(tmp, target);
@@ -14528,7 +14699,7 @@ function latchSessionCapabilities(id, caps, dir) {
   } finally {
     if (locked2) {
       try {
-        if (readFileSync32(lock, "utf8") === token) unlinkSync16(lock);
+        if (readFileSync32(lock, "utf8") === token) unlinkSync17(lock);
       } catch {
       }
     }
@@ -15202,8 +15373,8 @@ async function canonOf(slot2, realm) {
 }
 async function heldAs(d, slot2, session, realm, karta) {
   const own = heldSeat(d, slot2, session);
-  const mixed = !!own.realm && short2(own.realm) !== short2(realm);
-  const [x, y] = mixed ? await Promise.all([own.realm, realm].map((r) => short2(r) ? canonOf(slot2, r) : r)) : [own.realm, realm];
+  const mixed2 = !!own.realm && short2(own.realm) !== short2(realm);
+  const [x, y] = mixed2 ? await Promise.all([own.realm, realm].map((r) => short2(r) ? canonOf(slot2, r) : r)) : [own.realm, realm];
   if (!x || short2(x) !== short2(y)) return null;
   return { own, same: sameSeat2({ ...own, realm: x }, y, karta) };
 }
@@ -15439,8 +15610,8 @@ ${rules}` : word2;
     rules = sliceIn(await call2(tool("stand"), stand));
   } catch (e) {
     const why = e.message;
-    const join41 = `${tool("case")}(action="join", room="${room}")`;
-    return W11.notSeated(why, l.no, join41);
+    const join42 = `${tool("case")}(action="join", room="${room}")`;
+    return W11.notSeated(why, l.no, join42);
   }
   const place = placeName() || W11.ownSeat();
   try {
@@ -15493,12 +15664,12 @@ async function casesLeft(bridge, realm) {
 }
 
 // js/opencode/leadends.ts
-import { createHash as createHash9 } from "node:crypto";
-import { mkdirSync as mkdirSync20, readFileSync as readFileSync33, unlinkSync as unlinkSync17, writeFileSync as writeFileSync24 } from "node:fs";
-import { join as join33 } from "node:path";
-var fileOf3 = (dir, session) => join33(
+import { createHash as createHash10 } from "node:crypto";
+import { mkdirSync as mkdirSync21, readFileSync as readFileSync33, unlinkSync as unlinkSync18, writeFileSync as writeFileSync25 } from "node:fs";
+import { join as join34 } from "node:path";
+var fileOf3 = (dir, session) => join34(
   dir,
-  `opencode-ended.${createHash9("sha256").update(session).digest("hex").slice(0, 16)}.json`
+  `opencode-ended.${createHash10("sha256").update(session).digest("hex").slice(0, 16)}.json`
 );
 var ended2 = () => globalThis[`${GLOBAL_PREFIX}Ended`] ??= /* @__PURE__ */ new Set();
 var lifted2 = () => globalThis[`${GLOBAL_PREFIX}EndLiftedAt`] ??= /* @__PURE__ */ new Map();
@@ -15517,9 +15688,9 @@ function createEnds(dir, unwritten, unlifted) {
       ended2().add(key3);
       lifted2().delete(key3);
       try {
-        mkdirSync20(dir(), { recursive: true, mode: 448 });
+        mkdirSync21(dir(), { recursive: true, mode: 448 });
         const record3 = JSON.stringify({ session, at: (/* @__PURE__ */ new Date()).toISOString() });
-        writeFileSync24(fileOf3(dir(), session), record3, { mode: 384 });
+        writeFileSync25(fileOf3(dir(), session), record3, { mode: 384 });
       } catch (e) {
         unwritten(session, e.message);
       }
@@ -15530,11 +15701,11 @@ function createEnds(dir, unwritten, unlifted) {
       lifted2().set(key3, Date.now());
       const file4 = fileOf3(dir(), session);
       try {
-        unlinkSync17(file4);
+        unlinkSync18(file4);
       } catch (e) {
         if (e.code === "ENOENT") return;
         try {
-          writeFileSync24(file4, JSON.stringify({ session, lifted: (/* @__PURE__ */ new Date()).toISOString() }), {
+          writeFileSync25(file4, JSON.stringify({ session, lifted: (/* @__PURE__ */ new Date()).toISOString() }), {
             mode: 384
           });
         } catch {
@@ -16098,8 +16269,8 @@ function createMoves(ctx, say) {
 import { resolve as resolve15, sep as sep4 } from "node:path";
 
 // js/shared/ritualcover-read.ts
-import { readdirSync as readdirSync9, readFileSync as readFileSync35 } from "node:fs";
-import { join as join34 } from "node:path";
+import { readdirSync as readdirSync10, readFileSync as readFileSync35 } from "node:fs";
+import { join as join35 } from "node:path";
 function headings(text5) {
   const lines = text5.split("\n");
   let i = lines[0]?.trim() === "---" ? lines.findIndex((l, n2) => n2 > 0 && l.trim() === "---") + 1 : 0;
@@ -16136,11 +16307,11 @@ function readRitualCover(dir, cover = COVER, authDir2, findBinding = findBinding
       const role3 = bound2.data.agent_role || void 0;
       let md = "";
       try {
-        md = readFileSync35(join34(bound2.dir, cover.file), "utf8");
+        md = readFileSync35(join35(bound2.dir, cover.file), "utf8");
       } catch {
         if (gitTop && gitTop !== bound2.dir) {
           try {
-            md = readFileSync35(join34(gitTop, cover.file), "utf8");
+            md = readFileSync35(join35(gitTop, cover.file), "utf8");
           } catch {
           }
         }
@@ -16163,7 +16334,7 @@ function readRitualCover(dir, cover = COVER, authDir2, findBinding = findBinding
   if (!root) return null;
   let text5;
   try {
-    text5 = readFileSync35(join34(root, cover.file), "utf8");
+    text5 = readFileSync35(join35(root, cover.file), "utf8");
   } catch {
     return null;
   }
@@ -16195,7 +16366,7 @@ function startWord(c) {
 }
 function ownRitualsPlugin(root) {
   try {
-    return readdirSync9(join34(root, ".opencode", "plugins")).some((f) => /ritual/i.test(f));
+    return readdirSync10(join35(root, ".opencode", "plugins")).some((f) => /ritual/i.test(f));
   } catch {
     return false;
   }
@@ -16229,8 +16400,8 @@ function isCollabOnlyCaps(raw) {
   return (set.has("collab") || set.has("secretary")) && !set.has("case");
 }
 var DEFAULT_SINGLE_DOOR = String(BRIDGE_SKILL) === String(PRODUCT);
-var RAW_GRAPH_NAMES = "entry|recall|writing|design|weaving|reconcile|inquiry|assembly|integrity|intake|methodology-work|architect|product-roadmap";
-var RAW_CASE_NAMES = "standing|assistant|chief-of-staff|foreman|lead|collaborate|vahta|autonomous|code-work|minding|feedback";
+var RAW_GRAPH_NAMES = "entry|recall|writing|methodology-work|product-roadmap";
+var RAW_CASE_NAMES = "standing|assistant|lead|collaborate|code-work";
 var RAW_DOOR_REFS = "cases|leading|session-reading|measure|forks|phrasebook|phrasebook-2|door-cases|collaborate-[a-z0-9-]+";
 var GRAPH_SKILL_NAME_MULTI_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES})$`, "i");
 var GRAPH_SKILL_NAME_SINGLE_RE = new RegExp(String.raw`^(?:${RAW_GRAPH_NAMES})$`, "i");
@@ -16348,7 +16519,6 @@ function profileFromListed(list) {
   const hasCase = CASE_TOOLS2.some((n2) => names2.has(n2));
   const hasSettings2 = SETTINGS_TOOLS2.some((n2) => names2.has(n2));
   if (!hasOracle2 && !hasCollab) return "raw";
-  if (hasOracle2 && hasGraph && hasCase) return "raw";
   const caps = [];
   if (hasOracle2) caps.push("oracle");
   if (hasCollab) caps.push("collab");
@@ -16492,6 +16662,17 @@ async function applySessionDirToCall(name, args, sessionID, slot2, directoryOf) 
       ...dir ? { cwd: dir } : {}
     };
   }
+}
+async function sessionCall(name, args, session, slot2, directoryOf, evidenceFor) {
+  await applySessionDirToCall(name, args, session, slot2, directoryOf);
+  const events = name === tool("oracle") ? evidenceFor(session) : void 0;
+  const staged = events && slot2.session === session ? await slot2.bridge.request(method("pulse"), { oracle_events: events }, { service: true, timeoutMs: 1500 }).catch(() => void 0) : void 0;
+  const ref = staged?.ref;
+  return {
+    name,
+    arguments: args,
+    ...typeof ref === "string" ? { _meta: { evidence_ref: ref } } : {}
+  };
 }
 
 // js/opencode/putdown.ts
@@ -17215,7 +17396,7 @@ function statusLines(path2, builds, login, state4, sessions, spare) {
 // js/opencode/tools.ts
 async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () => {
 }, closed = () => false, halted = async () => null, launchBasis2 = () => void 0, claiming = () => false, verifyClaim = () => {
-}) {
+}, evidenceFor = () => void 0) {
   const W11 = words(OPENCODE);
   const P4 = words(PLUGIN);
   const found = findBridge();
@@ -17361,7 +17542,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     () => state4.serverSeen
   );
   const state4 = {
-    listed: readCache() ?? [],
+    listed: readCache(homeOf(ctx)?.directory ?? process.cwd()) ?? [],
     source: W11.fromCache(),
     askedAt: 0,
     // when the catalog's list was asked (bridge-io.ts applyList)
@@ -17490,13 +17671,13 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     }
     const busy = name === STAND_TOOL2 && asSatellite(args, slot2.satelliteOf, !!slot2.place);
     if (name === STAND_TOOL2) await models.name(args, sessionID, slot2);
-    await applySessionDirToCall(name, args, sessionID, slot2, directoryOf);
+    const params = await sessionCall(name, args, sessionID, slot2, directoryOf, evidenceFor);
     await rules.carry(slot2, sessionID);
     seats2.guard(sessionID, service);
     const epoch = seats2.epoch(sessionID);
     if (!service && slot2.child && slot2.satelliteOf && slot2.session === sessionID)
       leads.dispatched(sessionID, name, args);
-    const result = await slot2.bridge.request("tools/call", { name, arguments: args }, { service });
+    const result = await slot2.bridge.request("tools/call", params, { service });
     relists.afterCall(slot2);
     try {
       verifyClaim(sessionID, args, result);
@@ -17505,15 +17686,8 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     }
     if (slot2.session === sessionID && foreign(slot2, slots))
       return foreignAnswer(result, name);
-    const out2 = seats2.answer(
-      slot2,
-      name,
-      result,
-      service,
-      standsBy(name, args) && !busy,
-      sessionID,
-      epoch
-    );
+    const signed = standsBy(name, args) && !busy;
+    const out2 = seats2.answer(slot2, name, result, service, signed, sessionID, epoch);
     if (standsBy(name, args)) runEnds.clear(sessionID);
     if (slot2.child && slot2.satelliteOf && slot2.session === sessionID)
       leads.called(sessionID, name, args, slot2.place);
@@ -17532,7 +17706,6 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     say,
     missed: () => missed = true
   });
-  if (lost) void keeper.resumeLost(lost.entries, lost.wordFor);
   const launcher = createLauncher({
     rootOf,
     childSlot(sessionID, root) {
@@ -17549,6 +17722,7 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
     seats2.forget(session, word2, event);
   }
   if (cold) await waitListed(firstListed, () => login.pending || missed);
+  if (lost) void keeper.resumeLost(lost.entries, lost.wordFor);
   return {
     launch: launcher.launch,
     ...seats2.half,
@@ -17676,11 +17850,11 @@ function createHolds(ctx, say, W11) {
 }
 
 // js/opencode/lay.ts
-import { createHash as createHash10, randomUUID as randomUUID5 } from "node:crypto";
+import { createHash as createHash11, randomUUID as randomUUID5 } from "node:crypto";
 var messageId = (session, frame) => {
   const seed = `${session}
 ${frame ?? randomUUID5()}`;
-  return `msg_${PRODUCT}_${createHash10("sha256").update(seed).digest("hex").slice(0, 26)}`;
+  return `msg_${PRODUCT}_${createHash11("sha256").update(seed).digest("hex").slice(0, 26)}`;
 };
 var conflict = (e) => /SyntheticConflict|conflicts with an existing durable record/.test(
   `${e?._tag ?? ""} ${e?.name ?? ""} ${e?.message ?? ""}`
@@ -17937,7 +18111,7 @@ var MARKS_KEPT = 500;
 function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(), onStop = () => {
 }, leads = NO_LEADS, prompted = () => {
 }, opening = async () => {
-}) {
+}, delayed = () => false) {
   const W11 = words(OPENCODE);
   const P4 = words(PLUGIN);
   setSectionsLayout(!!process.env.BB_THREAD_ID?.trim());
@@ -17969,6 +18143,8 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
       say(W11.childEnded(frame, id, text5.slice(0, 120)), "info");
       return null;
     }
+    const target = id;
+    if (delayed(id, () => void deliver2(target, text5, frame, "queue", child, frames))) return null;
     const wake2 = wakeText(text5, delivery === "steer" && tacts.occupied(id));
     text5 = rideEnds(id, wake2.text);
     try {
@@ -18433,9 +18609,9 @@ function createCompaction(doors3) {
       const p = seated2(s);
       if (!p) return;
       const caps = doors3.capsOf?.(s);
-      const narrow = caps && caps !== "raw" && isNarrowMediatorCaps(caps);
-      const capSet = narrow ? parseCapSet(caps) : null;
-      const keepText = narrow ? W11().keepNarrow(
+      const capSet = parseCapSet(caps);
+      const mediated2 = capSet.has("oracle");
+      const keepText = mediated2 ? W11().keepNarrow(
         p.karta,
         p.name,
         p.realm,
@@ -18476,9 +18652,9 @@ function createCompaction(doors3) {
       const p = doors3.placeOf(s);
       if (!p) return;
       const caps = doors3.capsOf?.(s);
-      const narrow = caps && caps !== "raw" && isNarrowMediatorCaps(caps);
-      const capSet = narrow ? parseCapSet(caps) : null;
-      const backText = narrow ? words(ORACLE_WORDS).oracleCompact({
+      const capSet = parseCapSet(caps);
+      const mediated2 = capSet.has("oracle");
+      const backText = mediated2 ? words(ORACLE_WORDS).oracleCompact({
         graph: p.realm,
         role: p.karta,
         seatName: p.name,
@@ -18563,9 +18739,92 @@ async function hideFromRoot(session, tools, rootOf, capsOf) {
   for (const name of CHILDREN_ONLY) delete tools[name];
 }
 
+// js/shared/oracle-evidence.ts
+function validId(id) {
+  return typeof id === "string" && /^[a-zA-Z0-9._:-]{1,256}$/.test(id);
+}
+function turnEvidence(adapter, session, turn2) {
+  const events = [];
+  const calls = /* @__PURE__ */ new Map();
+  let seq2 = 0;
+  return {
+    word(origin2) {
+      events.push({ kind: "word", ref: String(++seq2), origin: origin2, text: "", truncated: true });
+    },
+    request(id, name) {
+      if (!validId(id) || typeof name !== "string" || !/^(?:bash|Bash|sh|shell|exec_command|run_command|shell_command|terminal)$/.test(name))
+        return;
+      const prev = calls.get(id);
+      if (prev) {
+        prev.status = "unknown";
+        delete prev.exit_code;
+        return;
+      }
+      const e = {
+        kind: "exec",
+        ref: String(++seq2),
+        call_id: id,
+        tool: name,
+        status: "requested"
+      };
+      calls.set(id, e);
+      events.push(e);
+    },
+    result(id, code2, failed2) {
+      if (!validId(id)) return;
+      const e = calls.get(id);
+      if (!e || e.status !== "requested") return;
+      if (typeof code2 === "number" && Number.isSafeInteger(code2)) e.exit_code = code2;
+      e.status = failed2 === true || e.exit_code !== void 0 && e.exit_code !== 0 ? "failed" : e.exit_code === 0 || failed2 === false ? "succeeded" : "unknown";
+      events.splice(events.indexOf(e), 1);
+      events.push(e);
+    },
+    snapshot() {
+      if (!validId(turn2) || !validId(session)) return;
+      const word2 = [...events].reverse().find((e) => e.kind === "word");
+      const exec = [...events].reverse().find((e) => e.kind === "exec" && e.status !== "requested");
+      const recent = new Set(events.slice(-16));
+      for (const keep4 of [word2, exec]) {
+        if (!keep4 || recent.has(keep4)) continue;
+        const drop2 = [...recent].find((e) => e !== word2 && e !== exec);
+        if (drop2) recent.delete(drop2);
+        recent.add(keep4);
+      }
+      return {
+        adapter,
+        session,
+        turn: turn2,
+        coverage: {
+          word: word2 ? "partial" : "unavailable",
+          exec: calls.size ? "partial" : "unavailable"
+        },
+        events: events.filter((e) => recent.has(e)).map((e) => ({ ...e }))
+      };
+    }
+  };
+}
+
+// js/opencode/evidence.ts
+function openCodeEvents(session, messages) {
+  let t;
+  for (const m of messages) {
+    if (m.role === "user") {
+      t = validId(m.id) && !checkpoint(m) ? turnEvidence("opencode", session, m.id) : void 0;
+      t?.word("unknown");
+    }
+    if (!t || !Array.isArray(m.content)) continue;
+    for (const p of m.content) {
+      if (m.role === "assistant" && p?.type === "text") t.word("agent");
+      if (m.role === "assistant" && p?.type === "tool-call") t.request(p.id, p.name);
+      if (m.role === "tool" && p?.type === "tool-result") t.result(p.id, p.result?.metadata?.exit);
+    }
+  }
+  return t?.snapshot();
+}
+
 // js/shared/mcp-entry.ts
 import { homedir as homedir11 } from "node:os";
-import { isAbsolute as isAbsolute5, join as join35, resolve as resolve16 } from "node:path";
+import { isAbsolute as isAbsolute5, join as join36, resolve as resolve16 } from "node:path";
 var bridgePart = new RegExp(
   `(^|[\\\\/])${escapeRe(PRODUCT)}[^\\\\/]*\\.mjs$|${escapeRe(BRIDGE_NAME)}`
 );
@@ -18583,9 +18842,9 @@ function looksLikeBridge(v) {
 function isDeliveryBridge(v, loaded3, cwd) {
   const suffix = `/skills/${BRIDGE_SKILL}/scripts/${BRIDGE_FILE}`;
   const entryCwd = v?.cwd;
-  const base = typeof entryCwd === "string" && entryCwd ? resolve16(cwd, entryCwd.startsWith("~/") ? join35(homedir11(), entryCwd.slice(2)) : entryCwd) : null;
+  const base = typeof entryCwd === "string" && entryCwd ? resolve16(cwd, entryCwd.startsWith("~/") ? join36(homedir11(), entryCwd.slice(2)) : entryCwd) : null;
   return commandParts(v).some((part) => {
-    const expanded = part.startsWith("~/") ? join35(homedir11(), part.slice(2)) : part;
+    const expanded = part.startsWith("~/") ? join36(homedir11(), part.slice(2)) : part;
     if (!isAbsolute5(expanded) && !base) return false;
     const path2 = resolve16(base ?? cwd, expanded);
     return loaded3 !== null && path2 === resolve16(loaded3) || path2 === resolve16(homeBridgePath()) || path2.replaceAll("\\", "/").endsWith(suffix);
@@ -18852,6 +19111,42 @@ function createBackgroundWork(parents) {
   };
 }
 
+// js/opencode/delayed-wakes.ts
+function createDelayedWakes(until) {
+  const pending3 = /* @__PURE__ */ new Map();
+  let stopped = false;
+  function forget3(id) {
+    clearTimeout(pending3.get(id)?.timer);
+    pending3.delete(id);
+  }
+  function resume(id) {
+    const batch = pending3.get(id);
+    forget3(id);
+    for (const word2 of batch?.words ?? []) word2();
+  }
+  return {
+    forget: forget3,
+    resume,
+    delay(id, word2) {
+      const wait = until(id) - Date.now();
+      if (wait <= 0) return false;
+      if (stopped) return true;
+      let batch = pending3.get(id);
+      if (!batch) {
+        const timer = setTimeout(() => resume(id), wait);
+        timer.unref?.();
+        pending3.set(id, batch = { timer, words: [] });
+      }
+      batch.words.push(word2);
+      return true;
+    },
+    stop() {
+      stopped = true;
+      for (const id of pending3.keys()) forget3(id);
+    }
+  };
+}
+
 // js/opencode/inbox.ts
 var TAKEN_MAX = 100;
 var CANCELLED_MAX = 100;
@@ -18925,6 +19220,8 @@ var ENDS3 = /* @__PURE__ */ new Map([
 ]);
 function createPulseFeed(opts) {
   const lines = /* @__PURE__ */ new Map();
+  const models = /* @__PURE__ */ new Map();
+  const delayed = createDelayedWakes((session) => lines.get(session)?.word().limited_until ?? 0);
   const beside = createBackgroundWork(opts.parents ?? /* @__PURE__ */ new Map());
   const inboxes = createInboxBook(opts.overflow);
   let stopped = false;
@@ -18941,6 +19238,7 @@ function createPulseFeed(opts) {
     tell3(session, was === void 0 ? { state: "idle" } : {});
   };
   return {
+    delay: delayed.delay,
     onEvent(ev) {
       for (const root of beside.onEvent(ev)) {
         const background = beside.of(root);
@@ -18949,6 +19247,26 @@ function createPulseFeed(opts) {
       const session = ev?.data?.sessionID;
       if (typeof session !== "string") return;
       const type = ev?.type;
+      if (type === "session.execution.started") models.delete(session);
+      if (type === "session.step.started") {
+        const m = ev.data.model;
+        if (typeof m?.providerID === "string" && typeof m.id === "string" && m.providerID && m.id)
+          models.set(session, m.providerID + "/" + m.id);
+        else models.delete(session);
+      }
+      if (type === "session.execution.failed") {
+        const error = ev.data.error;
+        if (error?.type === RATE_LIMIT || error?.status === 429 && typeof error.type === "string" && error.type.startsWith("provider.")) {
+          const limited_until = pauseModel(authDir(), models.get(session) ?? "");
+          return tell3(session, { state: "failed", turn_at: at4(), limited_until });
+        }
+      }
+      const deadline = type === "session.execution.succeeded" && lines.get(session)?.word().limited_until;
+      if (type === "session.execution.succeeded" && deadline) {
+        recoveredModel(authDir(), models.get(session) ?? "", deadline);
+        tell3(session, { state: "idle", turn_at: at4(), limited_until: void 0 });
+        return delayed.resume(session);
+      }
       if (ACTS.has(type)) return tell3(session, { act_at: at4() });
       const end = ENDS3.get(type);
       if (end) return ended3(session, end);
@@ -18984,12 +19302,15 @@ function createPulseFeed(opts) {
       lines.get(session)?.again();
     },
     forget(session) {
+      models.delete(session);
+      delayed.forget(session);
       lines.get(session)?.drop();
       lines.delete(session);
       inboxes.forget(session);
     },
     stop() {
       stopped = true;
+      delayed.stop();
       for (const line of lines.values()) line.drop();
       lines.clear();
       inboxes.clear();
@@ -19045,12 +19366,12 @@ function quietCalls(ev, spawned) {
 }
 
 // js/shared/covercontract.ts
-import { readFileSync as readFileSync39, realpathSync as realpathSync7, statSync as statSync12 } from "node:fs";
-import { dirname as dirname16, isAbsolute as isAbsolute6, join as join37, relative as relative3, resolve as resolve17 } from "node:path";
+import { readFileSync as readFileSync39, realpathSync as realpathSync7, statSync as statSync13 } from "node:fs";
+import { dirname as dirname16, isAbsolute as isAbsolute6, join as join38, relative as relative3, resolve as resolve17 } from "node:path";
 
 // js/shared/cover.ts
 import { readFileSync as readFileSync38 } from "node:fs";
-import { join as join36 } from "node:path";
+import { join as join37 } from "node:path";
 
 // js/shared/graphslot.ts
 var SLUG = String.raw`@[\w.-]+\/[\w.-]*\w`;
@@ -19150,7 +19471,7 @@ function readCover(dir, cover = COVER) {
   }
   let text5;
   try {
-    text5 = readFileSync38(join36(dir, cover.file), "utf8");
+    text5 = readFileSync38(join37(dir, cover.file), "utf8");
   } catch {
     return null;
   }
@@ -19196,7 +19517,7 @@ function repoContractWarning(dir, lang2) {
   const root = repoRoot(dir);
   if (!root || readDirectBinding(root)) return null;
   try {
-    return contractWarning(contractOf(readFileSync39(join37(root, COVER.file), "utf8")), lang2);
+    return contractWarning(contractOf(readFileSync39(join38(root, COVER.file), "utf8")), lang2);
   } catch {
     return null;
   }
@@ -19239,9 +19560,9 @@ function repoAgentsBudgetWarning(dir, lang2, boundRoot) {
   let maxBytes = 0;
   for (const d of candidates) {
     try {
-      const realFile = realpathSync7(join37(d, COVER.file));
+      const realFile = realpathSync7(join38(d, COVER.file));
       if (seenFiles.has(realFile)) continue;
-      const st = statSync12(realFile);
+      const st = statSync13(realFile);
       if (!st.isFile()) continue;
       seenFiles.add(realFile);
       totalBytes += st.size;
@@ -19254,10 +19575,10 @@ function repoAgentsBudgetWarning(dir, lang2, boundRoot) {
 
 // js/shared/memory-hook-spawn.ts
 import { spawn as spawn3 } from "node:child_process";
-import { closeSync as closeSync3, existsSync as existsSync11, openSync as openSync3, readSync, statSync as statSync13 } from "node:fs";
+import { closeSync as closeSync3, existsSync as existsSync11, openSync as openSync3, readSync, statSync as statSync14 } from "node:fs";
 import { homedir as homedir12 } from "node:os";
-import { basename as basename7, join as join38 } from "node:path";
-var defaultAuthDir4 = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join38(homedir12(), HOME_DIR);
+import { basename as basename7, join as join39 } from "node:path";
+var defaultAuthDir4 = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join39(homedir12(), HOME_DIR);
 var ORCHESTRA_WORKTREE_RE = /(?:^|[/\\])\.worktrees[/\\]orchestra-[^/\\]+(?:[/\\]|$)/i;
 var STAND_TOOL3 = tool("stand");
 function readBytesAt(path2, start, len) {
@@ -19304,7 +19625,7 @@ function hasDelegatedTranscriptMarker(transcriptPath) {
   if (basename7(transcriptPath).startsWith("agent-") || /[/\\]subagents[/\\]/i.test(transcriptPath))
     return true;
   try {
-    const size = statSync13(transcriptPath).size;
+    const size = statSync14(transcriptPath).size;
     if (size <= 0) return false;
     const headLen = Math.min(size, 32768);
     const head2 = readBytesAt(transcriptPath, 0, headLen);
@@ -19331,11 +19652,11 @@ function locateBridgeBinary(authDir2) {
   if (fromEnv && existsSync11(fromEnv)) return fromEnv;
   const pluginRoot = envOf("CLAUDE_PLUGIN_ROOT")?.trim();
   if (pluginRoot) {
-    const inPlugin = join38(pluginRoot, "skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE);
+    const inPlugin = join39(pluginRoot, "skills", BRIDGE_SKILL, "scripts", BRIDGE_FILE);
     if (existsSync11(inPlugin)) return inPlugin;
   }
-  for (const dir of [authDir2, join38(homedir12(), HOME_DIR)]) {
-    const p = join38(dir, HOME_BRIDGE_FILE);
+  for (const dir of [authDir2, join39(homedir12(), HOME_DIR)]) {
+    const p = join39(dir, HOME_BRIDGE_FILE);
     if (existsSync11(p)) return p;
   }
   return null;
@@ -19365,9 +19686,9 @@ function spawnDetachedMemorySync(payload) {
 }
 
 // js/shared/memorypath.ts
-import { lstatSync as lstatSync6, readlinkSync } from "node:fs";
+import { lstatSync as lstatSync7, readlinkSync } from "node:fs";
 import { homedir as homedir13 } from "node:os";
-import { dirname as dirname17, isAbsolute as isAbsolute7, join as join39, parse } from "node:path";
+import { dirname as dirname17, isAbsolute as isAbsolute7, join as join40, parse } from "node:path";
 var slash = (p) => p.replaceAll("\\", "/");
 var parts = (p) => p.slice(parse(p).root.length).split(/[\\/]+/);
 function real(p, inMemory = () => false) {
@@ -19381,10 +19702,10 @@ function real(p, inMemory = () => false) {
       r = dirname17(r);
       continue;
     }
-    const q = join39(r, c);
+    const q = join40(r, c);
     let link = false;
     try {
-      link = lstatSync6(q).isSymbolicLink();
+      link = lstatSync7(q).isSymbolicLink();
     } catch {
     }
     if (!link) {
@@ -19403,7 +19724,7 @@ function real(p, inMemory = () => false) {
   return r;
 }
 function inLocalMemory(path2, base) {
-  const home = join39(homedir13(), ".claude", "projects");
+  const home = join40(homedir13(), ".claude", "projects");
   const projects = slash(real(home) ?? home).toLowerCase();
   const inMemory = (p) => {
     const x = `${slash(p)}/`.toLowerCase();
@@ -19866,10 +20187,10 @@ function createRites(ctx, resolveAuthDir, rootOf = (s) => Promise.resolve(s), do
       const warning = dir ? repoContractWarning(dir, ritualCover(dir)?.lang) : null;
       const c = await coverOf(session);
       const budgetWarn = c ? repoAgentsBudgetWarning(c.dir, c.cover.lang, c.cover.root) : null;
-      const devCaps = c ? resolveEffectiveCaps(void 0, c.dir, resolveAuthDir?.()) : void 0;
+      const devCaps = c ? resolveEffectiveCaps(void 0, c.dir, resolveAuthDir?.()) ?? "graph,case,settings,oracle,collab" : void 0;
       if (session.trim()) latchSessionCapabilities(session, devCaps ?? "raw", resolveAuthDir?.());
       const capSet = parseCapSet(devCaps);
-      const start = c?.cover.on.has("start") ? isMediatorCaps(devCaps) ? wordsIn(ORACLE_WORDS, c.cover.lang).oracleStart({
+      const start = c?.cover.on.has("start") ? c.cover.holon && c.cover.role && isMediatorCaps(devCaps) ? wordsIn(ORACLE_WORDS, c.cover.lang).oracleStart({
         graph: c.cover.graph,
         holon: c.cover.holon,
         role: c.cover.role,
@@ -19985,8 +20306,8 @@ function heldWord(r, realm, karta) {
 }
 
 // js/opencode/rootseat-again.ts
-import { statSync as statSync14 } from "node:fs";
-import { join as join40 } from "node:path";
+import { statSync as statSync15 } from "node:fs";
+import { join as join41 } from "node:path";
 
 // js/shared/coverin.ts
 import { realpathSync as realpathSync8 } from "node:fs";
@@ -20013,16 +20334,16 @@ function coverIn(where) {
 function stamp2(where) {
   const statPath = (fullPath) => {
     try {
-      const st = statSync14(fullPath);
+      const st = statSync15(fullPath);
       return `${st.mtimeMs}:${st.size}:${st.ino}`;
     } catch {
       return "";
     }
   };
   return [
-    statPath(join40(where, COVER.bindingFile)),
-    statPath(join40(where, COVER.file)),
-    statPath(join40(authDirFromEnv(), "folders.json"))
+    statPath(join41(where, COVER.bindingFile)),
+    statPath(join41(where, COVER.file)),
+    statPath(join41(authDirFromEnv(), "folders.json"))
   ].join("|");
 }
 function createRealign(halted) {
@@ -20374,15 +20695,15 @@ var SPAWN_TRIES = 5;
 var baseMs = () => Number(process.env[envName("SPAWN_RETRY_MS")] || 5e3);
 var ceilingMs2 = () => baseMs() * 12;
 var pause2 = (ms) => ms > 0 ? new Promise((r) => setTimeout(r, ms).unref?.()) : Promise.resolve();
-var keyOf4 = (p) => `${p.room}#${p.invite}`;
+var keyOf5 = (p) => `${p.room}#${p.invite}`;
 function createSpawnRetries(loud) {
   const tally = /* @__PURE__ */ new Map();
   const gaveUp = (p) => words(SPAWNED_FOR).gaveUp(SPAWN_TRIES, p.room, p.invite);
   return {
     /** Before a seating with this pair: the try is taken, then its pause; past the bound — the refusal. */
     async before(p) {
-      const t = tally.get(keyOf4(p)) ?? { tries: 0, at: 0, said: false };
-      tally.set(keyOf4(p), t);
+      const t = tally.get(keyOf5(p)) ?? { tries: 0, at: 0, said: false };
+      tally.set(keyOf5(p), t);
       if (t.tries >= SPAWN_TRIES) {
         if (!t.said) loud(gaveUp(p));
         t.said = true;
@@ -20397,11 +20718,11 @@ function createSpawnRetries(loud) {
     },
     /** A seating with this pair ended unconfirmed: the next pause counts from its end. */
     failed(p) {
-      const t = tally.get(keyOf4(p));
+      const t = tally.get(keyOf5(p));
       if (t) t.at = Math.max(t.at, Date.now());
     },
     confirmed(p) {
-      tally.delete(keyOf4(p));
+      tally.delete(keyOf5(p));
     }
   };
 }
@@ -20997,6 +21318,7 @@ async function setup(ctx) {
   const say = (text5, level) => void process.stderr.write(`[${PRODUCT}${level === "info" ? "" : "/" + level}] ${text5}
 `);
   const { roots, seen: seen2, parents, rootOf, freshestRoot } = createRoots(ctx);
+  const evidence = /* @__PURE__ */ new Map();
   const spawnStarts = createSpawnStarts(
     (sessionID) => ctx.session.context({ sessionID }),
     (word2) => say(word2, "error")
@@ -21036,7 +21358,8 @@ async function setup(ctx) {
         pulse.prompted(s, inbox);
         turns.laid(s, inbox, text5);
       },
-      (p) => admit2(p)
+      (p) => admit2(p),
+      pulse.delay
     );
     ch = c0;
     onChannel = (s, p, c) => c0.onEvent(s, p?.data ? { ...p, data: quietCalls(p.data, !!s && spawnStarts.has(s)) } : p, c);
@@ -21073,7 +21396,8 @@ async function setup(ctx) {
       (s, signal2) => ch ? ch.halted(s, signal2) : Promise.resolve(CHANNEL_DOWN),
       (s, name, args, holding, useCollab) => spawnStarts.apply(s, name, args, holding, useCollab || rites.collabOnly(s)),
       (s) => spawnStarts.has(s),
-      (s, args, result) => spawnStarts.verify(s, args, result)
+      (s, args, result) => spawnStarts.verify(s, args, result),
+      (s) => evidence.get(s)
     );
     await standDirect(ctx);
   } catch (e) {
@@ -21181,6 +21505,7 @@ async function setup(ctx) {
           }
           if (spawnStarts.has(sid)) half.finishSeat(sid);
           const ready = hookContext.take(sid, req.messages);
+          evidence.set(sid, openCodeEvents(sid, req.messages));
           const direct = await directWord(req.tools, () => readsHidden(sid, rootOf, capsOf));
           for (const text5 of /* @__PURE__ */ new Set([...ready.words, ...direct]))
             req.system.push({ type: "text", text: text5 });
@@ -21229,6 +21554,7 @@ async function setup(ctx) {
   });
   function ended3(id, event, still = () => true) {
     turns.flushEnd(id);
+    evidence.delete(id);
     for (const x of [hookContext, spawnStarts, commands, pulse, turns, compaction, rootSeats])
       x.forget(id);
     for (const x of [onboard, rites, startRules]) x.forget(id);
