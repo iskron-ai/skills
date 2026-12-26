@@ -275,6 +275,11 @@ console.log(JSON.stringify({ ok: true }));
         },
       }),
     };
+    const { observeExec, execPending } = await import("../bridge/exec-exit.ts");
+    writeRuns(dir, { refusedRun: runs.refusedRun });
+    assert.ok(execPending(dir), "a refused BB thread still needs archiving");
+    await observeExec(dir, "", null);
+    assert.ok(readRuns(dir).refusedRun.bb.archived, "local cleanup needs no graph");
     const moved = await archiveEndedBb(runs);
     assert.equal(moved, true);
     assert.ok(runs.refusedRun.bb.archived);

@@ -126,7 +126,7 @@ else { let msg = ""; process.stdin.on("data", c => msg += c); process.stdin.on("
   });
 }
 
-for (const mode of ["stop", "attaching", "no-client"]) {
+for (const mode of ["stop", "stop-write-failed", "attaching", "no-client"]) {
   test(`released wake debt survives ${mode}`, async () => {
     const box = mkdtempSync(join(tmpdir(), "bb-debt-"));
     setConfig({ ...readArgs([]), authDir: box });
@@ -143,7 +143,8 @@ for (const mode of ["stop", "attaching", "no-client"]) {
     let sock;
     try {
       wake.arm();
-      const count = mode === "stop" ? 1 : 25;
+      const stopping = mode.startsWith("stop");
+      const count = stopping ? 1 : 25;
       for (let i = 0; i < count; i++) {
         const frame = { type: "message", id: `${key}-${i}`, body: `word ${i}` };
         const raw = JSON.stringify(frame);
@@ -153,8 +154,13 @@ for (const mode of ["stop", "attaching", "no-client"]) {
       await waitFor("tell queued", () => queued.length > 0);
       assert.equal(queued[0].parts.frames.length, count);
       const received = [];
-      if (mode === "stop") {
-        door.clients.add({ write: (raw) => received.push(JSON.parse(raw)) });
+      if (stopping) {
+        door.clients.add({
+          write(raw) {
+            if (mode === "stop-write-failed") throw new Error("socket closed");
+            received.push(JSON.parse(raw));
+          },
+        });
         noteCut([key]);
       } else if (mode === "attaching") {
         closeOnDrop();
@@ -172,10 +178,14 @@ for (const mode of ["stop", "attaching", "no-client"]) {
       }
       queued[0].done(false);
       await sleep(50);
-      if (mode === "stop") {
+      if (stopping) {
         assert.deepEqual(received, []);
         door.broadcast({ kind: "stopped", key, text: "terminal" });
-        assert.equal(queued.filter((item) => item.terminal).length, 1);
+        assert.deepEqual(
+          received.map((ev) => ev.kind),
+          mode === "stop" ? ["stopped"] : [],
+        );
+        assert.equal(queued.filter((item) => item.terminal).length, mode === "stop" ? 0 : 1);
         return;
       }
       if (sock) {
