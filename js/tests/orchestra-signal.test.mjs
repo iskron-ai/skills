@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,7 +8,7 @@ import { test } from "node:test";
 
 const source = resolve("js");
 const { ORCHESTRA_HEADER, VERSION } = await import(join(source, "delivery/index.ts"));
-const { writeAuto } = await import(join(source, "bridge/orchestra-auto.ts"));
+const { autoPlace, writeAuto } = await import(join(source, "bridge/orchestra-auto.ts"));
 const { writeOrchestraFlag } = await import(join(source, "bridge/orchestra-flag.ts"));
 const { stepTact } = await import(join(source, "bridge/orchestra-tact.ts"));
 const { pauseModel, recoveredModel } = await import(join(source, "shared/provider-limit.ts"));
@@ -108,7 +108,7 @@ test("model pause on live invites keeps the source deadline and disappears on re
     consent: { by: "terminal", at: new Date().toISOString() },
   });
   const bin = join(dir, "bb");
-  // provider list shape already consumed by orchestra-capabilities.ts (#14646).
+  // bb provider list --json, 2026-12-26 (#15101): string id and boolean available.
   writeFileSync(
     bin,
     `#!/bin/sh\necho '[{"id":"pi","available":true},{"id":"codex","available":false}]'\n`,
@@ -176,10 +176,12 @@ test("model pause on live invites keeps the source deadline and disappears on re
   assert.ok(await step());
   writeFileSync(bin, "#!/bin/sh\nexit 1\n");
   const failed = await step();
-  writeFileSync(
-    bin,
-    `#!/bin/sh\necho '{"on":false}' > "${dir}/run/orchestra-auto.json"\necho '[]'\n`,
-  );
+  writeFileSync(bin, `#!/bin/sh\necho '[{"id":"pi","available":"true"}]'\n`);
+  assert.equal(await step(), undefined, "malformed provider is not a complete reading");
+  writeAuto(dir, { on: false, by: "terminal" });
+  const off = readFileSync(autoPlace(dir), "utf8");
+  writeAuto(dir, { on: true, by: "terminal" });
+  writeFileSync(bin, `#!/bin/sh\necho '${off}' > "${autoPlace(dir)}"\necho '[]'\n`);
   const revoked = await step();
   assert.deepEqual([!!failed, !!revoked], [false, false]);
   assert.match(api.seen[0].headers["x-iskron-orchestra"], /;auto=0;/);
