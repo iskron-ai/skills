@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { include, service } from "../bridge/place-journal-policy.ts";
-import { buckets, configure, directory } from "../bridge/place-journal-store.ts";
+import { buckets, configure, directory, expireJournal } from "../bridge/place-journal-store.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { setup, stand, textOf } from "./ownseat-kit.mjs";
 import { converse } from "./seat-conversation-kit.mjs";
@@ -92,8 +92,37 @@ test("satellite ancestry excludes descendants, not invited roles; unknown ancest
 
 test("the running bridge journals only scoped metadata and snapshots the previous mediator", async (t) => {
   const { dir, fake, up } = await setup(t);
-  const b = await up();
   const realm = "@nks/nks-dev";
+  fake.state.tools = [
+    "iskron_collab",
+    "iskron_oracle",
+    "iskron_look",
+    "iskron_history",
+    "iskron_realm",
+    "iskron_arrow",
+    "iskron_channel",
+  ].map((name) => ({ name, description: name, inputSchema: { type: "object" } }));
+  // Gateway envelope exercised in oracle-wave1-hooks.test.mjs (#12984).
+  fake.state.callReply = (name) =>
+    name === "iskron_oracle"
+      ? {
+          content: [{ type: "text", text: "secret-answer" }],
+          _meta: {
+            "iskron/mediator": {
+              kind: "oracle",
+              branch: "orient",
+              nodes: [{ seq: 42, realm }],
+              cases: [],
+              models: ["secret-model"],
+              steps: 2,
+              outcomes: [{ status: "refused", receipt: "secret receipt" }],
+              measurement: { outcome: "refused", refusal: "quota" },
+              refusal_category: "quota",
+            },
+          },
+        }
+      : null;
+  const b = await up();
   const s = await stand(b, { name: "worker", karta: "931", realm });
   assert.ok(!s.result?.isError, textOf(s));
   const call = (name, more = {}) =>
@@ -120,6 +149,10 @@ test("the running bridge journals only scoped metadata and snapshots the previou
   await call("collab");
   await call("look", { node_id: "42", action: "secret-action" });
   await call("oracle", { realm: "@tester/mind" });
+  await call("oracle");
+  await call("arrow", { action: "link", source: "42", target: "#43" });
+  await call("history", { action: "revert", node_id: 44 });
+  await call("realm", { action: "care_debt" });
   configure(dir, null);
   await call("look");
   const [path] = buckets(dir);
@@ -133,14 +166,28 @@ test("the running bridge journals only scoped metadata and snapshots the previou
     .map((x) => JSON.parse(x));
   assert.deepEqual(
     rows.map((x) => x.kind),
-    ["collab", "look", "oracle"],
+    ["collab", "look", "oracle", "oracle", "arrow", "history", "realm"],
   );
   assert.deepEqual(rows[1].previous, { kind: "collab", outcome: rows[0].outcome });
   assert.equal(rows[1].target, "42");
   assert.deepEqual(Object.keys(rows[2]).sort(), ["kind", "outcome"]);
+  assert.equal(rows[3].branch, "orient");
+  assert.deepEqual(rows[3].nodes, [42]);
+  assert.equal(rows[3].models, 1);
+  assert.equal(rows[3].outcomes, 1);
+  assert.equal(rows[3].measurement, "refused");
+  assert.equal(rows[3].refusal_category, "quota");
+  assert.deepEqual([rows[4].source, rows[4].target], ["42", "#43"]);
+  assert.equal(rows[5].action, "revert");
+  assert.equal(rows[6].action, "care_debt");
   const old = join(directory(dir), "1.jsonl");
   writeFileSync(old, "expired");
-  buckets(dir);
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const timer = expireJournal(dir);
+  assert.ok(!existsSync(old));
+  writeFileSync(old, "expired while disabled");
+  t.mock.timers.tick(60_000);
+  clearInterval(timer);
   assert.ok(!existsSync(old));
 });
 

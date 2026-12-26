@@ -49,6 +49,7 @@ const names = new Map(
     "collab",
     "case",
     "channel",
+    "realm",
     "look",
     "orient",
     "history",
@@ -62,10 +63,16 @@ const names = new Map(
   ].map((x) => [tool(x), x]),
 );
 const actions = new Set(
-  "read history ask answer ack join leave say line talk mine at invite withdraw propose_close object settle list send register connect close revoke stop agents".split(
+  "? realm node delta invert revert restore_node restore_edge create update delete archive unarchive care_debt care_recheck care_release link reconnect read history ask answer ack join leave say line talk mine at invite withdraw propose_close object settle list send register connect close revoke stop agents".split(
     " ",
   ),
 );
+const address = (v: unknown) => {
+  const seq = typeof v === "string" || typeof v === "number" ? String(v) : "";
+  return /^(?:#?\d{1,12}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(seq)
+    ? seq
+    : undefined;
+};
 type Previous = { epoch: string; seat: string; kind: string; outcome: string };
 const session = scoped(() => ({ last: null as Previous | null }));
 
@@ -94,10 +101,10 @@ export function startJournal(msg: JsonRpcMessage) {
         ? { kind: last.kind, outcome: last.outcome }
         : null;
     const action = actions.has(args?.action) ? args.action : undefined;
-    const seq = String(args?.node_id ?? args?.room ?? "");
-    const target = /^(?:#?\d{1,12}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(seq)
-      ? seq
-      : undefined;
+    const source = address(args?.source ?? args?.from);
+    const target = address(
+      args?.node_id ?? args?.room ?? args?.focus ?? args?.node ?? args?.target ?? args?.to,
+    );
     return (reply?: JsonRpcMessage) => {
       try {
         if (place()?.id !== p.id || observation(root)?.epoch !== o.epoch) return;
@@ -115,7 +122,7 @@ export function startJournal(msg: JsonRpcMessage) {
           appendRow(root, o.epoch, { kind, outcome });
           return;
         }
-        const detail = mediated ? service(meta, p.realm) : { action, target, previous };
+        const detail = mediated ? service(meta, p.realm) : { action, source, target, previous };
         appendRow(root, o.epoch, {
           at,
           kind,

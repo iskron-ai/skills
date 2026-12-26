@@ -48,6 +48,7 @@ import { discoveredRealms, rootRealms } from "./orchestra-realms.ts";
 import { flushRefusals } from "./orchestra-refusal-store.ts";
 import { pauseForHandover } from "./pauserecord.ts";
 import { journalPeers, journalPlace } from "./place-journal.ts";
+import { expireJournal } from "./place-journal-store.ts";
 import { seatHolders } from "./places.ts";
 import { endDeadRun, endUnreturnedPause } from "./runend.ts";
 import { type BridgeSession, openSession } from "./session.ts";
@@ -439,6 +440,7 @@ export async function daemonMain(argv: string[]): Promise<void> {
     checkHome,
   );
   const homeTimer = setInterval(checkHome, HOME_CHECK_MS);
+  expireJournal(authDir);
   homeTimer.unref();
   checkHome();
   armIdle();
