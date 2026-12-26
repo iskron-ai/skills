@@ -64,8 +64,9 @@ const run = spawnSync(process.execPath, ["--test", ...process.argv.slice(2)], {
   },
 });
 
-// A probe's own teardown may still be ending what it signalled last: that is no leak.
-const left = await putDownRun(id, { grace: 3_000 });
+// A daemon may still be ending by its own idle window: that is no leak. PROBES_GRACE_MS — the
+// runner's own probe does not wait so long.
+const left = await putDownRun(id, { grace: Number(process.env.PROBES_GRACE_MS ?? 10_000) });
 if (left.length)
   console.error(`run-tests: ${left.length} process(es) left by the probes, stopped:\n${left.join("\n")}`);
 

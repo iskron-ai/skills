@@ -2,7 +2,7 @@
 // (`bb guide json`, `bb thread spawn --help`, graph @nks/nks-dev, nodes #13430, #13431).
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { SERVICE_ID } from "../shared/serviceid.ts";
@@ -44,7 +44,11 @@ function loadState() {
 }
 
 function saveState(s) {
-  if (stateFile) writeFileSync(stateFile, JSON.stringify(s, null, 2));
+  if (!stateFile) return;
+  // Whole or not at all: the CLI and the runtimes read it while another writes.
+  const next = `${stateFile}.${process.pid}`;
+  writeFileSync(next, JSON.stringify(s, null, 2));
+  renameSync(next, stateFile);
 }
 
 function recordCall(entry) {

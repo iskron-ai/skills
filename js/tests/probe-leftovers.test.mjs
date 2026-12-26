@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { RUN_ENV } from "../../scripts/test-leftovers.mjs";
 import { bb, CALL } from "./bb-raise-kit.mjs";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { invite } from "./dsh-kit.mjs";
@@ -46,7 +47,8 @@ async function none(look, ms = 15_000) {
 test("the bb kit puts down every runtime a thread had, not only its latest", posix, async (t) => {
   let thread;
   await t.test("the probe", async (t2) => {
-    const o = await bb(t2);
+    // A turn that never ends here: an idle thread the orchestrator stops, with all its runtimes.
+    const o = await bb(t2, { env: { FAKE_BB_HOLD_MS: "120000" } });
     await o.queue([invite(1, CALL)]);
     const { out } = await o.step();
     assert.match(out, /launched/, out);
@@ -74,7 +76,10 @@ test("leaves its processes", async () => {
   const dir = ${JSON.stringify(join(box, "auth"))};
   mkdirSync(dir);
   writeFileSync(dir + "/server", "http://127.0.0.1:9/mcp\\n");
-  spawn(${JSON.stringify(NODE)}, [${JSON.stringify(BRIDGE)}, "daemon", "--auth-dir", dir], { env, detached: true, stdio: "ignore" }).unref();
+  // As the install probes start a program of a clean machine: nothing of ISKRON_* handed on.
+  const clean = Object.fromEntries(Object.entries(env).filter(([k]) => !/^iskron_/i.test(k)));
+  Object.assign(clean, { ISKRON_BRIDGE_NO_UPDATE: "1", ISKRON_ORCHESTRA_DEFAULT: "0" });
+  spawn(${JSON.stringify(NODE)}, [${JSON.stringify(BRIDGE)}, "daemon", "--auth-dir", dir], { env: clean, detached: true, stdio: "ignore" }).unref();
   const lock = dir + "/run/daemon.lock";
   while (!existsSync(lock) || !readFileSync(lock, "utf8")) await new Promise((r) => setTimeout(r, 50));
   writeFileSync(${JSON.stringify(join(box, "ready"))}, "");
@@ -92,7 +97,7 @@ async function ran(t, end, { args = [], kill = false } = {}) {
   });
   const file = join(box, "leaky.test.mjs");
   writeFileSync(file, leaky(box, end));
-  const env = { ...process.env, PROBE_LEFTOVERS: mark.split("=")[1] };
+  const env = { ...process.env, PROBE_LEFTOVERS: mark.split("=")[1], PROBES_GRACE_MS: "1000" };
   delete env.NODE_TEST_CONTEXT; // else the inner `node --test` takes itself for a file of ours
   const p = spawn(process.execPath, [RUNNER, ...args, file], {
     env,
@@ -141,7 +146,7 @@ test("a process of another run is left alone", posix, async (t) => {
   const state = join(box, "state");
   writeFileSync(state, '{"threads":{}}');
   const other = spawn(NODE, [FAKE_BB, "--worker", "thr_other", box, ""], {
-    env: { ...process.env, FAKE_BB_STATE: state, ISKRON_TEST_RUN: randomUUID() },
+    env: { ...process.env, FAKE_BB_STATE: state, [RUN_ENV]: randomUUID() },
     stdio: "ignore",
   });
   t.after(() => {

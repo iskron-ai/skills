@@ -10,7 +10,8 @@ import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const RUN_ENV = "ISKRON_TEST_RUN";
+// Not an ISKRON_* name: the probes of a clean machine strip those from what they start.
+export const RUN_ENV = "PROBES_RUN_ID";
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const ps = (...args) =>
