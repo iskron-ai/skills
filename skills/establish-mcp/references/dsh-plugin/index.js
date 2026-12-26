@@ -436,7 +436,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.45.0";
+var VERSION = "8.46.0";
 
 // js/delivery/words/absorb.ts
 var ABSORB = {
@@ -5323,7 +5323,15 @@ function log(msg) {
 function debug(msg) {
   if (CFG?.debug) log(`debug: ${msg}`);
 }
+var replies = scoped(() => /* @__PURE__ */ new Map());
 function emit(msg) {
+  if (msg.id != null && !msg.method) {
+    const fn = replies.get(msg.id);
+    if (fn) {
+      replies.delete(msg.id);
+      fn(msg);
+    }
+  }
   if (!out.stream && processLog)
     return processLog(`emit outside of a session, dropped: ${JSON.stringify(msg).slice(0, 200)}
 `);
@@ -5904,6 +5912,9 @@ var WakeFeed = class {
   }
   has(k) {
     return this.seen.has(k) || this.pendingIds.has(k) || this.handed.has(k);
+  }
+  holds(id) {
+    return this.handed.has(id);
   }
   /** The batch head note came (roomstack.ts emitBatch): the frames that follow are one wake. */
   markBatchHead() {
@@ -6713,6 +6724,70 @@ function whenOrdersRead(then) {
   if (G.draining || G.open && !G.held.length) return then();
   G.held.unshift({ door: null, frame: null, give: then, raws: [], batch: false });
 }
+
+// js/bridge/door-released.ts
+function unmarkedMessages(entries2, excluded, marks, door) {
+  const ids = /* @__PURE__ */ new Set();
+  return entries2.filter((entry) => {
+    if (entry.frame?.type !== "message") return false;
+    const id = frameId(entry);
+    if (ids.has(id) || excluded.has(id) || marks(id) || cutFor(door, entry.frame)) return false;
+    ids.add(id);
+    return true;
+  });
+}
+var ReleasedFrames = class {
+  pending = [];
+  clients;
+  attaching;
+  marks;
+  door;
+  constructor(clients, attaching, marks, door) {
+    this.clients = clients;
+    this.attaching = attaching;
+    this.marks = marks;
+    this.door = door;
+  }
+  give(entries2) {
+    const ids = new Set(this.read().map(frameId));
+    const fresh = entries2.filter((entry) => {
+      const id = frameId(entry);
+      if (ids.has(id) || this.marks(id) || cutFor(this.door, entry.frame)) return false;
+      ids.add(id);
+      return true;
+    });
+    this.pending.push(...fresh);
+    if (this.pending.length > 200) {
+      const dropped = this.pending.length - 200;
+      this.pending.splice(0, dropped);
+      log(`released frame debt at ${this.door.key}: dropped ${dropped} oldest frames`);
+    }
+    for (const client of this.clients) {
+      if (this.attaching.has(client)) continue;
+      for (const entry of fresh) {
+        const send2 = () => {
+          if (!this.clients.has(client) || this.attaching.has(client) || this.marks(frameId(entry)) || cutFor(this.door, entry.frame))
+            return;
+          client.write(
+            JSON.stringify(
+              stampHints({ kind: "frame", ...entry, marks: deliveryKeys(entry.frame) })
+            ) + "\n"
+          );
+        };
+        if (!giveOut(this.door, entry.frame, send2)) send2();
+      }
+    }
+  }
+  read() {
+    this.pending = this.pending.filter((entry) => !this.marks(frameId(entry)));
+    return [...this.pending];
+  }
+  clear() {
+    const n = this.pending.length;
+    this.pending = [];
+    return n;
+  }
+};
 
 // js/bridge/doorout.ts
 function notify(level, data) {
@@ -7594,10 +7669,17 @@ var Door = class {
    * local clients): they hear every event a watchdog socket would, without a socket.
    */
   taps = /* @__PURE__ */ new Set();
+  taken = /* @__PURE__ */ new Set();
   /** Its clients' word on the missed hints, and the ring's wait for it (doorhints.ts). */
   hints = new HintAsks();
   /** Clients attached while the orders read after a hello is not through: their ring waits for it (ordergate.ts). */
   attaching = /* @__PURE__ */ new Set();
+  released = new ReleasedFrames(
+    this.clients,
+    this.attaching,
+    (id) => this.marks(id),
+    this
+  );
   ring = [];
   /** Delivered frames — the same memory the exit watchdog reads (../shared/seen.ts). */
   seen;
@@ -7691,11 +7773,12 @@ var Door = class {
   }
   /** Message debt can outlive the socket that accepted it. Do not copy its hello. */
   unmarkedMessages(excluded = /* @__PURE__ */ new Set()) {
-    return this.ring.concat(this.blockedGraph).filter((entry) => {
-      if (entry.frame?.type !== "message") return false;
-      const id = frameId(entry);
-      return !excluded.has(id) && !this.marks(id);
-    });
+    return unmarkedMessages(
+      [...this.released.read(), ...this.ring, ...this.blockedGraph],
+      excluded,
+      this.marks,
+      this
+    );
   }
   /** Connected local clients past the initial attach gate (#15067). */
   readyClients = () => [...this.clients].filter((c) => !this.attaching.has(c)).length;
@@ -7719,11 +7802,14 @@ var Door = class {
   }
   /** A new listener gets only undelivered frames, then joins live delivery. */
   replay(put, attached2) {
-    const folded = foldedTacts(this.ring.map((r) => r.frame));
+    const debt = this.released.read();
+    const ids = new Set(debt.map(frameId));
+    const all2 = [...debt, ...this.ring.filter((entry) => !ids.has(frameId(entry)))];
+    const folded = foldedTacts(all2.map((r) => r.frame));
     for (const f of folded) if (f.id) noteSeen(this.seenPath, String(f.id), this.seen);
     const gated2 = heldIds();
-    const candidates = this.ring.filter(
-      ({ frame }) => frame?.type !== "message" || !folded.has(frame) && !this.marks(String(frame.id ?? "")) && !this.roomBatch.holds(frame) && !gated2.has(String(frame.id ?? ""))
+    const candidates = all2.filter(
+      ({ frame, raw }) => frame?.type !== "message" || !folded.has(frame) && ![...this.taken].some((holds) => holds(frameId({ frame, raw }))) && !this.marks(String(frame.id ?? "")) && !this.roomBatch.holds(frame) && !gated2.has(String(frame.id ?? ""))
     ).concat(this.roomBatch.takeGraph(), this.blockedGraph.splice(0)).filter(({ frame }) => !cutFor(this, frame));
     let waiting = candidates.filter(({ raw, frame }) => this.approveGraph(raw, frame));
     if (this.blockedGraph.length) {
@@ -7860,12 +7946,13 @@ var Door = class {
   /** The owner's stop (stophold.ts): unsent batches are dropped, not flushed; how many frames. */
   dropBatches() {
     const blocked = this.blockedGraph.splice(0).length;
+    const released2 = this.released.clear();
     try {
       this.retirements.clear();
     } catch (e) {
       this.hooks.onError(`graph retirement stop failed: ${e.message}`);
     }
-    return this.backlog.drop() + this.roomBatch.drop() + blocked;
+    return this.backlog.drop() + this.roomBatch.drop() + blocked + released2;
   }
   /** Close the door: clients, server, key and socket files. Idempotent (#5831). */
   close() {
@@ -7881,6 +7968,8 @@ var Door = class {
     }
     this.clients.clear();
     this.taps.clear();
+    this.taken.clear();
+    this.released.clear();
     this.hints.clear();
     if (this.freshen) clearInterval(this.freshen);
     const srv = this.server;
@@ -8531,6 +8620,10 @@ function isServerScreened(place) {
   }
   return false;
 }
+var secretaryRetry = (args2, text5, rule) => args2.secretary !== void 0 && // A launch refusal can name a seat called secretary (#9959).
+!rule?.startsWith("spawned_for_") && [text5, rule].some(
+  (x) => typeof x === "string" && (/\bsecretary\b/i.test(x) || /\/api\/chat\/collab\/seat\b/i.test(x))
+);
 
 // js/bridge/windowfetch.ts
 async function throughWindow(send2) {
@@ -9300,9 +9393,12 @@ var REGAIN_MS = 2e3;
 var BbWake = class {
   feed;
   tap;
+  holds = (id) => this.feed.holds(id);
   door;
   queue;
   closed = false;
+  /** The seat's stop was given: an ordinary word it cut goes back to no one. */
+  stopped = false;
   replaying = true;
   deferred = false;
   regain = null;
@@ -9335,6 +9431,7 @@ var BbWake = class {
       if (!this.replaying || ev.kind !== "frame" || ev.frame?.type !== "message") this.event(ev);
     };
     door.taps.add(this.tap);
+    door.taken.add(this.holds);
     door.onGone.add(this.gone);
   }
   /** A client left after a stand-down: unless it re-arms within the grace (a watchdog after
@@ -9367,6 +9464,16 @@ var BbWake = class {
         ...parts ? { parts } : {},
         terminal,
         done: (delivered, gone) => {
+          if (!delivered && parts && !this.door.closed && !this.stopped) {
+            if (this.door.clients.size) this.deferred = true;
+            setImmediate(() => {
+              if (!this.door.closed)
+                this.door.released.give([
+                  ...parts.frames.map((frame) => ({ frame, raw: JSON.stringify(frame) })),
+                  ...parts.raw.map((raw) => ({ frame: null, raw }))
+                ]);
+            });
+          }
           if (gone) this.stop(false);
           done2(delivered);
         }
@@ -9400,6 +9507,7 @@ var BbWake = class {
       case "evicted":
         return this.stop(false);
       case "stopped":
+        this.stopped = true;
         this.queue.cut(this.door.key);
         this.stop(false);
         if (ev.key === this.door.key && ev.text) void this.tell(ev.text, true);
@@ -9419,6 +9527,7 @@ var BbWake = class {
     this.closed = true;
     this.onStop(this);
     this.door.taps.delete(this.tap);
+    this.door.taken.delete(this.holds);
     this.door.onGone.delete(this.gone);
     clearTimeout(this.regain ?? void 0);
     this.regain = null;
@@ -10933,7 +11042,10 @@ function claimResult(a, reply, replay2 = false) {
     const receipt2 = spawnReceipt(structuredOf(m), parseSpawn(a.spawned_for), claimIdentity(a));
     if (receipt2) noteClaimReceipt(a, receipt2);
     else m = refused(reply.id, words(SPAWNED_FOR).echo());
-  } else if (replay2 && claimReceipt(a) && passing(m)) return m;
+  } else {
+    if (secretaryRetry(a, replyText(m), refusalOf(m)?.rule)) return m;
+    if (replay2 && claimReceipt(a) && passing(m)) return m;
+  }
   if ((m.error || m.result?.isError) && !launchSeatHeld()) refuseClaim(replyText(m));
   return m;
 }
