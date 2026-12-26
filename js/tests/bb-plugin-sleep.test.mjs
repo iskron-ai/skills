@@ -86,7 +86,8 @@ test("agy: the plugin's binding rests while the thread is unloaded, hears again 
       await delay(SETTLE_MS);
       // By the plugin or, before its watcher is back at the door, by the bridge's own wake.
       const told = [...c.bb.tells(), ...wakes];
-      assert.equal(count(told, "a word while asleep"), 1, "the slept word came in once");
+      const whence = `the bridge told ${JSON.stringify(c.bb.tells())}, the plugin ${JSON.stringify(wakes)}`;
+      assert.equal(count(told, "a word while asleep"), 1, `the slept word came in once: ${whence}`);
       assert.equal(count(told, "a word after the return"), 1);
       const asleep = c.bb.tells().filter((t) => !t.includes("a word"));
       assert.equal(asleep.length, 1, "the unloaded thread was woken once");

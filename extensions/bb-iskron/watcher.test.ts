@@ -360,6 +360,13 @@ test("the bridge's status tells a sleeping seat from one that is over, and never
     assert.equal(await none({ sessions: [other] }), "gone", "the same name in another graph");
     assert.equal(await none({ disk_only: [at("none", "other")] }), "gone", "another graph's bare slug");
     assert.equal(await none({ disk_only: [at("none", "r5")] }), "waiting", "rN may be this graph");
+    // A binding under a key of an earlier build, its seat since written by the full graph.
+    await states(whole);
+    const { stateOf } = await readSeats(process.execPath, bridgePath);
+    assert.deepEqual(
+      ["_nks_nks-dev", "nks-dev", "r5", "dev", "_other_nks-dev"].map((g) => stateOf(`live--931--${g}`)),
+      ["live", "live", "live", "gone", "gone"],
+    );
     const record = at("none");
     assert.equal(await none({ disk_only: [{ ...record, expired: false }] }), "waiting");
     assert.equal(await none({ disk_only: [{ ...record, expired: true }] }), "gone", "nobody returns by it");

@@ -114,22 +114,25 @@ export async function listBridgePlaces(
   return (await readSeats(nodeBin, bridgePath, signal)).places;
 }
 
-/** Whether a graph written short (a bare slug or rN, as earlier builds wrote it) may be the key's
- * one; rN tells no slug, so it may be any. A full @owner/slug is never short. */
-function mayBeGraph(short: string, realmSlug: string): boolean {
-  if (short.startsWith("@") || !short) return false;
-  return /^r?\d+$/u.test(short) || realmSlug.endsWith(`_${normalizeRealmForKey(short)}`);
+/** Whether two graphs, as keys write them, may be one. Earlier builds wrote a graph short, a bare
+ * slug or rN, and the bridge still serves a seat's door by such a key (js/bridge/holdcanon.ts); rN
+ * tells no slug, so it may be any. Two full ones (@owner/slug) are one only when equal. */
+function mayBeOneGraph(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b || [a, b].some((g) => /^r?\d+$/u.test(g))) return true;
+  const full = (g: string): boolean => g.startsWith("_");
+  return full(a) !== full(b) && (full(a) ? a.endsWith(`_${b}`) : b.endsWith(`_${a}`));
 }
 
 /** The state of each seat the status names; a key that matches nothing whole is looked up among
- * the seats whose graph is written short before it is called gone. */
+ * the seats of its name and role whose graph may be the same before it is called gone. */
 function seatStates(status: RawBridgeStatus): (standingKey: string) => SeatState {
   const exact = new Map<string, SeatState>();
   const loose: Array<{ seat: string; realm: string; state: SeatState }> = [];
   const note = (p: { name?: string; realm?: string; karta?: string | number }, state: SeatState): void => {
     const seat = `${p.name ?? ""}--${normalizeKarta(String(p.karta ?? ""))}`;
-    const realm = p.realm ?? "";
-    const key = `${seat}--${normalizeRealmForKey(realm)}`;
+    const realm = normalizeRealmForKey(p.realm ?? "");
+    const key = `${seat}--${realm}`;
     if (!exact.has(key)) exact.set(key, state);
     loose.push({ seat, realm, state });
   };
@@ -147,9 +150,9 @@ function seatStates(status: RawBridgeStatus): (standingKey: string) => SeatState
   for (const r of status.disk_only ?? []) if (!r.expired) note(r, whole ? "waiting" : "unknown");
   return (key) => {
     const at = key.lastIndexOf("--");
-    const [seat, realmSlug] = [key.slice(0, at), key.slice(at + 2)];
-    const short = loose.find((l) => l.seat === seat && mayBeGraph(l.realm, realmSlug));
-    return exact.get(key) ?? short?.state ?? (whole ? "gone" : "unknown");
+    const [seat, realm] = [key.slice(0, at), key.slice(at + 2)];
+    const near = loose.find((l) => l.seat === seat && mayBeOneGraph(l.realm, realm));
+    return exact.get(key) ?? near?.state ?? (whole ? "gone" : "unknown");
   };
 }
 
