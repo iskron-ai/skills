@@ -72,7 +72,7 @@ test("#13360: the purity probe goes red on each planted item, green on the shipp
   }
 });
 
-test("#13360: skills/oracle/SKILL.md keeps lifecycles, relays, the return loop and one call per turn", () => {
+test("#13360: skills/oracle/SKILL.md keeps lifecycles, relays, the return loop and sequential calls", () => {
   const md = readFileSync(join(ORACLE, "SKILL.md"), "utf8");
   for (const re of [
     /сократическ/i,
@@ -81,7 +81,7 @@ test("#13360: skills/oracle/SKILL.md keeps lifecycles, relays, the return loop a
     /жизненн\S*\s+цикл/i,
     /эстафет/i,
     /вложенн/i,
-    /не\s+более\s+одного\s+последовательного\s+вызова\s+`?iskron_oracle`?\s+за\s+ход/i,
+    /следующий вызов `iskron_oracle` делай только после чтения всего предыдущего ответа/i,
     /читай\s+живой\s+ответ\s+целиком/i,
     /периферию/i,
     /учи\s+оракула/i,
