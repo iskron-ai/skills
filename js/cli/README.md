@@ -1,5 +1,7 @@
 # js/cli — подкоманды одного исполняемого файла поставки
 
+`agy-hook.ts` передаёт путь журнала вместе с `conversation_id` для среза Оракула (#15094).
+
 Вход — `main.ts` (сборка: `skills/establish-mcp/scripts/iskron.mjs`, дом — `~/.iskron-bridge/iskron-bridge.mjs`); список подкоманд — `node iskron.mjs --help`.
 
 - `preparequestions.ts` — проектный запрет `AskUserQuestion` в Claude permissions и `question:*` в OpenCode policies, без глобальных файлов, с отказом на непрочитанной форме; единственный JSONC с готовым deny читается без записи, без deny/при неверной форме или двух файлах — ручная правка. Парсер общий с doctor (`../shared/jsonc.ts`). `questionaudit.ts` — три слоя `check-rituals` для выровненного git-репо: инструкция, проектные конфиги, плагин (Claude — чтение манифеста: `CLAUDE_PLUGIN_ROOT`, иначе установка плагина из `~/.claude/plugins/installed_plugins.json`, иначе дерево над мостом; OpenCode — подставной контекст с изолированным HOME без гранта). Слова — `../delivery/words/questions.ts`. Пробы — `blocking-question.test.mjs`; живое исполнение харнеса ими не удостоверяется (#10397).
