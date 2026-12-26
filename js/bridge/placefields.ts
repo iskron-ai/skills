@@ -69,6 +69,14 @@ export function satelliteParent() {
     : undefined;
 }
 
+/** Old pause records leave the caller unknown (#15127). */
+export function restoreSatelliteParent(parent: ReturnType<typeof satelliteParent>): void {
+  if (!CFG.satellite) return;
+  if (typeof parent?.address === "string" && typeof parent.id === "string")
+    noteSatelliteOf(parent.address, parent.id);
+  else noteSatelliteOf("", null);
+}
+
 /** A model name as the seat carries it: without the vendor prefix; "" — none. */
 export const seatModelOf = (m: unknown): string =>
   typeof m === "string" && m.trim() ? m.trim().replace(/^[^/]*\//, "") : "";
