@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { COVER, envName, tool } from "../delivery/index.ts";
 import { findBindingUpward, type FolderBindingData } from "../shared/binding.ts";
 import { resolveMindListedRealm } from "../shared/mindslice.ts";
-import type { Adapter } from "../shared/oracle-evidence.ts";
+import type { Evidence } from "../shared/oracle-evidence.ts";
 import { envOf, sessionCwd, sessionParentPid } from "../shared/scope.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 import { CFG } from "./config.ts";
@@ -33,8 +33,7 @@ export type { ActorTier };
 export type OracleTrigger = "tool" | "user_word" | "session_end";
 
 export interface OracleCallOpts {
-  adapter?: Adapter;
-  leaf?: string;
+  evidence?: Evidence;
   trigger?: OracleTrigger;
   transcriptPath?: string;
   cwd?: string;

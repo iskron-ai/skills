@@ -1,9 +1,12 @@
 // Bind file-backed adapters to a hook or a live pi session, never to cwd
 // (graph @nks/nks-dev, #15094).
+import { randomUUID } from "node:crypto";
+
 import { envName } from "../delivery/index.ts";
 import { isCodexClient, OPENCODE_CLIENT, PI_CLIENT } from "../shared/clients.ts";
 import { type Adapter, type Evidence, turnEvidence, validId } from "../shared/oracle-evidence.ts";
 import { envOf, scoped } from "../shared/scope.ts";
+import { SERVICE_ID } from "../shared/serviceid.ts";
 import { harnessName } from "./client.ts";
 import { sessionOfBridge } from "./holdrecord.ts";
 import { type OracleCallOpts, readTranscriptTailBytes } from "./oracle-context.ts";
@@ -38,23 +41,46 @@ function readPlugin(value: unknown, session: string) {
   return t.snapshot();
 }
 
-export function evidenceFor(opts: OracleCallOpts, meta?: { leaf?: string; events?: unknown }) {
+// OpenCode transfers a snapshot over its private service call before the tool call.
+const pending = scoped(() => ({
+  entry: undefined as { ref: string; value: Evidence; at: number } | undefined,
+}));
+export function stagePluginEvidence(id: unknown, value: unknown) {
+  const session = sessionOfBridge();
+  if (
+    harnessName() !== OPENCODE_CLIENT ||
+    !session ||
+    typeof id !== "string" ||
+    !id.startsWith(SERVICE_ID)
+  )
+    return {};
+  const data = readPlugin(value, session);
+  pending.entry = data ? { ref: randomUUID(), value: data, at: Date.now() } : undefined;
+  return { ref: pending.entry?.ref };
+}
+
+export function evidenceFor(
+  opts: OracleCallOpts,
+  meta?: { leaf?: string; evidence_ref?: unknown },
+) {
   const name = harnessName();
   const sid = opts.sessionId || sessionOfBridge();
   if (opts.trigger && opts.trigger !== "tool") {
-    if (!opts.sessionId || !opts.adapter || !opts.transcriptPath) return;
-    return parseEvents(
-      opts.adapter,
-      opts.sessionId,
-      readTranscriptTailBytes(opts.transcriptPath),
-      opts.leaf,
-    );
+    return opts.trigger === "session_end" && !opts.turn && opts.evidence?.session === sid
+      ? opts.evidence
+      : undefined;
   }
   if (name === OPENCODE_CLIENT) {
-    const plugin = (meta?.events as Evidence | undefined)?.session;
-    return validId(plugin) && (!sid || sid === plugin)
-      ? readPlugin(meta?.events, plugin)
-      : undefined;
+    const entry = pending.entry;
+    if (
+      !entry ||
+      entry.ref !== meta?.evidence_ref ||
+      entry.value.session !== sid ||
+      Date.now() - entry.at > 10000
+    )
+      return;
+    pending.entry = undefined;
+    return entry.value;
   }
   if (name === PI_CLIENT) {
     const path = envOf(envName("HARNESS_TRANSCRIPT"));
