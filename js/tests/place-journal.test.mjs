@@ -210,12 +210,17 @@ test("journal is off by default and cannot start without the observer's live pla
   assert.equal(cli("read").stdout, "");
   assert.equal(existsSync(stale), false);
   writeFileSync(stale, "expired");
-  const check = spawnSync(process.execPath, [BUILT_BRIDGE, "--version"], {
-    env: { ...process.env, HOME: dir, ISKRON_BRIDGE_AUTH_DIR: dir },
-    encoding: "utf8",
-    input: "",
-    timeout: 5000,
-  });
-  assert.equal(check.status, 0);
+  const enter = (...args) =>
+    spawnSync(process.execPath, [BUILT_BRIDGE, ...args], {
+      env: { ...process.env, HOME: dir, ISKRON_BRIDGE_AUTH_DIR: dir },
+      encoding: "utf8",
+      input: "",
+      timeout: 5000,
+    });
+  assert.equal(enter("watchdog", "--invalid-flag").status, 2);
+  assert.ok(existsSync(stale));
+  assert.match(enter("doctor", "--json").stdout, /^\s*\{/);
+  assert.ok(existsSync(stale));
+  assert.equal(enter("--version").status, 0);
   assert.equal(existsSync(stale), false);
 });

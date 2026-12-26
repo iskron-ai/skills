@@ -78,10 +78,6 @@ const SHORT = new Set<string | undefined>([
 
 const argv = process.argv.slice(2);
 const [first, ...rest] = argv;
-// Retention also applies when the daemon has exited and observation is off (#15112).
-const optionArgs = argv.slice(0, argv.includes("--") ? argv.indexOf("--") : argv.length);
-const authIndex = optionArgs.lastIndexOf("--auth-dir");
-sweepJournal(authIndex < 0 ? authDirFromEnv() : optionArgs[authIndex + 1] || authDirFromEnv());
 
 // A person who called by the command's name is answered in words (person.ts); the empty call and
 // an unknown word of anybody else are the stdio bridge, on which every harness entry stands.
@@ -89,6 +85,7 @@ if (called.byPerson && (await answerPerson(argv, (w) => LONG_LIVED.has(w) || SHO
   process.exit();
 
 // Admission precedes home alignment, re-execution and all command side effects.
+const optionArgs = argv.slice(0, argv.includes("--") ? argv.indexOf("--") : argv.length);
 if (optionArgs.includes("--help") || optionArgs.includes("-h")) {
   process.stdout.write(usage());
   process.exit(0);
@@ -116,6 +113,11 @@ if (watchdog) {
   }
 } else if (longLived || (first?.startsWith("--") && first !== "--version")) {
   parseArgs(first === "bridge" ? rest : argv);
+}
+// Retention after downtime (#15112) respects read-only diagnostics and previews.
+if (first !== "doctor" && !optionArgs.includes("--plan") && !optionArgs.includes("--dry-run")) {
+  const authIndex = optionArgs.lastIndexOf("--auth-dir");
+  sweepJournal(authIndex < 0 ? authDirFromEnv() : optionArgs[authIndex + 1] || authDirFromEnv());
 }
 if (longLived && !updatesDisabled() && !process.env[envName("BRIDGE_REEXEC")]) {
   const newer = newerHome();
