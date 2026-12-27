@@ -5563,10 +5563,22 @@ test("satellite: a refused clearing of the seat's model leaves the stand standin
 test("satellite: the model-clearing PATCH of a seat held as r5 names its graph by number, not as r5", async (t) => {
   const fake = await withCaller(t);
   fake.state.realmResult = { isError: true, content: [{ type: "text", text: "list refused" }] };
-  // no hello, no graph list from either source (bridge/realmapi.ts): nothing resolves r5
+  // Without a list the delegated seat must stay closed (#15231).
   await fake.control({ ws_mute: true, resolverRefs: true, apiRealmsDown: true });
   const sat = await satelliteBridge(t, fake);
   const args = { ...SAT_ARGS, realm: "r5" };
+  const unknown = await standAs(sat, args);
+  assert.ok(unknown.result?.isError, textOf(unknown));
+  assert.match(textOf(unknown), /не удалось подтвердить тип графа r5/);
+  // LAB №7179 [41]: the list confirms a project without providing an @owner alias.
+  Object.assign(
+    fake.state.realms.find((r) => r.short === "r5"),
+    {
+      handleless: true,
+      slug: "nks-dev",
+    },
+  );
+  await fake.control({ apiRealmsDown: false });
   assert.ok(!(await standAs(sat, { ...args, model: "model-a" })).result?.isError, sat.stderr);
   const none = await standAs(sat, args);
   assert.ok(!none.result?.isError, textOf(none));
