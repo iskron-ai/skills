@@ -98,7 +98,12 @@ for (const timing of ["during", "after"]) {
     if (timing === "during") send();
     mux.mode = "mux";
     await waitFor(() => mux.subOf(chan), "same channel resubscribed");
-    if (timing === "after") send();
+    if (timing === "after") {
+      const previous = mux.subOf(chan);
+      mux.drop();
+      await waitFor(() => mux.subOf(chan) && mux.subOf(chan) !== previous, "second reconnect");
+      send();
+    }
     await said(/invite 1: dormant_woken_seat_1, launched/);
     await o.step();
     assert.equal(o.run(1).bb.thread, thread);
