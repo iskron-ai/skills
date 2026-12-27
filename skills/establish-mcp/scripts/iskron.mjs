@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.46.1";
+var VERSION = "8.46.2";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -2007,6 +2007,7 @@ var ruTier = (tier) => tier === "subagent" ? "субагент satellite_of" : "
 var enTier = (tier) => tier === "subagent" ? "satellite_of subagent" : "spawned_for background worker";
 var MIND_FENCE = {
   ru: {
+    unconfirmed: (realm2) => `Отказано: не удалось подтвердить тип графа ${realm2}. Проверьте адрес в списке доступных графов и повторите вход.`,
     refuseWrite: (toolName, tier) => `Отказано (ограда личной памяти): делегированная сессия (${ruTier(tier)}) имеет доступ к поданному срезу mind только на чтение; запись в личный граф mind и настройки аккаунта (${toolName}) разрешена только основной сессии или Спутнику по прямому слову человека.`,
     refuseOracleWrite: (tier) => `Отказано (ограда личной памяти): делегированная сессия (${ruTier(tier)}) работает по пересказанному брифу и имеет строго read-only доступ к поданному срезу mind; запись в личную память mind и настройки аккаунта закрыта. Передай вопрос или уточнение вызывающему агенту.`,
     guardOracle: (toolName, tier) => `ОГРАДА ОРАКУЛА (mind): делегированная сессия (${ruTier(tier)}) имеет доступ к личной памяти mind только на чтение; пишущий инструмент ${toolName} в mind механически закрыт.`,
@@ -2014,6 +2015,7 @@ var MIND_FENCE = {
     refuseMediator: (toolName, tier) => `Отказано (ограда личной памяти): делегированной сессии (${ruTier(tier)}) ${toolName} по личному графу mind закрыт целиком, и чтение тоже: просьбу словами мост не может отличить от записи. Обращение не отправлено, ничего не записано. Нужное оттуда спроси у вызвавшего агента.`
   },
   en: {
+    unconfirmed: (realm2) => `Refused: could not confirm the graph type for ${realm2}. Check the address in the list of accessible graphs and try again.`,
     refuseWrite: (toolName, tier) => `Refused (personal memory fence): delegated session (${enTier(tier)}) has strictly read-only access to the personal mind slice; mutating personal mind or account settings (${toolName}) requires a primary session or Companion acting on the human's direct word.`,
     refuseOracleWrite: (tier) => `Refused (personal memory fence): delegated session (${enTier(tier)}) runs on a relayed brief and has strictly read-only access to the personal mind slice; writing to personal mind or account settings is forbidden. Return the question to your caller.`,
     guardOracle: (toolName, tier) => `ORACLE GUARD (mind): delegated session (${enTier(tier)}) has read-only access to personal mind; write tool ${toolName} on mind is mechanically closed.`,
@@ -28353,14 +28355,14 @@ async function resolveRealmListBearer() {
   const refreshed = await ensureAuth(null, { interactive: false }).catch(() => null);
   return refreshed?.access_token ?? null;
 }
-async function warmRealmsViaApi() {
+async function warmRealmsViaApi(target) {
   const token = await resolveRealmListBearer();
-  if (!token) return false;
+  if (!token) return "unknown";
   const deadline = AbortSignal.timeout(8e3);
   for (const base of oracleApiBases()) {
     if (!base || deadline.aborted) continue;
     let cursor = null;
-    let ok = false;
+    let kind2 = "unknown";
     for (let p = 0; p < 50 && !deadline.aborted; p++) {
       const res = await listRealms(
         base,
@@ -28371,33 +28373,33 @@ async function warmRealmsViaApi() {
         }
       ).catch(() => null);
       const page = res?.ok ? await res.json().catch(() => null) : null;
-      if (!page) {
-        ok = false;
-        break;
+      if (!page) break;
+      for (const item of page.items) {
+        if (`r${item.short_id}` !== target || !item.slug || !/^[\w.-]+$/.test(item.slug)) continue;
+        if (item.slug.toLowerCase() === "mind") return "mind";
+        if (!item.owner_handle) kind2 = "project";
       }
-      ok = true;
       for (const [short2, canon2] of realmIndexOf(page.items).byShort) {
         learnRealm(`r${short2}`, canon2);
       }
       cursor = page.items.length ? page.cursor : null;
-      if (!cursor) break;
+      if (!cursor) return kind2;
     }
-    if (ok) return true;
   }
-  return false;
+  return "unknown";
+}
+async function realmKind(raw) {
+  const t = normShort(String(raw ?? "").trim());
+  if (isMindRealmSync(t)) return "mind";
+  if (!/^r\d+$/.test(t)) return "project";
+  await resolveRealms([t], realmList).catch(() => false);
+  const kind2 = resolvedRealm(t) ? "project" : await warmRealmsViaApi(t);
+  if (isMindRealmSync(t) || kind2 === "mind") return "mind";
+  return resolvedRealm(t) ? "project" : kind2;
 }
 async function isMindRealm(raw, opts = {}) {
-  const rawTrim = String(raw ?? "").trim();
-  if (!rawTrim) return false;
-  const t = normShort(rawTrim);
-  if (isMindRealmSync(t)) return true;
-  if (!/^r\d+$/.test(t)) return false;
-  await resolveRealms([t], realmList).catch(() => false);
-  let apiAnswered = Boolean(resolvedRealm(t));
-  if (!isMindRealmSync(t) && !apiAnswered) apiAnswered = await warmRealmsViaApi();
-  if (isMindRealmSync(t)) return true;
-  if (opts.allowUnreachableShort && !apiAnswered) return false;
-  return (opts.failClosedShort ?? true) && !resolvedRealm(t);
+  const kind2 = await realmKind(raw);
+  return kind2 === "mind" || kind2 === "unknown" && (opts.failClosedShort ?? true);
 }
 
 // js/bridge/flow-mode-sync.ts
@@ -30725,8 +30727,7 @@ async function refuseDelegatedMindWrite(msg) {
     }
     return false;
   }
-  const deny = () => {
-    const text13 = words(MIND_FENCE).refuseWrite(name3, tier);
+  const deny = (text13 = words(MIND_FENCE).refuseWrite(name3, tier)) => {
     emit({
       jsonrpc: "2.0",
       id: msg.id,
@@ -30749,7 +30750,9 @@ async function refuseDelegatedMindWrite(msg) {
     const standDir = typeof args.cwd === "string" && args.cwd.trim() ? args.cwd.trim() : sessionCwd();
     const target2 = String(args.realm ?? "").trim() || findBindingUpward(standDir, { ...COVER, noMigrate: true }, CFG.authDir)?.data.graph?.trim() || state.standing?.realm || "";
     if (!target2) return false;
-    return await isMindRealm(target2, { allowUnreachableShort: tier === "subagent" }) ? deny() : false;
+    const kind2 = await realmKind(target2);
+    if (kind2 === "unknown") return deny(words(MIND_FENCE).unconfirmed(target2));
+    return kind2 === "mind" ? deny() : false;
   }
   const isMut = ADD_KINDS.some((k) => name3 === tool(k)) || name3 === tool("update") || name3 === tool("delete_node") || name3 === tool("batch") || name3 === tool("arrow") && !ARROW_READ.has(act) || name3 === tool("history") && !HIST_READ.has(act) || name3 === tool("case") && !CASE_READ.has(act) || name3 === tool("channel") && !CHANNEL_READ.has(act);
   if (!isMut) return false;
