@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.46.3](https://github.com/iskron-ai/skills/compare/v8.46.2...v8.46.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **install:** ставить плагин до первого запуска OpenCode ([#1214](https://github.com/iskron-ai/skills/issues/1214)) ([13c3798](https://github.com/iskron-ai/skills/commit/13c3798766793c8bd0dd1a0d2076b4a9111958af))
+
 ## [8.46.2](https://github.com/iskron-ai/skills/compare/v8.46.1...v8.46.2) (2026-12-27)
 
 
