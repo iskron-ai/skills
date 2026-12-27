@@ -1426,6 +1426,8 @@ export async function startFakeNks(opts = {}) {
       const msg = JSON.parse(await body(req));
       st.mcpRequests.push({
         msg,
+        step: req.headers["x-agent-step"],
+        stall: req.headers["x-agent-stall"],
         restored: req.headers["x-context-restored"] ?? null,
         sid: req.headers["mcp-session-id"] ?? null,
       });

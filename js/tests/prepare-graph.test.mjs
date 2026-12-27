@@ -36,7 +36,15 @@ const server = createServer((req, res) => {
   req.on("end", () => {
     const msg = JSON.parse(body || "{}");
     const session = req.headers["mcp-session-id"];
-    seen.push({ verb: req.method, auth: req.headers.authorization, session, msg });
+    seen.push({
+      verb: req.method,
+      auth: req.headers.authorization,
+      session,
+      msg,
+      step: req.headers["x-agent-step"],
+      ua: req.headers["user-agent"],
+    });
+    if (msg.method === "ping") return void res.writeHead(503).end();
     if (req.method === "DELETE") return void res.writeHead(200).end();
     if (msg.id === undefined) return void res.writeHead(202).end();
     if (failing && msg.method === "tools/call") return void res.writeHead(500).end();
@@ -93,6 +101,28 @@ const graphOf = (args) =>
       : "Найдено 0 узлов.";
 const cover = (dir) =>
   Object.fromEntries(parseBindingYaml(readFileSync(join(dir, ".iskron.yaml"), "utf8")));
+
+test("journey: one prepared signal for a complete binding, even if ping fails", async () => {
+  answer = graphOf;
+  seen.length = 0;
+  const dir = await repo();
+  const args = ["--graph", "r7", "--ensure"];
+  assert.equal((await prepare(dir, args)).code, 0);
+  assert.equal(cover(dir).agent_role, "34");
+  assert.ok(closed());
+  await prepare(dir, args);
+  answer = () => "Найдено 0 узлов.";
+  await prepare(await repo(), args);
+  const events = seen.filter((s) => s.step);
+  assert.deepEqual(
+    events.map((s) => s.step),
+    ["folder_prepared"],
+  );
+  assert.match(events[0].ua, /^iskron-bridge\//);
+  assert.equal(events[0].session, "sess-1");
+  assert.equal(events[0].msg.method, "ping");
+  assert.equal(events[0].msg.params, undefined);
+});
 
 test("контур по атрибуту repository и его стюард — в обложку, под ключом моста", async () => {
   answer = graphOf;
@@ -175,6 +205,22 @@ test("контур назван — спрошен только стюард; д
   assert.ok(closed(), "сеанс закрыт DELETE и без ответа");
   assert.equal(code, 3);
   assert.ok(out.left.some((x) => x.item === "cover.holon"));
+});
+
+test("journey: --ensure never creates a third candidate or adopts an arrow preview", async () => {
+  for (const type of ["holon", "karta"]) {
+    answer = () => `a (#12, ${type}, …)\n  b (#13, ${type}, …)`;
+    seen.length = 0;
+    await prepare(await repo(), [
+      "--graph",
+      "r7",
+      "--ensure",
+      ...(type === "karta" ? ["--holon", "12"] : []),
+    ]);
+    assert.ok(!seen.some((s) => s.msg.params?.name?.startsWith("iskron_add_")));
+  }
+  answer = (args) => `${graphOf(args)}\n     ↳ contains → other (#99, ${args.node_type})`;
+  assert.equal((await prepare(await repo(), ["--graph", "r7", "--ensure"])).code, 0);
 });
 
 test("сервер недоступен или ключа нет — как раньше: адреса модели", async () => {

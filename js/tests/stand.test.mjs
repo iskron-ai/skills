@@ -718,10 +718,10 @@ for (const invite of [1, Number.MAX_SAFE_INTEGER])
     assert.deepEqual(r.result.structuredContent.seats[0].spawned_for, pair);
   });
 
-async function ready(t, init = INIT, env = {}) {
+async function ready(t, init = INIT, env = {}, cwd = process.cwd()) {
   const fake = await startFakeNks({ pat: PAT });
   const dir = mkdtempSync(join(tmpdir(), "iskron-stand-"));
-  const bridge = startBridge(fake.mcpUrl, dir, process.cwd(), env);
+  const bridge = startBridge(fake.mcpUrl, dir, cwd, env);
   t.after(async () => {
     await bridge.stop();
     await putDownRaised(dir); // with ISKRON_BRIDGE_DAEMON=1 the bridge raised one of its own
@@ -731,6 +731,33 @@ async function ready(t, init = INIT, env = {}) {
   assert.ok(reply.result, `initialize: ${JSON.stringify(reply)}`);
   return { fake, dir, bridge };
 }
+
+test("journey: unbound folder lists projects before any stand", async (t) => {
+  const { fake, bridge } = await ready(t, INIT, {}, tmpdir());
+  for (let i = 0; i < 2; i++)
+    await bridge.call("tools/call", { name: "iskron_realm", arguments: { action: "list" } });
+  assert.deepEqual(
+    fake.state.mcpRequests.filter((r) => r.stall).map((r) => r.stall),
+    ["no_realm"],
+  );
+});
+
+test("journey: no realm, then successful stand and repeat", async (t) => {
+  const { fake, bridge } = await ready(t, INIT, {}, tmpdir());
+  const stand = (args) => bridge.call("tools/call", { name: "iskron_stand", arguments: args });
+  assert.ok((await stand({ karta: "931" })).result?.isError);
+  assert.ok((await stand({ realm: "@nks/nks-dev" })).result?.isError);
+  const args = { realm: "@nks/nks-dev", karta: "931", name: "journey-probe" };
+  for (let i = 0; i < 2; i++) assert.ok(!(await stand(args)).result?.isError);
+  const events = fake.state.mcpRequests.filter((r) => r.step || r.stall);
+  assert.deepEqual(
+    events.map((r) => [r.msg.method, r.step, r.stall]),
+    [
+      ["ping", undefined, "no_realm"],
+      ["ping", "agent_stood", undefined],
+    ],
+  );
+});
 
 test("tools/list carries iskron_stand — the bridge's own tool, in the server's list", async (t) => {
   const { bridge } = await ready(t);
@@ -3676,12 +3703,13 @@ test("list_changed in the SSE of the bridge's own calls under iskron_stand reach
   assert.ok(!s.result?.isError, textOf(s));
   assert.ok(fake.state.listChangedSent.length > 0, "the server said it to the bridge's own calls");
   assert.equal(listChanged(bridge), 1, `the harness heard it:\n${bridge.stderr}`);
-  const told = fake.state.listChangedSent.length;
+  const toolNotices = () => fake.state.listChangedSent.filter((m) => m === "tools/call").length;
+  const told = toolNotices();
   await bridge.call("tools/call", {
     name: "iskron_channel",
     arguments: { realm: "nks-dev", action: "list" },
   });
-  assert.equal(fake.state.listChangedSent.length, told + 1, "the server says it again");
+  assert.equal(toolNotices(), told + 1, "the server says it again on the next tool call");
   assert.equal(listChanged(bridge), 1, "one change, one word");
 });
 
