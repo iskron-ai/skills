@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.46.3";
+var VERSION = "8.46.4";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -37174,13 +37174,20 @@ function speaks2(e, seats2) {
 }
 function judgeChild(entries3, seats2, from) {
   const own2 = new Set(seats2);
-  let cursor = from ?? Math.max(
-    0,
-    ...entries3.filter((e) => e.kind !== "left" && own2.has(e.author_standing_id ?? "")).map((e) => e.n)
-  );
+  const handled = /* @__PURE__ */ new Set();
+  for (const e of entries3) {
+    if (e.aborted || e.body_pending || !own2.has(e.author_standing_id ?? "")) continue;
+    if (e.in_reply_to === null || e.in_reply_to >= e.n) continue;
+    if (e.kind === "ack" || e.kind === "answer" || e.kind === "ask" || e.kind === "said")
+      handled.add(e.in_reply_to);
+  }
+  let cursor = from ?? 0;
   for (const e of entries3) {
     if (e.n <= cursor) continue;
-    if (speaks2(e, own2)) return e.body_pending ? { cursor } : { wake: e.n };
+    if (speaks2(e, own2)) {
+      if (e.body_pending) return { cursor };
+      if (!handled.has(e.n)) return { wake: e.n };
+    }
     cursor = e.n;
   }
   return { cursor };
