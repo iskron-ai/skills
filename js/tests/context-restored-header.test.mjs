@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { setup, stand, textOf } from "./ownseat-kit.mjs";
+import { setup, stand, textOf, until } from "./ownseat-kit.mjs";
+
+// Keep the asynchronous stand ping before the restoration measurement (#15308).
+async function initialStand(b, fake) {
+  const first = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+  assert.ok(!first.result?.isError, textOf(first));
+  await until(() => fake.state.mcpRequests.some((r) => r.step === "agent_stood"), "stand ping");
+}
 
 test("a parallel search waits until the marked request has answered", async (t) => {
   const { fake, up } = await setup(t);
   const b = await up();
-  await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+  await initialStand(b, fake);
   await b.call("iskron/context-restored", {});
   await fake.control({ mcpHangMs: 1000 });
   const before = fake.state.mcpRequests.length;
@@ -28,7 +35,7 @@ for (const status of [503, 429]) {
   test(`a waiting search takes the mark after a ${status} carrier`, async (t) => {
     const { fake, up } = await setup(t);
     const b = await up();
-    await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+    await initialStand(b, fake);
     await b.call("iskron/context-restored", {});
     await fake.control({ mcpHangMs: 300, mcpMarkedStatusOnce: status });
     const before = fake.state.mcpRequests.length;
@@ -49,7 +56,7 @@ for (const status of [503, 429]) {
 test("local restoration acknowledgement does not wait for a slow MCP server", async (t) => {
   const { fake, up } = await setup(t);
   const b = await up();
-  await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+  await initialStand(b, fake);
   await fake.control({ mcpHangMs: 1000 });
   const started = Date.now();
   const reply = await stand(b, { realm: "@nks/nks-dev", context_restored: true });
@@ -60,8 +67,7 @@ test("local restoration acknowledgement does not wait for a slow MCP server", as
 test("context restoration marks exactly the next MCP request", async (t) => {
   const { fake, up } = await setup(t);
   const b = await up();
-  const first = await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
-  assert.ok(!first.result?.isError, textOf(first));
+  await initialStand(b, fake);
   const before = fake.state.mcpRequests.length;
   const restored = await stand(b, { realm: "@nks/nks-dev", context_restored: true });
   assert.ok(!restored.result?.isError, textOf(restored));
@@ -76,7 +82,7 @@ test("context restoration marks exactly the next MCP request", async (t) => {
 test("a request reset before any response retains the restoration mark for its retry", async (t) => {
   const { fake, up } = await setup(t);
   const b = await up();
-  await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+  await initialStand(b, fake);
   await fake.control({ mcpDrop: 1, mcpDropAction: "iskron_search:undefined" });
   const before = fake.state.mcpRequests.length;
   await stand(b, { realm: "@nks/nks-dev", context_restored: true });
@@ -92,7 +98,7 @@ test("a request reset before any response retains the restoration mark for its r
 test("a 503 response leaves the restoration mark for the next successful request", async (t) => {
   const { fake, up } = await setup(t);
   const b = await up();
-  await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+  await initialStand(b, fake);
   await fake.control({ mcpStatus: 503 });
   await stand(b, { realm: "@nks/nks-dev", context_restored: true });
   await b.call("tools/call", { name: "iskron_me", arguments: { action: "whoami" } });
@@ -107,7 +113,7 @@ for (const status of [0, 503]) {
   test(`concurrent restoration carrier is exclusive and ${status ? "rearms" : "is spent"}`, async (t) => {
     const { fake, up } = await setup(t);
     const b = await up();
-    await stand(b, { realm: "@nks/nks-dev", karta: 931, name: "proba" });
+    await initialStand(b, fake);
     await b.call("iskron/context-restored", {});
     await fake.control({ mcpHangMs: 300, mcpStatus: status });
     const before = fake.state.mcpRequests.length;
