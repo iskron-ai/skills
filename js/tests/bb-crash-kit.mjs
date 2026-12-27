@@ -59,7 +59,7 @@ export const journals = {
 };
 
 /** A bb run whose first turn stood its seat and ended on an open share; the row sleeps parked. */
-export async function raised(t, env = {}) {
+export async function raised(t, env = {}, { prepare, waiting = false } = {}) {
   const o = await bb(t, {
     env: {
       FAKE_SEAT_BRIDGE: BRIDGE,
@@ -76,6 +76,7 @@ export async function raised(t, env = {}) {
   o.fake.state.structured = true;
   o.fake.state.futureArgs.iskron_channel = ["spawned_for"];
   o.fake.state.endVest = true;
+  prepare?.(o.fake);
   await o.queue([invite(1, CALL)]);
   const first = await o.step();
   assertLaunched(first);
@@ -95,6 +96,7 @@ export async function raised(t, env = {}) {
       payload: { verdict: "partial" },
     }),
   ];
+  if (waiting) entries.push(entry(4, "ask", { author_standing_id: seat.standing }));
   await o.room("open", entries);
   await o.queue([]);
   await o.until(1, (r) => r.state === "dormant", 40_000);
