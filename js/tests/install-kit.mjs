@@ -102,6 +102,7 @@ export function envOf(s, extra = {}) {
     ...env,
     ...homeEnv(s.home),
     SHELL,
+    ISKRON_DOCTOR_APPS: "",
     PATH: `${dirname(NODE)}:/usr/bin:/bin`,
     ISKRON_BRIDGE_LANG: "en",
     ...extra,

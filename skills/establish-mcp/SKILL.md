@@ -55,7 +55,7 @@ claude mcp add --scope user iskron-bridge -- node ~/.iskron-bridge/iskron-bridge
 
 **Claude Desktop** — мост кладёт та же команда, запись выше вписывается в `claude_desktop_config.json` (путь по системе — `SETUP.md`, ветка Claude Desktop), приложение перезапускается. Оболочки у тебя нет — продиктуй это человеку.
 
-**OpenCode** — не запись `mcp` в конфиге (она переименует тулы и смешает сессии), а плагин поставки `~/.config/opencode/plugins/iskron.js`: его кладёт та же команда, если есть каталог `~/.config/opencode`. Плагин поднимает мост из домашней копии на Bun самого OpenCode (Node не нужен); пока входа нет, тул `iskron_bridge` называет адрес входа. Запись `mcp`, которую назвал `doctor`, убирает человек правкой названного файла.
+**OpenCode** — та же команда кладёт плагин `~/.config/opencode/plugins/iskron.js`, если находит программу или каталог `~/.config/opencode`. Запускать OpenCode заранее не нужно. Плагин поднимает мост из домашней копии на Bun самого OpenCode (Node не нужен); пока входа нет, тул `iskron_bridge` называет адрес входа. Не добавляй запись `mcp`: она переименует тулы и смешает сессии. Запись `mcp`, которую назвал `doctor`, убирает человек правкой названного файла.
 
 **Antigravity (`agy`)** — запись моста в `~/.gemini/config/mcp_config.json` (`mcpServers.iskron-bridge` → `node ~/.iskron-bridge/iskron-bridge.mjs`), скиллы в `~/.gemini/config/skills/` и плагин `~/.gemini/config/plugins/iskron-agy/` из `references/agy-plugin` (делегирует в демон `SessionStart`, `PreToolUse` для `ask_question`, `PreInvocation` стопа, `PostInvocation` расхода и пуша/мержа, `Stop`); проверяет `iskron doctor`.
 

@@ -281,6 +281,24 @@ scene("another's file by the command's name is left, and the rest is installed",
   assert.equal(readFileSync(s.bridge, "utf8"), RELEASE);
 });
 
+scene("OpenCode on PATH gets the plugin before its first launch", async (s) => {
+  const bin = s.at("bin");
+  mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, "opencode"));
+  const env = { PATH: `${bin}:/usr/bin:/bin` };
+  const plan = await s.install(["--plan"], { env });
+  assert.ok(codes(plan, "plan").includes("opencode"), plan.all);
+  assert.equal(existsSync(s.at(".config/opencode")), false);
+  const first = await s.install([], { env });
+  assert.equal(first.code, 0, first.all);
+  assert.ok(codes(first).includes("opencode.laid"));
+  assert.ok(existsSync(s.at(".config/opencode/agents/worker.md")));
+  const again = await s.install([], { env });
+  assert.ok(codes(again).includes("opencode.same"), again.all);
+  assert.deepEqual(readdirSync(s.at(".config/opencode")).sort(), ["agents", "plugins"]);
+  assert.deepEqual(readdirSync(s.at(".config/opencode/plugins")), ["iskron.js"]);
+});
+
 scene("OpenCode on the machine gets the plugin; one named as a package does not", async (s) => {
   const config = s.at(".config", "opencode", "opencode.json");
   write(config, '{"plugins": ["@iskron/opencode@https://example.org/iskron-opencode-8.0.0.tgz"]}');
