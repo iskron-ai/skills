@@ -2306,6 +2306,49 @@ test("round-2 B3: unresolved r<N> under apiRealmsDown fails closed (mindTarget=t
   assert.equal(proxy.requests.length, 0, "no model ran on this machine");
 });
 
+test("delegated stand distinguishes handleless project, mind and unknown rN", async (t) => {
+  // LAB GET /api/graph/v1/realms, №7179 [41], #15231: r2234 has slug and
+  // reference "scene-7171", no owner_handle or type. Other rows are controls.
+  const { fake, dir } = await setup(t);
+  fake.state.tools = FULL_TOOLS;
+  fake.state.structured = true;
+  fake.state.futureArgs.iskron_channel = ["spawned_for"];
+  fake.state.realmResult = { isError: true, content: [{ type: "text", text: "use api" }] };
+  for (const [short, slug] of [
+    ["r2234", "scene-7171"],
+    ["r2235", "mind"],
+    ["r2236", ""],
+  ]) {
+    fake.state.realms.push({ short, canon: short, slug, handleless: true });
+  }
+  await fake.control({ realmsPageSize: 2 });
+  const worker = startCustomBridge(
+    t,
+    fake.mcpUrl,
+    dir,
+    [],
+    { ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL },
+    dir,
+  );
+  await worker.call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "handleless", version: "1" },
+  });
+  const enter = (realm) => stand(worker, { realm, karta: 931, name: "handleless" });
+  const project = await enter("r2234");
+  assert.ok(!project.result?.isError, textOf(project));
+  assert.match(textOf(project), /стояние/);
+  for (const realm of ["R2235", "r2236", "r999999"]) {
+    const denied = await enter(realm);
+    assert.ok(denied.result?.isError, textOf(denied));
+    assert.match(
+      textOf(denied),
+      realm === "R2235" ? /ограда личной памяти/ : /не удалось подтвердить/i,
+    );
+  }
+});
+
 test("round-2 B4: delegated sessions cannot mutate mind via iskron_channel(send/connect/...), cannot stand in mind via iskron_stand(realm='mind'|'r204'), and cannot create mind via iskron_realm(create, slug='', name='mind')", async (t) => {
   const { fake, dir } = await setup(t);
   fake.state.tools = FULL_TOOLS;

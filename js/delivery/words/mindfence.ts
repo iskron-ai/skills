@@ -5,6 +5,7 @@ import type { Lang } from "../lang.ts";
 export type DelegatedTier = "subagent" | "spawned_worker";
 
 export interface MindFenceWords {
+  unconfirmed: (realm: string) => string;
   refuseWrite: (toolName: string, tier: DelegatedTier) => string;
   refuseOracleWrite: (tier: DelegatedTier) => string;
   guardOracle: (toolName: string, tier: DelegatedTier) => string;
@@ -21,6 +22,8 @@ const enTier = (tier: DelegatedTier): string =>
 
 export const MIND_FENCE: Readonly<Record<Lang, MindFenceWords>> = {
   ru: {
+    unconfirmed: (realm) =>
+      `Отказано: не удалось подтвердить тип графа ${realm}. Проверьте адрес в списке доступных графов и повторите вход.`,
     refuseWrite: (toolName, tier) =>
       `Отказано (ограда личной памяти): делегированная сессия (${ruTier(tier)}) имеет доступ к поданному срезу mind только на чтение; запись в личный граф mind и настройки аккаунта (${toolName}) разрешена только основной сессии или Спутнику по прямому слову человека.`,
     refuseOracleWrite: (tier) =>
@@ -33,6 +36,8 @@ export const MIND_FENCE: Readonly<Record<Lang, MindFenceWords>> = {
       `Отказано (ограда личной памяти): делегированной сессии (${ruTier(tier)}) ${toolName} по личному графу mind закрыт целиком, и чтение тоже: просьбу словами мост не может отличить от записи. Обращение не отправлено, ничего не записано. Нужное оттуда спроси у вызвавшего агента.`,
   },
   en: {
+    unconfirmed: (realm) =>
+      `Refused: could not confirm the graph type for ${realm}. Check the address in the list of accessible graphs and try again.`,
     refuseWrite: (toolName, tier) =>
       `Refused (personal memory fence): delegated session (${enTier(tier)}) has strictly read-only access to the personal mind slice; mutating personal mind or account settings (${toolName}) requires a primary session or Companion acting on the human's direct word.`,
     refuseOracleWrite: (tier) =>

@@ -788,11 +788,10 @@ export async function startFakeNks(opts = {}) {
         return {
           id: `realm-${r.short}`,
           short_id: Number(r.short.slice(1)),
-          slug,
-          name: slug,
+          name: r.handleless ? r.slug : slug,
           attrs: {},
           is_active: true,
-          owner_handle: owner,
+          ...(r.handleless ? { slug: r.slug, reference: r.slug } : { slug, owner_handle: owner }),
         };
       });
       return json(res, 200, { items, ...more });
