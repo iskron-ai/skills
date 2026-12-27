@@ -2307,6 +2307,8 @@ test("round-2 B3: unresolved r<N> under apiRealmsDown fails closed (mindTarget=t
 });
 
 test("delegated stand distinguishes handleless project, mind and unknown rN", async (t) => {
+  // LAB GET /api/graph/v1/realms, №7179 [41], #15231: r2234 has slug and
+  // reference "scene-7171", no owner_handle or type. Other rows are controls.
   const { fake, dir } = await setup(t);
   fake.state.tools = FULL_TOOLS;
   fake.state.structured = true;
