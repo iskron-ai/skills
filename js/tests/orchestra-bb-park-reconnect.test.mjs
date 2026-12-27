@@ -6,18 +6,14 @@ import { raised, waitFor } from "./bb-crash-kit.mjs";
 import { attachMux } from "./fake-mux.mjs";
 import { channelOf } from "./mux-kit.mjs";
 
-async function outage(t) {
+async function outage(t, env = {}) {
   let mux;
-  const scene = await raised(
-    t,
-    {},
-    {
-      waiting: true, // no automatic unfinished-turn wake (#15067)
-      prepare(fake) {
-        mux = attachMux(fake);
-      },
+  const scene = await raised(t, env, {
+    waiting: true, // no automatic unfinished-turn wake (#15067)
+    prepare(fake) {
+      mux = attachMux(fake);
     },
-  );
+  });
   const { o, seat } = scene;
   const chan = channelOf(o.fake, seat.name);
   assert.ok(mux.subOf(chan), "the seat is subscribed before the break");
@@ -76,7 +72,8 @@ test("bb parked: revocation after reconnect ends the sleep", async (t) => {
 });
 
 test("bb parked: a returning session takes over the reconnect", async (t) => {
-  const { o, seat, seats, mux, chan } = await outage(t);
+  // Exercise the first resume: the default 4–5 s retry can outlast its 4 s hello wait.
+  const { o, seat, seats, mux, chan } = await outage(t, { ISKRON_CHANNEL_FLAP_MS: "1500" });
   o.set({ holdMs: 60_000 });
   await o.tell(o.run(1).bb.thread, "return");
   mux.mode = "mux";
