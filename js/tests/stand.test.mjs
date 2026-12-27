@@ -742,6 +742,28 @@ test("journey: unbound folder lists projects before any stand", async (t) => {
   );
 });
 
+// A shared OpenCode server runs every session's bridge in its own folder; the session's folder
+// comes with the start (graph @nks/nks-dev, #15299).
+test("journey: the session's folder decides no_realm, not the bridge's own", async (t) => {
+  const bound = mkdtempSync(join(tmpdir(), "iskron-bound-"));
+  const free = mkdtempSync(join(tmpdir(), "iskron-free-"));
+  writeFileSync(
+    join(bound, ".iskron.yaml"),
+    "graph: '@nks/nks-dev'\nholon: 1506\nagent_role: 931\n",
+  );
+  t.after(() => [bound, free].forEach((d) => rmSync(d, { recursive: true, force: true })));
+  const stalls = async (own, session) => {
+    const { fake, bridge } = await ready(t, INIT, {}, own);
+    await bridge.call("iskron/stage", { phase: "start", cwd: session });
+    await bridge.call("iskron/stage", { phase: "start", cwd: own, child: "ses_child" });
+    for (let i = 0; i < 2; i++)
+      await bridge.call("tools/call", { name: "iskron_realm", arguments: { action: "list" } });
+    return fake.state.mcpRequests.filter((r) => r.stall).map((r) => r.stall);
+  };
+  assert.deepEqual(await stalls(bound, free), ["no_realm"]);
+  assert.deepEqual(await stalls(free, bound), []);
+});
+
 test("journey: no realm, then successful stand and repeat", async (t) => {
   const { fake, bridge } = await ready(t, INIT, {}, tmpdir());
   const stand = (args) => bridge.call("tools/call", { name: "iskron_stand", arguments: args });
