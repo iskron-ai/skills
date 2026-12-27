@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.46.4](https://github.com/iskron-ai/skills/compare/v8.46.3...v8.46.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bridge:** skip explicitly handled child entries across sleeps ([#1216](https://github.com/iskron-ai/skills/issues/1216)) ([920432a](https://github.com/iskron-ai/skills/commit/920432a360d557d5014ba9f8a22821266b0c4638))
+
 ## [8.46.3](https://github.com/iskron-ai/skills/compare/v8.46.2...v8.46.3) (2026-12-27)
 
 
