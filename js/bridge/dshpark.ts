@@ -179,8 +179,7 @@ function ended(p: Park, path: string, why: string, close = false): void {
   p.person.gone();
 }
 
-/** Hold the parked seat's channel by the park itself: a person's thread has no other road for a
- * word, so a dropped connection (the machine slept, the server restarted) opens again. */
+/** Keep hearing direct words across transport failures, including on sleeping runs (#15287). */
 function openPark(p: Park, path: string): void {
   const open = (): Holder =>
     holdChannel({
@@ -229,7 +228,7 @@ export function parkSeat(
       (raw) => onRaw(p, path, raw),
       (code) => {
         const why = goneWord(code);
-        if (why === "dropped" && p.person && !p.gone) openPark(p, path);
+        if (why === "dropped" && !p.gone && parks.get(standing) === p) openPark(p, path);
         else ended(p, path, why);
       },
     );
