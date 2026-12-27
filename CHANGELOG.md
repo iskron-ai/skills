@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.46.2](https://github.com/iskron-ai/skills/compare/v8.46.1...v8.46.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bridge:** различать рабочий граф без хэндла и личную память при входе ([#1212](https://github.com/iskron-ai/skills/issues/1212)) ([4785e4d](https://github.com/iskron-ai/skills/commit/4785e4d7edabc1bc9e420aaa63a7a6798c34858d))
+
 ## [8.46.1](https://github.com/iskron-ai/skills/compare/v8.46.0...v8.46.1) (2026-12-26)
 
 
