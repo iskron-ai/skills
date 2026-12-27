@@ -106,6 +106,47 @@ async function plain(t, entries = [line(1, "other", "ok")]) {
   return { m, r, runs, asked, tact };
 }
 
+// #15282: journal links by case number (#5000, case 7193 [16] → [18], [18] → [20]).
+const reply = (id, kind, in_reply_to, over = {}) =>
+  said(id, { kind, in_reply_to, author_standing_id: "seat", ...over });
+
+test("child receipts skip just the handled entries across sleeps", async (t) => {
+  const entries = [line(1, "seat")];
+  const { asked, tact, r } = await plain(t, entries);
+  await tact();
+  entries.push(
+    said(2, { kind: "answer" }),
+    said(3, { to_standing_id: "seat" }),
+    reply(4, "ack", 2),
+    reply(5, "said", 3),
+  );
+  await tact();
+  await tact();
+  assert.deepEqual(asked, []);
+  assert.equal(r.dormant.children.kid.cursor, 5);
+  entries.push(said(6, { kind: "answer" }), line(7, "seat"));
+  await tact();
+  await tact();
+  assert.deepEqual(asked, [null]);
+});
+
+test("an unrelated or incomplete reply never hides a missed child word", () => {
+  for (const from of [null, 1]) {
+    for (const over of [
+      { aborted: true },
+      { body_pending: true },
+      { author_standing_id: "third" },
+    ]) {
+      const entries = parse([
+        said(2, { to_standing_id: "seat" }),
+        reply(3, "said", 2, over),
+        reply(4, "ack", 1),
+      ]);
+      assert.deepEqual(judgeChild(entries, ["seat"], from), { wake: 2 });
+    }
+  }
+});
+
 // #14776 on an ordinary OpenCode run (#12835): the child's word stands where a case word does —
 // the plugin of a live server carries it, a server gone raises the same session anew.
 test("an outcome in a child case reaches an ordinary OpenCode run's continuation gate, once", async (t) => {
