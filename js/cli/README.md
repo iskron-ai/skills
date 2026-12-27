@@ -36,7 +36,7 @@
 
 | `event` | `code` | когда |
 |---|---|---|
-| `plan` | `bridge`, `command`, `path`, `opencode`, `setup`, `roles`, `skills`, `orchestra` (при `--no-orchestra`) | до первой записи; `path` — куда, у части может быть несколько строк (файлы оболочки, каталоги ролей и ссылок на скиллы); часть, которую не тронут, строки не имеет |
+| `plan` | `bridge`, `command`, `path`, `opencode`, `setup`, `roles`, `skills`, `orchestra` (при `--no-orchestra`) | до первой записи; `path` — куда, у части может быть несколько строк (файлы оболочки, каталоги ролей и ссылок на скиллы); часть, которую не тронут, строки не имеет. План и установка распознают OpenCode по каталогу настроек или по программе через `clientprograms.ts`, как `doctor` до первого запуска (#15226) |
 | `step` | `<часть>.<исход>`: `laid`, `written`, `off` — сделано; `same`, `present` — уже стояло; `skipped`, `absent`, `package`, `link`, `edited` — нарочно не тронуто; `foreign`, `torn`, `unknown`, `failed` и `path.edited` — не сделано, есть `needs` | после каждой части |
 | `done` | `installed`, `partial`; при `--plan` — `planned`, без единого `step` и без записи | последняя строка; у первых двух `path` — домашний мост |
 | `failed` | `usage`, `node`, `dev_build`, `not_published`, `other_bytes`, `manifest`, `network`, `home_link`, `home_foreign`, `record`, `busy`, `write` | последняя строка вместо `done` |
