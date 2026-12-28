@@ -3,7 +3,7 @@
 // the start's records in every request and each stage's once; a child that stands later is not told
 // the same twice; an unbound folder raises nothing.
 import assert from "node:assert/strict";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -22,12 +22,16 @@ const START = "Читай граф до кода.";
 const times = (text, what) => text.split(what).length - 1;
 
 let scenes = 0;
-async function scene(t, { bound = true, graph = "nks-dev" } = {}) {
+async function scene(t, { bound = true, graph = "nks-dev", list = false } = {}) {
   const { fake, cwd } = await setup(t);
   // Its own grant folder: a seat held by the scene before is not returned into this one.
   process.env.ISKRON_BRIDGE_AUTH_DIR = join(SANDBOX, `auth-${++scenes}`);
   if (bound) writeFileSync(join(cwd, ".iskron.yaml"), `graph: "${graph}"\nholon: 4057\n`);
-  fake.state.richTools = true;
+  fake.state.richTools = !list;
+  if (list)
+    fake.state.tools = [
+      { name: "iskron_realm", description: "Graphs", inputSchema: { type: "object" } },
+    ];
   fake.state.agentRecords = RECORDS;
   const at = { directory: cwd };
   const rec = await plugin(
@@ -72,6 +76,38 @@ async function scene(t, { bound = true, graph = "nks-dev" } = {}) {
   });
 }
 const PUSH = { command: "git push -u origin fix/x" };
+
+// A session can list graphs before it has a seat or a start with rules (#15358).
+for (const bound of [false, true]) {
+  test(`first realm list uses the session directory (bound=${bound})`, async (t) => {
+    const server = mkdtempSync(join(SANDBOX, "server-"));
+    if (!bound) writeFileSync(join(server, ".iskron.yaml"), "graph: r5\nholon: 4057\n");
+    const prev = process.cwd();
+    process.chdir(server);
+    t.after(() => process.chdir(prev));
+    const oc = await scene(t, { bound, list: true });
+    try {
+      await until(() => oc.rec.tools().has("iskron_realm"), "realm tool");
+      for (let i = 0; i < 2; i++) {
+        await oc.rec.context("root");
+        const start = oc.fake.state.mcpRequests.length;
+        await oc.rec.call("iskron_realm", { action: "list" }, "root");
+        const calls = oc.fake.state.mcpRequests.slice(start);
+        assert.ok(
+          calls.some(
+            ({ msg }) =>
+              msg.params?.name === "iskron_realm" && msg.params.arguments?.action === "list",
+          ),
+        );
+      }
+    } finally {
+      await oc.end();
+    }
+    const requests = oc.fake.state.mcpRequests;
+    const stalls = requests.flatMap((r) => r.stall ?? []);
+    assert.deepEqual(stalls, bound ? [] : ["no_realm"]);
+  });
+}
 
 test("a child without a seat: the start in every request, each stage's rules once, by its own count", async (t) => {
   const oc = await scene(t);
