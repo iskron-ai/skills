@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.47.1](https://github.com/iskron-ai/skills/compare/v8.47.0...v8.47.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **bridge:** preserve live BB threads when the seat changes hands ([#1224](https://github.com/iskron-ai/skills/issues/1224)) ([0a68ff0](https://github.com/iskron-ai/skills/commit/0a68ff05cc9dfd0df8305e3be455a90b18b96b8a))
+
 ## [8.47.0](https://github.com/iskron-ai/skills/compare/v8.46.4...v8.47.0) (2026-12-28)
 
 
