@@ -34,6 +34,8 @@ export function launchAdmission(msg: JsonRpcMessage): JsonRpcMessage | null {
   if (msg.method !== "tools/call") return null;
   const a = msg.params?.arguments;
   const channel = msg.params?.name === tool("channel");
+  if (channel && a?.action === "register" && Object.hasOwn(a, "previous"))
+    return refused(msg.id, "unconfirmed_channel_transfer");
   const blocked = claimRefusal();
   if (blocked && !(channel && ["revoke", "close"].includes(String(a?.action))))
     return refused(msg.id, blocked);
