@@ -61,6 +61,8 @@ test(
       USERPROFILE: home,
       ISKRON_BRIDGE_DAEMON_HOME_CHECK_MS: "200",
       ...bytes.env,
+      // Status probes Orca on PATH. This test exercises the socket, independent of host tools.
+      PATH: root,
     };
     delete env.ISKRON_BRIDGE_NO_UPDATE;
     if (!process.env.ORCHESTRA_TEST_NO_PRELOAD)

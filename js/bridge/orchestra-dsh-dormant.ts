@@ -254,7 +254,7 @@ async function stepSleeps(
       continue;
     }
     // The parked seat's hold ended by a hand (dshparkend.ts, #13573): the sleep ends with it.
-    const byHand = parkGone(r);
+    const byHand = await parkGone(r);
     if (byHand) {
       r.state = "ended";
       r.why = byHand;
