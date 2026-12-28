@@ -131,12 +131,13 @@ export function closeRun(
       log(
         `${why} under bb thread ${bbThread()} without the harness's end — a transport restart, the seat is kept`,
       );
-    const away = awayAnnounced() || restart || !!heir || !!replaced;
+    const away = awayAnnounced() || restart || !!heir;
     const mortal = !CFG.satellite && !paused && !handover && !away && !seatless() && !park;
     // A satellite's end is its death, as the harness's word is: a seat answered late goes at once (lateSeat).
     R.late = mortal && !now ? "window" : (CFG.satellite || mortal) && !paused ? "now" : "hold";
     const dying = mortal && !!H.currentKey;
-    const own = dying ? ownPlaces() : [];
+    // The replacement owns only the main seat. A seat beside it still needs its death window.
+    const own = dying ? ownPlaces().filter((s) => !replaced || seatKeyOf(s) !== key) : [];
     // Platform ids before the release forgets the doors: the stop's ended[] names seats by them.
     const ids = new Map(own.map((s) => [seatKeyOf(s), standingIdIn(s.realm)]));
     R.ids = [...satIds.values(), ...ids.values()].filter((id): id is string => !!id);
@@ -171,7 +172,7 @@ export function closeRun(
       : await endSatellite(places, satSocket, event ?? "subagent_ended", satIds);
     if (CFG.satellite && !paused)
       releaseSatelliteClaims(end.failed.length > 0 || end.probably.length > 0);
-    const status = addr?.url ?? null;
+    const status = replaced ? null : (addr?.url ?? null);
     // The end awaited its exits: a seat another bridge of this home took meanwhile is not ended
     // and its record not touched — the death window's guard (notHeldAgain); one of another
     // machine is kept by the stop by this socket's token (endword.ts, #9232).
