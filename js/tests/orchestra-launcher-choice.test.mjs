@@ -31,6 +31,10 @@ const choices = (...ls) => ({
 test("implicit launcher: home first, then newest; explicit wins", () => {
   const orca = offer("orca", 71, true);
   const dsh = offer("dsh", 76, false, "bridge");
+  assert.equal(
+    resolveInvite({ ...row, repository: null }, choices(orca, dsh), {}).own?.launcher,
+    "orca",
+  );
   assert.equal(resolveInvite(row, choices(orca, dsh), {}).own?.launcher, "orca");
   dsh.homes = { "@nks/nks-dev#931": "/checkout" };
   assert.equal(resolveInvite(row, choices(orca, dsh), {}).own?.launcher, "dsh");

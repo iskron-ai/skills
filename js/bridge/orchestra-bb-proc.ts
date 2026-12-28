@@ -81,8 +81,8 @@ export async function launchBb(
   if (!bin) return unlaunched(authDir, runs, key, "bb_missing", by);
   if (run.tree?.temporary) {
     const selected = await temporaryProject(bin);
-    if (!selected) return unlaunched(authDir, runs, key, "bb_project_missing", by);
-    by.project = project = selected;
+    if ("code" in selected) return unlaunched(authDir, runs, key, selected.code, by);
+    by.project = project = selected.project;
   }
   // Persist run.bb before spawning so a fast agent stand inside run.worktree sees its pair at once.
   run.bb = { ...by, dispatched_at: new Date().toISOString() };

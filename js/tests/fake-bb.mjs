@@ -214,8 +214,10 @@ if (argv[0] === "--worker") {
   );
   process.exit(1);
 } else if (argv[0] === "project" && argv[1] === "create") {
+  // BB 0.52.0 (#8576): non-Git root, standard project, external project-checkout ready.
   const path = flagOf(argv, "--root");
   recordCall({ cmd: "project create", path });
+  if (control.refuseCreate || !path || !flagOf(argv, "--name")) process.exit(1);
   writeFileSync(`${stateFile}.project`, path);
   process.stdout.write(JSON.stringify({ id: "proj_empty" }));
 } else if (argv[0] === "project" && argv[1] === "list") {
@@ -237,7 +239,9 @@ if (argv[0] === "--worker") {
   if (existsSync(`${stateFile}.project`))
     list.push({
       id: "proj_empty",
-      sources: [{ hostId: "local", path: readFileSync(`${stateFile}.project`, "utf8") }],
+      kind: "standard",
+      gitRemoteUrl: null,
+      sources: [{ hostId: "host_here", path: readFileSync(`${stateFile}.project`, "utf8") }],
     });
   process.stdout.write(JSON.stringify(list) + "\n");
 } else if (argv[0] === "provider" && argv[1] === "list") {

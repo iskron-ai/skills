@@ -66,7 +66,8 @@ export async function launchAdmitted(
       bridged,
       homeLine(own, run) + words(ORCHESTRA).dshBrief(run.realm, run.karta, run.room, narrow),
     );
-  if (run.tree?.temporary && !run.relaunch) {
+  // A retry can precede the first registration. Orca 1.4.312 reuses the folder by path.
+  if (run.tree?.temporary) {
     const registered = await orca(
       ["repo", "add", "--kind", "folder", "--path", run.worktree, "--json"],
       10_000,

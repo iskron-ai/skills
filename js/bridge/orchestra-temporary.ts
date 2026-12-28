@@ -1,6 +1,14 @@
 // A repository-less call owns only this one private directory (graph @nks/nks-dev, #8576).
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -73,6 +81,15 @@ export function prepareTemporary(
   }
 }
 
+// Only directories need write permission for unlink. Never chmod linked files or follow links.
+function writableDirectories(path: string): void {
+  const s = lstatSync(path);
+  if (!s.isDirectory() || realpathSync.native(path) !== path) throw new Error("temporary_changed");
+  if ((s.mode & 0o700) !== 0o700) chmodSync(path, 0o700);
+  for (const entry of readdirSync(path, { withFileTypes: true }))
+    if (entry.isDirectory()) writableDirectories(join(path, entry.name));
+}
+
 /** Called only after the same exit/seat checks as for a Git tree, or before any launch. */
 export function removeTemporary(
   authDir: string,
@@ -85,6 +102,7 @@ export function removeTemporary(
   if (!t || !latest || runIdentity(latest) !== runIdentity(r) || !temporaryMatches(key, r))
     return "tree_identity_unverified";
   try {
+    if (process.platform !== "win32") writableDirectories(t.path);
     rmSync(t.path, { recursive: true });
     t.state = "removed";
     delete t.why;

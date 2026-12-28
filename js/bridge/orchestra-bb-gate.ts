@@ -1,7 +1,7 @@
 // The bb half of a call's admission, one for a fresh raise and for the repeat of a failed launch
 // (graph @nks/nks-dev, #13431, #13826): bb answers, the description names the checkout, its cover
 // is the call's graph and role, bb has a project for it. Read anew each tact, nothing is taken.
-import { mkdirSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { ORCHESTRA } from "../delivery/index.ts";
@@ -26,29 +26,35 @@ export interface BbSeen {
 
 // BB rejects unmanaged paths in Personal (#13826). Use a dedicated empty project as
 // the filing location only; the environment is always the individual run's folder.
-const projectRoot = () => join(dirname(bbHostFile()), `${PRODUCT}-runs`);
-export async function temporaryProject(bin: string): Promise<string | null> {
-  const root = projectRoot();
+export async function temporaryProject(
+  bin: string,
+): Promise<{ project: string } | { code: string }> {
+  let root: string;
   try {
+    const data = dirname(bbHostFile());
+    mkdirSync(data, { recursive: true, mode: 0o700 });
+    // The data directory may be an alias, but the dedicated leaf must be a directory itself.
+    root = join(realpathSync.native(data), `${PRODUCT}-runs`);
     mkdirSync(root, { recursive: true, mode: 0o700 });
-    if (!directory(root)) return null;
-    const find = async () => {
-      const projects = await bbProjects(bin);
-      if (typeof projects === "string") throw new Error(projects);
-      return projects.projectOf(root, "");
-    };
-    const known = await find();
-    if (known) return known;
-    await bbRun(
-      bin,
-      ["project", "create", "--name", PRODUCT, "--root", root, "--json"],
-      undefined,
-      10_000,
-    );
-    return await find();
+    if (!directory(root)) return { code: "bb_project_root_unavailable" };
   } catch {
-    return null;
+    return { code: "bb_project_root_unavailable" };
   }
+  const known = await bbProjects(bin);
+  if (typeof known === "string") return { code: known };
+  const existing = known.projectOf(root, "");
+  if (existing) return { project: existing };
+  const created = await bbRun(
+    bin,
+    ["project", "create", "--name", PRODUCT, "--root", root, "--json"],
+    undefined,
+    10_000,
+  );
+  if (created.code !== 0) return { code: "bb_project_create_failed" };
+  const listed = await bbProjects(bin);
+  if (typeof listed === "string") return { code: listed };
+  const project = listed.projectOf(root, "");
+  return project ? { project } : { code: "bb_project_missing" };
 }
 
 export async function bbGate(
