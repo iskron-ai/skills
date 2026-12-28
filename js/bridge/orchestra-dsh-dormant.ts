@@ -33,7 +33,7 @@ import type { Launchers } from "./orchestra-launcher-types.ts";
 import { markDue } from "./orchestra-own-revoke.ts";
 import { passOn, type ReturnPass } from "./orchestra-pass.ts";
 import { homeLine } from "./orchestra-raise-gates.ts";
-import { resolveInvite } from "./orchestra-resolve.ts";
+import { resolveStored } from "./orchestra-resolve.ts";
 import { PASSING_READS, roleRefusal } from "./orchestra-role.ts";
 import { runBriefMode } from "./orchestra-run-mode.ts";
 import { readRuns, type Run, runIdentity } from "./orchestra-runs.ts";
@@ -423,7 +423,7 @@ async function stepSleeps(
         out.push(w().leadRow(r.realm, r.room, r.invite, roleWhy));
         continue;
       }
-      const resolved = resolveInvite({ ...r }, ls, runs);
+      const resolved = resolveStored(key, r, ls, runs);
       if ("code" in resolved) {
         r.why = resolved.code;
         if (resolved.code !== "limit_reached") r.state = "ended";

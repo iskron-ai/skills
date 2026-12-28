@@ -225,6 +225,10 @@ export async function raiseRows(
     }
     const repository = String(row.repository ?? "").trim();
     const home = homeOf(own, realm, Number(row.karta));
+    if (!home && !repository) {
+      said.push(w().leadRow(realm, room, invite, await start(repository, "")));
+      continue;
+    }
     orca = orca === undefined ? await orcaCheckouts() : orca;
     const find = (): ReturnType<typeof checkoutFor> =>
       checkoutFor(

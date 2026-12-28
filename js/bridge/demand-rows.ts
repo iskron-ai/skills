@@ -35,7 +35,7 @@ export function startRow(v: unknown, realm: string): Row {
     ...(text(x.karta_name) ? { karta_name: text(x.karta_name) } : {}),
     ...(text(x.zachin) ? { zachin: text(x.zachin) } : {}),
     holon: typeof h.seq === "number" ? h.seq : null,
-    repository: text(h.repository),
+    repository: h.repository == null ? null : (text(h.repository) ?? ""),
     model: a.model == null ? null : (text(a.model) ?? ""),
     harness: a.harness == null ? null : (text(a.harness) ?? ""),
     // The profile the call asks for this one launch (#14720), judged by orchestra-run-mode.ts.
