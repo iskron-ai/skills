@@ -25,8 +25,12 @@ import {
   waitEnded,
 } from "./orchestra-raise-kit.mjs";
 
+// The client stays alive until closed. Otherwise a slow tact can observe the fake's
+// default immediate exit and issue a separate client_exited order before idle_due.
+const liveClient = (t) => leading(t, { env: { FAKE_ORCA_WAIT_AFTER_CLOSE: "1" } });
+
 test("quench: an empty composition alone and idle_warned stop nothing — the moment is idle_due's", async (t) => {
-  const o = await leading(t);
+  const o = await liveClient(t);
   await o.queue([invite(9, GOOD)]);
   await o.step();
   await o.queue([], [signal(1, 9, [ROOM])]);
@@ -46,7 +50,7 @@ test("quench: an empty composition alone and idle_warned stop nothing — the mo
 });
 
 test("quench: our seat's idle_due after it sat gets one composition_empty stop order", async (t) => {
-  const o = await leading(t);
+  const o = await liveClient(t);
   await o.queue([invite(9, GOOD)]);
   await o.step();
   // The seat registered with our spawned_for and sat in the case: raised, not to be stopped.
@@ -77,7 +81,7 @@ test("quench: our seat's idle_due after it sat gets one composition_empty stop o
 });
 
 test("quench: a membership landing after the read cancels the end — the re-check reads the tape again", async (t) => {
-  const o = await leading(t);
+  const o = await liveClient(t);
   await o.queue([invite(9, GOOD)]);
   await o.step();
   await o.queue([], [signal(1, 9, [ROOM])]);
@@ -101,7 +105,7 @@ test("quench: a membership landing after the read cancels the end — the re-che
 });
 
 test("quench: a joined after idle_due cancels it even when the composition empties again", async (t) => {
-  const o = await leading(t);
+  const o = await liveClient(t);
   await o.queue([invite(9, GOOD)]);
   await o.step();
   await o.queue([], [signal(1, 9, [ROOM])]);
@@ -127,7 +131,7 @@ test("quench: a joined after idle_due cancels it even when the composition empti
 });
 
 test("quench: a composition_changed refusal of the order leaves the agent alive, unrepeated", async (t) => {
-  const o = await leading(t);
+  const o = await liveClient(t);
   await o.queue([invite(9, GOOD)]);
   await o.step();
   await o.queue([], [signal(1, 9, [ROOM])]);
