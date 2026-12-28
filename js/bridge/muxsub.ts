@@ -188,8 +188,19 @@ export function deliver(s: Sub, f: Frame): boolean {
   if (f.seq < s.nextSeq) return s.seen.has(id);
   if (!s.seen.has(id)) {
     const seat = asSeatFrame(f);
-    if (s.handing) s.handing.onFrame(seat.raw);
-    else s.o.onFrame(seat.raw, seat.frame);
+    try {
+      if (s.handing) s.handing.onFrame(seat.raw);
+      else if (s.o.onFrame(seat.raw, seat.frame) === false) {
+        s.gap = f;
+        return false;
+      }
+    } catch {
+      s.gap = f;
+      s.o.onNote?.("mux_delivery_failed");
+      return false;
+    }
+    if (!s.live || s.closed || s.sub !== String(f.sub) || s.channel !== String(f.channel_seq))
+      return false;
     firstSeen(s, id);
   }
   s.nextSeq++;

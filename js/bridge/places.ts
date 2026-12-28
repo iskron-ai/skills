@@ -300,7 +300,7 @@ function fitsOf(frame: Frame, places: Place[]): Place[] | null {
   const id = typeof frame.to_standing_id === "string" ? frame.to_standing_id : "";
   const byId = id ? places.find((p) => p.door.standingId === id) : undefined;
   if (frame.type === "message") {
-    if (!addressed(frame) || seatKey(frame.to) !== id) return [];
+    if (!addressed(frame, true) || seatKey(frame.to) !== id) return [];
     return byId ? [byId] : [];
   }
   if (byId) return [byId];

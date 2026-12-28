@@ -51,9 +51,34 @@ export function heldSeat(v: unknown, channel?: number): boolean {
     !Object.hasOwn(x, "seat_id")
   );
 }
-export function addressed(f: Record<string, unknown>): boolean {
+function legacyAddress(v: unknown): boolean {
+  return (
+    !!v &&
+    typeof v === "object" &&
+    [
+      "id",
+      "room_id",
+      "channel_id",
+      "frame_id",
+      "message_id",
+      "standing_id",
+      "seat_id",
+      "to_standing_id",
+      "from_standing_id",
+      "realm_id",
+      "user_id",
+      "karta_node_id",
+    ].some((k) => Object.hasOwn(v, k))
+  );
+}
+export function addressed(f: Record<string, unknown>, normalized = false): boolean {
   const room = f.room as Record<string, unknown> | undefined;
   return (
+    (normalized || !legacyAddress(f)) &&
+    !legacyAddress(room) &&
+    !legacyAddress(f.to) &&
+    !legacyAddress(f.from) &&
+    (f.message_seq == null || positiveSeq(f.message_seq)) &&
     publicRealm(f.realm) &&
     seatKey(f.to).startsWith(`${f.realm}/`) &&
     (room == null ||

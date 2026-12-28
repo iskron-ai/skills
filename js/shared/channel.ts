@@ -185,7 +185,8 @@ export interface HoldOptions {
   url: string;
   confirmHello?: (hello: Frame) => boolean;
   /** Every frame: raw text and parsed JSON, if it parsed. */
-  onFrame: (raw: string, frame: Frame | null) => void;
+  /** Synchronous dispatch. Explicit false leaves a message pending for replay. */
+  onFrame: (raw: string, frame: Frame | null) => unknown;
   /** Dead token: holding is over, no return with the same token. Called once. */
   onDeadToken: (code: number) => void;
   /** Revoked (4001): the seat is gone for good; `reason` — the close reason, "" if none. Called once. */
@@ -337,7 +338,7 @@ export function holdSocket(o: HoldOptions): Holder {
             if (!seats.has(seatKey(message.to))) throw new Error("invalid_delivery_address");
             const clean = JSON.stringify(message);
             if (handing) handing.onFrame(clean);
-            else o.onFrame(clean, message);
+            else if (o.onFrame(clean, message) === false) throw new Error("delivery_unconfirmed");
           })
           .catch(() => {
             if (stopped || ws !== sock) return;

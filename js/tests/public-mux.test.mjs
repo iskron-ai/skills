@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { receive } from "../bridge/mux-receive.ts";
 import { deliver, newSub } from "../bridge/muxsub.ts";
+import { holdSocket } from "../shared/channel.ts";
 import { deliveryKeys } from "../shared/seen.ts";
 
 const row = {
@@ -62,6 +63,73 @@ test("wrong graph on a full read cannot advance or block another subscription", 
   assert.equal(s.nextSeq, 1);
   assert.equal(got.length, 0);
   assert.ok(s.gap);
+});
+test("a missing door or failed dispatch leaves the prefix pending for replay", async () => {
+  for (const fail of [
+    () => false,
+    () => {
+      throw new Error("dispatch failed");
+    },
+  ]) {
+    const { s } = subscription();
+    const acks = [];
+    s.o.onFrame = fail;
+    await receive(s, row, (f) => acks.push(f.seq));
+    assert.deepEqual(acks, []);
+    assert.equal(s.nextSeq, 1);
+    assert.equal(s.seen.size, 0);
+    assert.ok(s.gap);
+    s.o.onFrame = () => true;
+    await receive(s, row, (f) => acks.push(f.seq));
+    assert.deepEqual(acks, [1]);
+  }
+});
+test("mixed legacy addresses cannot travel beside a valid public address", () => {
+  const old = "12345678123412341234123456789012";
+  for (const delta of [
+    { to: { ...row.to, id: old } },
+    { room: { realm: "r1", seq: 2, entry_id: 3, id: old } },
+    { channel_id: old },
+    { from_standing_id: old },
+    { message_seq: old },
+  ]) {
+    const { s, got } = subscription();
+    assert.equal(deliver(s, { ...row, ...delta }), false);
+    assert.equal(got.length, 0);
+  }
+});
+test("direct socket closes on a refused delivery before the next message", async (t) => {
+  const socket = new EventTarget();
+  const sent = [];
+  socket.send = (text) => sent.push(JSON.parse(text));
+  socket.close = t.mock.fn();
+  t.mock.method(globalThis, "WebSocket", function () {
+    return socket;
+  });
+  const received = [];
+  const holder = holdSocket({
+    url: "ws://fake",
+    onFrame: (_, f) => {
+      received.push(f.type);
+      return f.type !== "message";
+    },
+  });
+  t.after(() => holder.close());
+  socket.dispatchEvent(new Event("open"));
+  const send = (f) =>
+    socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(f) }));
+  assert.deepEqual(sent, [{ type: "subscribe", public_addresses: "public-addresses-v1" }]);
+  send({
+    type: "hello",
+    public_addresses: "public-addresses-v1",
+    channel_seq: 3,
+    standings: [{ ...row.to, standing: "@a:seat", channel_seq: 3, holder_gen: 1 }],
+  });
+  send(row);
+  send({ ...row, frame_seq: 12 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(received, ["hello", "message"]);
+  assert.equal(socket.close.mock.callCount(), 1);
 });
 test("a stale life check or end cannot reach a new holder", () => {
   const { s, got } = subscription();

@@ -19,7 +19,7 @@ import { type ChannelEvent, Door, type DoorHooks, ENV_KEY } from "./door.ts";
 import { batchOut, frameEvent, keyed, notify } from "./doorout.ts";
 import { isDelivered, redundantCopy } from "./fanout.ts";
 import { unknownType } from "./frametypes.ts";
-import { holdStray, letGo, takeSpool } from "./handoff.ts";
+import { letGo, takeSpool } from "./handoff.ts";
 import { restoreHints } from "./hints.ts";
 import { confirmBinding } from "./hold-binding.ts";
 import { dropOwnHoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
@@ -426,25 +426,27 @@ function openHolder(url: string, key: string): void {
       confirmHello: (hello) => confirmBinding(key, url, hello),
       onDropped: expectHello,
       onFrame: function onFrame(raw, frame) {
-        void Promise.resolve(stampOrigin(frame)).then((full) => {
-          if (full?.type === "life_check") return E.life?.(full); // the bridge answers, no turn (lifeanswer.ts)
-          if (full?.type === "standing_ended") return E.stop?.(key, 0, "", full); // one seat taken off (stophold.ts)
-          if (E.order?.(url, full)) return; // a stop frame is the bridge's, never the agent's (stoporder.ts)
-          const primary = held();
-          if (!primary) return H.door ? deliverTo(H.door, raw, frame, full) : undefined; // socket without a standing (env)
-          if (full?.type === "hello") learnFromHello(full, primary); // hello names the channel's places: their ids and canonical graphs (#5838)
-          if (holdStray(raw, full, held, () => onFrame(raw, frame))) return; // its seat beside is coming back (#7602)
-          // A frame goes to its place's door by to_standing_id; an unmatched one to the primary with a note.
-          const { door: d, note } = routeNamed(full?.type === "hello" ? null : full, primary);
-          if (!d) return E.pulse?.("frame"); // addressed to a seat that ended: to no one (places.ts)
-          if (note) {
-            log(note);
-            d.broadcast({ kind: "note", text: note });
-          }
-          deliverTo(d, raw, frame, withSeatRealm(full, d, primary));
-          E.pulse?.(full?.type === "hello" ? "hello" : "frame");
-          if (full?.type === "hello") drainWhenFree(() => takeSpool(key, held, onFrame)); // the leaving daemon's (#6586), after the seats beside (#7602)
-        });
+        const full = stampOrigin(frame);
+        if (full?.type === "life_check") return E.life?.(full); // the bridge answers, no turn (lifeanswer.ts)
+        if (full?.type === "standing_ended") return E.stop?.(key, 0, "", full); // one seat taken off (stophold.ts)
+        if (E.order?.(url, full)) return; // a stop frame is the bridge's, never the agent's (stoporder.ts)
+        const primary = held();
+        if (!primary) {
+          if (!H.door || (full?.type === "message" && H.door.standingId !== full.to_standing_id))
+            return false;
+          return deliverTo(H.door, raw, frame, full);
+        }
+        if (full?.type === "hello") learnFromHello(full, primary); // hello names the channel's places: their ids and canonical graphs (#5838)
+        // A returning seat can still be missing. Let the transport replay its message.
+        const { door: d, note } = routeNamed(full?.type === "hello" ? null : full, primary);
+        if (!d) return false;
+        if (note) {
+          log(note);
+          d.broadcast({ kind: "note", text: note });
+        }
+        deliverTo(d, raw, frame, withSeatRealm(full, d, primary));
+        E.pulse?.(full?.type === "hello" ? "hello" : "frame");
+        if (full?.type === "hello") drainWhenFree(() => takeSpool(key, held, onFrame)); // the leaving daemon's (#6586), after the seats beside (#7602)
       },
       onEvicted: (code) => {
         standingLog(`evicted ${key}: close ${code}`);
