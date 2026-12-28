@@ -43,7 +43,6 @@ export async function transferRegistration(
   karta: string,
   destination: string,
   operatorPlan?: Parameters<typeof prepareTransfer>[0]["operatorPlan"],
-  stillHeld: () => boolean = () => true,
 ) {
   const session = state.sessionId;
   const server = CFG.serverUrl;
@@ -52,7 +51,6 @@ export async function transferRegistration(
     state.sessionId === session &&
     state.standingSession === session &&
     server === CFG.serverUrl &&
-    stillHeld() &&
     !gateShut(move, seat) &&
     !H.parked &&
     seatIdOf(seat) === `${previous.realm}/s${previous.standing_seq}`;

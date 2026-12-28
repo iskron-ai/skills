@@ -88,9 +88,7 @@ test("launch is graph scoped even for a single foreign pair", () => {
   assert.throws(() => mergeSpawn(pair("r1"), pair("r2")));
   const row = { realm: "r1", room_seq: 42, entry_id: 7, karta_seq: 3 };
   assert.throws(() => startRow(row, "r2"));
-  const start = startRow(row, "r1");
-  assert.equal(start.room_seq, 42);
-  assert.equal("room" in start, false);
+  assert.equal(startRow(row, "r1").room, "42");
   for (const room of [0, null, "42", old, Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(
       () => spawnJson(JSON.stringify({ realm: "r1", spawned_for: { room, invite: 7 } })),

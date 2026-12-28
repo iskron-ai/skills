@@ -212,8 +212,6 @@ export const callTool = async (
     args = clean;
   }
   if (name === tool("channel") && args.action === "register") {
-    if (Object.hasOwn(args, "previous"))
-      return { text: "unconfirmed_channel_transfer", isError: true };
     const basis = launchBasis(args);
     rememberBasis(args, basis);
     if (basis) args = { ...args, spawned_for: wirePair(basis) };

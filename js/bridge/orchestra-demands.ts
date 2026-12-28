@@ -17,15 +17,6 @@ export interface Demands {
   errors: { source: string; realm?: string; code: string }[];
 }
 
-/** Only the private run ledger uses decimal strings for its composite keys. */
-export async function readLaunchDemands(...args: Parameters<typeof readDemands>): Promise<Demands> {
-  const demands = await readDemands(...args);
-  return {
-    ...demands,
-    start: demands.start.map(({ room_seq, ...row }) => ({ ...row, room: String(room_seq) })),
-  };
-}
-
 const LIMIT = 200;
 const MAX_PAGES = 50;
 /** Full invites responses held only by one tact, bound to its API and account (#9958). */

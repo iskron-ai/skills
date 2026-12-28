@@ -124,7 +124,6 @@ export async function prepareTransfer(ctx: Transfer) {
   if (readFileSync(path, "utf8") !== saved) return refuse();
   return {
     path,
-    proof,
     accepts: (hello: Record<string, unknown>, from: string) =>
       from === destination &&
       allowed() &&

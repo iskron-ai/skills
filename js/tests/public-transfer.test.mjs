@@ -1,34 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { launchAdmission } from "../bridge/claimdelivery.ts";
-import { localTransfer } from "../bridge/local-transfer.ts";
-import { method } from "../delivery/index.ts";
-
-test("local transfer refuses a caller-supplied plan without a live binding", async () => {
-  const direct = launchAdmission({
-    id: 11,
-    method: "tools/call",
-    params: { name: "iskron_channel", arguments: { action: "register", previous } },
-  });
-  assert.equal(direct?.result?.isError, true);
-  const reply = await localTransfer({
-    jsonrpc: "2.0",
-    id: 12,
-    method: method("transfer"),
-    params: { sameDatabase: true },
-  });
-  assert.equal(reply.error.message, "unconfirmed_channel_transfer");
-});
-
 import { prepareTransfer } from "../bridge/channel-transfer.ts";
 import { readArgs, setConfig } from "../bridge/config.ts";
 import { bindingOf } from "../bridge/hold-binding.ts";
-import { writeHoldRecord } from "../bridge/holdrecord.ts";
-import { H } from "../bridge/holdstate.ts";
 import { registerMove } from "../bridge/ratelimit.ts";
 import { transferRegistration } from "../bridge/registergate.ts";
 import { state } from "../bridge/transport.ts";
@@ -108,80 +86,6 @@ test("the register gate sends previous only through the old bound MCP session", 
   await assert.rejects(run(), /unconfirmed_channel_transfer/);
   assert.equal(sent.length, 1);
   state.standingSession = null;
-});
-test("operator prepares over the old MCP session and verifies only the new local hello", async (t) => {
-  const { ctx } = fixture(t);
-  const other = fixture(t).ctx.home;
-  const key = "runner--48--r5";
-  const calls = [];
-  t.mock.method(globalThis, "fetch", async (url, init) => {
-    const msg = JSON.parse(init.body);
-    calls.push({ url, previous: msg.params.arguments.previous });
-    return Response.json({
-      jsonrpc: "2.0",
-      id: msg.id,
-      result: { structuredContent: { action: "register", seats: [next] } },
-    });
-  });
-  const install = (server, home, holder_gen) => {
-    mkdirSync(join(home, "standings"), { mode: 0o700 });
-    setConfig({ ...readArgs([server, "--auth-dir", home]), pat: "test-only" });
-    state.sessionId = state.standingSession = `sess_${(holder_gen === 2 ? "a" : "b").repeat(43)}`;
-    const { spawned_for, ...address } = previous;
-    const url = `wss://test.example/${holder_gen}`;
-    const binding = { ...address, holder_gen };
-    writeHoldRecord(key, {
-      realm: "r5",
-      name: "runner",
-      karta: 48,
-      url,
-      statusUrl: null,
-      binding,
-      spawned_for: { realm: "r5", ...spawned_for },
-    });
-    Object.assign(H, {
-      currentKey: key,
-      currentUrl: url,
-      proven: true,
-      holder: { alive: true },
-      door: {
-        address: next.standing,
-        standingId: "r5/s12",
-        holderGen: holder_gen,
-        ring: [{ frame: { ...hello, standings: [{ ...next, holder_gen }] } }],
-      },
-    });
-  };
-  t.after(() => {
-    state.sessionId = state.standingSession = null;
-    Object.assign(H, {
-      currentKey: null,
-      currentUrl: null,
-      door: null,
-      holder: null,
-      proven: false,
-    });
-  });
-  const run = (phase) => localTransfer({ id: 9, method: method("transfer"), params: { phase } });
-  const plan = { ...ctx.operatorPlan, previous };
-  install(ctx.server, ctx.home, 2);
-  assert.ok((await run("prepare")).error);
-  assert.equal(calls.length, 0);
-  writeFileSync(join(ctx.home, "transfer.json"), JSON.stringify(plan), { mode: 0o600 });
-  const prepared = await run("prepare");
-  assert.deepEqual(prepared.result, { phase: "await_hello", receipt: next });
-  assert.deepEqual(calls, [{ url: ctx.server, previous }]);
-  assert.ok((await run("verify")).error);
-  install(ctx.destination, other, 3);
-  writeFileSync(
-    join(other, "transfer.json"),
-    JSON.stringify({ ...plan, receipt: prepared.result.receipt }),
-    { mode: 0o600 },
-  );
-  assert.deepEqual((await run("verify")).result, { phase: "confirmed" });
-  H.door.ring[0].frame.standings[0].holder_gen = 2;
-  assert.ok((await run("verify")).error);
-  assert.equal(calls.length, 1);
 });
 test("unclaimed transfer sends explicit null and accepts omission only on the reply", async (t) => {
   const { ctx } = fixture(t);

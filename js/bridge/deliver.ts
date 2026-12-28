@@ -50,7 +50,6 @@ import { syncHotConfig } from "./hot-config.ts";
 import { initializeSession } from "./initialize.ts";
 import { returnLaunchSeat } from "./launchreturn.ts";
 import { localLeave } from "./leave.ts";
-import { localTransfer } from "./local-transfer.ts";
 import { isMediatorCall, runMediatorCall } from "./mediators.ts";
 import { refuseDelegatedMindWrite } from "./mind-fence.ts";
 import { annotateToolList } from "./moment.ts";
@@ -125,7 +124,6 @@ export async function deliver(msg: JsonRpcMessage, initialized?: () => void): Pr
   }
 }
 const LOCAL = [
-  localTransfer,
   localStatus,
   localLeave,
   localSuspend,
