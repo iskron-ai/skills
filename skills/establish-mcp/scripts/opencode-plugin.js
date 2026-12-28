@@ -456,7 +456,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.46.4";
+var VERSION = "8.47.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -2782,14 +2782,14 @@ function holdSocket(o) {
       stopWatch2();
       handing2 = { onFrame, onGone };
     },
-    send(text5, sent) {
+    send(text5, sent2) {
       if (stopped || !ws || ws.readyState !== 1) return false;
       try {
         ws.send(text5);
       } catch {
         return false;
       }
-      sent?.(Date.now());
+      sent2?.(Date.now());
       return true;
     },
     get alive() {
@@ -7572,10 +7572,10 @@ function endCause(r) {
   if (why.startsWith("dormant_wake_") || why.startsWith("wake_failed_")) return "session_lost";
   const seated2 = !!r.standing_id || !!r.dormant?.seats?.length;
   if (r.state !== "ended" || NO_SEAT2.has(why) || !seated2) return "no_seat";
-  const sent = lastSent(r);
-  if (sent === "composition_empty") return "need_exhausted";
-  if (sent === "no_join") return "no_seat";
-  if (sent === "client_exited" || r.closed === "client_exited" || r.process_end)
+  const sent2 = lastSent(r);
+  if (sent2 === "composition_empty") return "need_exhausted";
+  if (sent2 === "no_join") return "no_seat";
+  if (sent2 === "client_exited" || r.closed === "client_exited" || r.process_end)
     return "client_exited";
   return "other";
 }
@@ -10192,7 +10192,7 @@ var S4 = scoped(() => ({
   // beside the seat's hold record: the debt outlives the bridge
 }));
 var occs = 0;
-var opened = (hint, sent = 0) => ({ hint, sent, at: Date.now(), occ: ++occs });
+var opened = (hint, sent2 = 0) => ({ hint, sent: sent2, at: Date.now(), occ: ++occs });
 function restoreHints(authDir2, key3, url) {
   const gen = holderGenOf(url);
   if (!gen) return;
@@ -10210,7 +10210,7 @@ function restoreHints(authDir2, key3, url) {
   keep();
 }
 function keep() {
-  const open = [...S4.open.values()].map(({ hint, sent }) => ({ hint, sent }));
+  const open = [...S4.open.values()].map(({ hint, sent: sent2 }) => ({ hint, sent: sent2 }));
   for (const p of S4.files)
     try {
       if (open.length) writeFileSync19(p, JSON.stringify(open), { mode: 384 });
@@ -10364,13 +10364,13 @@ function checkOracleCancellation(id) {
 }
 function guardOracleDispatch(id) {
   if (typeof id !== "string") return;
-  const sent = state2.sent.get(id);
+  const sent2 = state2.sent.get(id);
   const caller = state2.callers.get(id);
   if (caller != null) {
     checkOracleCancellation(caller);
     state2.dispatched.add(id);
   }
-  if (sent) state2.left.add(sent);
+  if (sent2) state2.left.add(sent2);
 }
 
 // js/bridge/preinitialize.ts
@@ -10431,7 +10431,7 @@ function ownPlaceEnd(msg, name, action) {
 var state3 = scoped(() => ({ pending: 0, serial: 0, active: null }));
 async function withRestoredCarrier(run2, request) {
   let serial = 0;
-  let sent = false;
+  let sent2 = false;
   let release2;
   const deadline = Date.now() + CFG.timeoutMs;
   while (state3.active) {
@@ -10474,11 +10474,11 @@ async function withRestoredCarrier(run2, request) {
   try {
     const carrier = {
       carry() {
-        sent = !!serial;
+        sent2 = !!serial;
         return !!serial;
       },
       answer(message) {
-        if (sent && request.id !== void 0 && message.id === request.id && (message.result !== void 0 || message.error !== void 0) && state3.pending === serial)
+        if (sent2 && request.id !== void 0 && message.id === request.id && (message.result !== void 0 || message.error !== void 0) && state3.pending === serial)
           state3.pending = 0;
       }
     };
@@ -10487,7 +10487,7 @@ async function withRestoredCarrier(run2, request) {
         await run2(carrier);
         break;
       } catch (e) {
-        if (!(serial && !sent && e instanceof DownError && e.outcome === UpstreamError.NOT_SENT))
+        if (!(serial && !sent2 && e instanceof DownError && e.outcome === UpstreamError.NOT_SENT))
           throw e;
         const remaining = deadline - Date.now();
         if (remaining <= e.waitMs) throw e;
@@ -10898,10 +10898,10 @@ function tell2(emit2, why, again = false) {
   log(`${why} — telling the harness (tools/list_changed)`);
   emit2({ jsonrpc: "2.0", method: LIST_CHANGED });
 }
-function heardListChanged(sent, emit2) {
+function heardListChanged(sent2, emit2) {
   T4.actions.clear();
-  if (T4.listing.has(sent)) return void T4.heldBack.add(sent);
-  tell2(emit2, `the server said its tool list changed (answering ${sent?.method})`);
+  if (T4.listing.has(sent2)) return void T4.heldBack.add(sent2);
+  tell2(emit2, `the server said its tool list changed (answering ${sent2?.method})`);
 }
 
 // js/shared/satname.ts
@@ -11091,14 +11091,14 @@ async function postOnceInner(msg, heard, caps, carrier, requestHeaders, signal2)
   boundByHeader = isInit ? standingHeader() : null;
   if (boundByHeader) headers2["x-nks-standing"] = boundByHeader;
   if (caps) headers2[CAPABILITIES_HEADER] = caps;
-  const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
+  const sent2 = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
   const reqTimeoutMs = requestTimeoutMs(msg);
   const send2 = () => {
     guardOracleDispatch(msg.id);
     return namedFetch(CFG.serverUrl, {
       method: "POST",
       headers: carrier.carry() ? { ...headers2, "x-context-restored": "1" } : headers2,
-      body: JSON.stringify(sent),
+      body: JSON.stringify(sent2),
       signal: signal2 ? AbortSignal.any([signal2, AbortSignal.timeout(reqTimeoutMs)]) : AbortSignal.timeout(reqTimeoutMs)
     });
   };
@@ -12953,7 +12953,7 @@ function muxOf(url) {
   if (!m) muxes.set(url, m = createMux(url, fell));
   return m;
 }
-function pulseFrom(m, s, text5, sent) {
+function pulseFrom(m, s, text5, sent2) {
   if (!s.live || !s.channel) return false;
   let f;
   try {
@@ -12964,7 +12964,7 @@ function pulseFrom(m, s, text5, sent) {
   if (f?.type === "life") return m.link.send({ ...f, channel_id: s.channel });
   if (f?.type !== "pulse") return false;
   const { type: _t, ...pulse } = f;
-  m.ticker.put({ channel_id: s.channel, pulse }, void 0, sent);
+  m.ticker.put({ channel_id: s.channel, pulse }, void 0, sent2);
   return true;
 }
 function holdChannel(o) {
@@ -12981,7 +12981,7 @@ function holdChannel(o) {
       m.release(s);
       onGone(0);
     },
-    send: (text5, sent) => s.fallback ? s.fallback.send(text5, sent) : pulseFrom(m, s, text5, sent),
+    send: (text5, sent2) => s.fallback ? s.fallback.send(text5, sent2) : pulseFrom(m, s, text5, sent2),
     get alive() {
       return s.fallback ? s.fallback.alive : !s.closed;
     },
@@ -13038,14 +13038,14 @@ function inTurnWithin(url, ms, fn, late2) {
 }
 
 // js/bridge/statuspost.ts
-function cutOf2(sent, doing) {
+function cutOf2(sent2, doing) {
   const head2 = doing.replace(/…$/, "").trimEnd();
-  return sent.startsWith(head2) ? sent.slice(head2.length).trim() : "";
+  return sent2.startsWith(head2) ? sent2.slice(head2.length).trim() : "";
 }
-var trimOf = (sent, doing, message) => ({
+var trimOf = (sent2, doing, message) => ({
   doing,
   message,
-  cut: cutOf2(sent, doing)
+  cut: cutOf2(sent2, doing)
 });
 var TRIMMED = "trimmed_to_limit";
 var LIMIT2 = 64;
@@ -13056,7 +13056,7 @@ function trimToWord(text5, max) {
   const cut = chars[max - 1] === " " ? head2.length : head2.lastIndexOf(" ");
   return (cut > 0 ? head2.slice(0, cut) : head2).trimEnd() + "…";
 }
-function acceptedIn(body, sent) {
+function acceptedIn(body, sent2) {
   let parsed = {};
   try {
     parsed = obj5(JSON.parse(body));
@@ -13066,9 +13066,9 @@ function acceptedIn(body, sent) {
   const w = obj5(warnings.find((x) => obj5(x).code === TRIMMED));
   const told2 = typeof parsed.doing === "string" ? parsed.doing : null;
   if (!w.code) return told2 === null ? {} : { doing: told2 };
-  const doing = told2 ?? trimToWord(sent, LIMIT2);
+  const doing = told2 ?? trimToWord(sent2, LIMIT2);
   const message = typeof w.message === "string" ? w.message.trim() : "";
-  return { doing, trimmed: trimOf(sent, doing, message) };
+  return { doing, trimmed: trimOf(sent2, doing, message) };
 }
 function byTick(url, text5, scope) {
   if (!tickFor(url, scope, { status: text5 })) return null;
@@ -13532,6 +13532,98 @@ var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 var WRITE_TOOL = new RegExp(`^${escapeRe(TOOL_PREFIX)}(add_[a-z_]+|batch)$`);
 var FORMER_MOMENTS = Object.values(MOMENT).flatMap((w) => w.formerMoments());
 
+// js/shared/agentgiven.ts
+var keyOf3 = (r) => `${r.realm}#${r.seq}`;
+function createGiven(canon4 = (r) => r) {
+  const versions = /* @__PURE__ */ new Map();
+  const take2 = (key3, version) => void versions.set(key3, Math.max(version, versions.get(key3) ?? 0));
+  const same2 = (key3) => {
+    const at4 = key3.lastIndexOf("#");
+    return `${canon4(key3.slice(0, at4))}${key3.slice(at4)}`;
+  };
+  return {
+    fresh(records) {
+      const known2 = /* @__PURE__ */ new Map();
+      for (const [key3, v] of versions) known2.set(same2(key3), Math.max(v, known2.get(same2(key3)) ?? 0));
+      return records.filter((r) => (known2.get(same2(keyOf3(r))) ?? 0) < r.version);
+    },
+    note: (records) => records.forEach((r) => take2(keyOf3(r), r.version)),
+    list: () => [...versions],
+    take: take2,
+    forget: () => versions.clear()
+  };
+}
+
+// js/bridge/stagecount.ts
+var fullRealm = (r) => resolveMindListedRealm(canonRealm(r) || r);
+var newCount = () => ({
+  given: createGiven(fullRealm),
+  halted: /* @__PURE__ */ new Set(),
+  /** Stages with records that wait for the next answer, and the folder they were asked for. */
+  waiting: /* @__PURE__ */ new Map(),
+  /** The start was given to this session. */
+  started: false,
+  /** The stages ahead were named to it from a whole read (#14820). */
+  named: false
+});
+var S11 = scoped(() => ({
+  ...newCount(),
+  /** Child sessions of the harness this bridge speaks for, by the harness's id. */
+  kids: /* @__PURE__ */ new Map(),
+  /** A narrow session's first oracle answer has asked for the start. */
+  oracled: false,
+  /** The human's own graph as the start established it; null — the human has none; undefined — not established. */
+  mind: void 0,
+  /** The session's folder as its start named it: a shared OpenCode server's bridge runs in another (#15299). */
+  folder: null,
+  /** The harness's own number of the session, by its last call. */
+  session: null
+}));
+
+// js/shared/agentstore.ts
+var TTL_MS = 10 * 6e4;
+var STALE_MS2 = 60 * 6e4;
+
+// js/shared/agentfeed.ts
+var CHAIN_MS = 10 * 6e4;
+
+// js/shared/transient.ts
+var TRANSIENT = /ECONNRESET|EPIPE|socket hang up|stream broke/i;
+var isTransient = (text5) => TRANSIENT.test(text5);
+function retryingReads(call2, tries = 3, pauseMs = 300) {
+  return async (name, args) => {
+    for (let i = 1; ; i++) {
+      try {
+        const got = await call2(name, args);
+        if (!got.isError || !isTransient(got.text) || i >= tries) return got;
+      } catch (e) {
+        if (!isTransient(String(e?.message ?? e)) || i >= tries) throw e;
+      }
+      await new Promise((r) => setTimeout(r, pauseMs * i));
+    }
+  };
+}
+
+// js/bridge/oauth/refresh.ts
+var REFUSED_KNOCK_MS = 5 * 6e4;
+
+// js/bridge/auth.ts
+var REFRESH_MARGIN_MS = 3 * 6e4;
+
+// js/bridge/ownmind.ts
+var burst = scoped(() => ({
+  session: null,
+  opening: null,
+  timer: null,
+  inflight: 0
+}));
+
+// js/bridge/stageword.ts
+var call = retryingReads((name, args) => callTool(name, args));
+
+// js/bridge/journey.ts
+var sent = scoped(() => ({ agent_stood: false, no_realm: false }));
+
 // js/shared/busyargs.ts
 var STATUS_ONLY_ARGS = /* @__PURE__ */ new Set([
   "realm",
@@ -13549,18 +13641,14 @@ var takingArgs = (args) => Object.keys(args).filter((k) => !STATUS_ONLY_ARGS.has
 var unsaid = scoped(() => /* @__PURE__ */ new Set());
 
 // js/bridge/status.ts
-var S11 = scoped(() => ({
+var S12 = scoped(() => ({
   lastPublished: "",
   /** The last accepted line per seat (address key): sent, landed (the answer's doing) and trim. */
   accepted: /* @__PURE__ */ new Map()
 }));
 
 // js/bridge/context-state.ts
-var S12 = scoped(() => ({ pending: null, fault: null }));
-
-// js/shared/agentstore.ts
-var TTL_MS = 10 * 6e4;
-var STALE_MS2 = 60 * 6e4;
+var S13 = scoped(() => ({ pending: null, fault: null }));
 
 // js/shared/realitymigrate.ts
 var C3 = scoped(() => ({ populated: /* @__PURE__ */ new Map() }));
@@ -13672,89 +13760,6 @@ function repoSigns(dir, harness, keys2 = REPO_SIGNS, cover = COVER, authDir2) {
   });
 }
 
-// js/shared/transient.ts
-var TRANSIENT = /ECONNRESET|EPIPE|socket hang up|stream broke/i;
-var isTransient = (text5) => TRANSIENT.test(text5);
-function retryingReads(call2, tries = 3, pauseMs = 300) {
-  return async (name, args) => {
-    for (let i = 1; ; i++) {
-      try {
-        const got = await call2(name, args);
-        if (!got.isError || !isTransient(got.text) || i >= tries) return got;
-      } catch (e) {
-        if (!isTransient(String(e?.message ?? e)) || i >= tries) throw e;
-      }
-      await new Promise((r) => setTimeout(r, pauseMs * i));
-    }
-  };
-}
-
-// js/shared/agentgiven.ts
-var keyOf3 = (r) => `${r.realm}#${r.seq}`;
-function createGiven(canon4 = (r) => r) {
-  const versions = /* @__PURE__ */ new Map();
-  const take2 = (key3, version) => void versions.set(key3, Math.max(version, versions.get(key3) ?? 0));
-  const same2 = (key3) => {
-    const at4 = key3.lastIndexOf("#");
-    return `${canon4(key3.slice(0, at4))}${key3.slice(at4)}`;
-  };
-  return {
-    fresh(records) {
-      const known2 = /* @__PURE__ */ new Map();
-      for (const [key3, v] of versions) known2.set(same2(key3), Math.max(v, known2.get(same2(key3)) ?? 0));
-      return records.filter((r) => (known2.get(same2(keyOf3(r))) ?? 0) < r.version);
-    },
-    note: (records) => records.forEach((r) => take2(keyOf3(r), r.version)),
-    list: () => [...versions],
-    take: take2,
-    forget: () => versions.clear()
-  };
-}
-
-// js/bridge/stagecount.ts
-var fullRealm = (r) => resolveMindListedRealm(canonRealm(r) || r);
-var newCount = () => ({
-  given: createGiven(fullRealm),
-  halted: /* @__PURE__ */ new Set(),
-  /** Stages with records that wait for the next answer, and the folder they were asked for. */
-  waiting: /* @__PURE__ */ new Map(),
-  /** The start was given to this session. */
-  started: false,
-  /** The stages ahead were named to it from a whole read (#14820). */
-  named: false
-});
-var S13 = scoped(() => ({
-  ...newCount(),
-  /** Child sessions of the harness this bridge speaks for, by the harness's id. */
-  kids: /* @__PURE__ */ new Map(),
-  /** A narrow session's first oracle answer has asked for the start. */
-  oracled: false,
-  /** The human's own graph as the start established it; null — the human has none; undefined — not established. */
-  mind: void 0,
-  /** The harness's own number of the session, by its last call. */
-  session: null
-}));
-
-// js/shared/agentfeed.ts
-var CHAIN_MS = 10 * 6e4;
-
-// js/bridge/oauth/refresh.ts
-var REFUSED_KNOCK_MS = 5 * 6e4;
-
-// js/bridge/auth.ts
-var REFRESH_MARGIN_MS = 3 * 6e4;
-
-// js/bridge/ownmind.ts
-var burst = scoped(() => ({
-  session: null,
-  opening: null,
-  timer: null,
-  inflight: 0
-}));
-
-// js/bridge/stageword.ts
-var call = retryingReads((name, args) => callTool(name, args));
-
 // js/bridge/standtail.ts
 var callTool2 = retryingReads((name, args) => callTool(name, args));
 var given = scoped(() => ({ gen: null, realityHolons: /* @__PURE__ */ new Set() }));
@@ -13815,13 +13820,13 @@ function heldSeatOf(args, reply) {
   return (seat2 && held2.find((h) => h.realm === seat2.realm)) ?? null;
 }
 function seatCallModel(args, reply) {
-  const sent = seatModelOf(args.model);
-  const seat2 = sent ? heldSeatOf(args, reply) : null;
+  const sent2 = seatModelOf(args.model);
+  const seat2 = sent2 ? heldSeatOf(args, reply) : null;
   if (!seat2) return;
   const { id, realm } = seat2;
   const s = seatOf2(id);
-  s.confirmed = sent;
-  if (!s.want || sent === s.want) return;
+  s.confirmed = sent2;
+  if (!s.want || sent2 === s.want) return;
   s.owed = true;
   void drain(id, realm).catch(() => {
   });
@@ -21218,9 +21223,9 @@ function createSpawnStarts(readContext, loud = () => {
       return takenWord(starts.get(session), useCollab);
     },
     /** The word went into a model request: told, not before — a lost request leaves it for the next. */
-    delivered(session, sent) {
+    delivered(session, sent2) {
       const e = starts.get(session);
-      if (e && [takenWord(e, false), takenWord(e, true)].some((word2) => !!word2 && sent.includes(word2))) {
+      if (e && [takenWord(e, false), takenWord(e, true)].some((word2) => !!word2 && sent2.includes(word2))) {
         e.told = true;
       }
     },
