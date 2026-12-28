@@ -86,8 +86,10 @@ test("a call is raised by its first tact, by the descriptions as they lie then",
 });
 
 test("a harness that appears brings one comparison and its description", async (t) => {
-  const m = await machine(t, TIMER);
+  // The first root can trigger discovery before machine() returns.
+  const m = await machine(t, { ...TIMER, root: false });
   m.control({ providers: [] });
+  await m.seat();
   await m.enabled();
   const w = watch(m);
   await w.until("the first reading", () => w.now().reads > 0);
