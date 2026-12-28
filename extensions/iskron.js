@@ -451,7 +451,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.47.1";
+var VERSION = "8.48.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -4398,7 +4398,8 @@ var runIdentity = (r) => JSON.stringify([
     r.tree.commonDir,
     r.tree.baseOID,
     r.tree.identity,
-    r.tree.incarnation
+    r.tree.incarnation,
+    ...r.tree.temporary ? [r.tree.temporary] : []
   ] : void 0,
   r.exec ? [r.karta, r.launcher, r.model, r.repository, r.worktree, r.exec.server, r.exec.model] : void 0
 ]);
@@ -10907,6 +10908,41 @@ var RELEASES_PAGE_URL = process.env[envName("BRIDGE_RELEASES_PAGE_URL")]?.trim()
 var RAW_URL = process.env[envName("BRIDGE_RAW_URL")]?.trim() || `https://raw.githubusercontent.com/${SKILL_SET}`;
 var TAG_TTL_MS = 60 * 60 * 1e3;
 
+// js/shared/regex.ts
+var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// js/cli/installnames.ts
+var PRODUCT_PATTERN = escapeRe(PRODUCT);
+var PRODUCT_RE = new RegExp(PRODUCT_PATTERN);
+var PLUGIN_KEY_RE = new RegExp(`^${escapeRe(PLUGIN_NAME)}@`);
+var BRIDGE_FILE_RE = new RegExp(escapeRe(BRIDGE_FILE));
+
+// js/cli/satform.ts
+var P2 = PRODUCT_PATTERN;
+var HOME_DIR_RE = new RegExp(escapeRe(HOME_DIR));
+var EVAL_PATH_RE = new RegExp(`['"\`]([^'"\`]*${P2}[^'"\`]*\\.mjs)['"\`]`);
+var SHELL_PATH_RE = new RegExp(
+  `"([^"]*${P2}[^"]*\\.mjs)"|'([^']*${P2}[^']*\\.mjs)'|(\\S*${P2}\\S*\\.mjs)`
+);
+var ARG_PATH_RE = new RegExp(`${P2}[^\\\\/]*\\.mjs$`, "i");
+
+// js/cli/satprobe.ts
+var PROBE_MS = Number(process.env[envName("DOCTOR_PROBE_MS")]) || 3e4;
+
+// js/cli/subagents.ts
+var PLATFORM_ENV = envName("DOCTOR_PLATFORM");
+var BRIDGE_RE = new RegExp(
+  `${escapeRe(BRIDGE_NAME)}|(^|[\\\\/"'\\s])${PRODUCT_PATTERN}[^\\\\/"'\\s]*\\.mjs`
+);
+var TEMPLATE_PARENTS = [
+  `mcp__${BRIDGE_NAME}`,
+  `mcp__plugin_${PLUGIN_NAME}_${PRODUCT}`,
+  `mcp__${PRODUCT}`
+];
+
+// js/cli/clientprograms.ts
+var APPS_ENV = envName("DOCTOR_APPS");
+
 // js/bridge/skillrefresh.ts
 var S10 = scoped(() => ({ refreshing: null }));
 
@@ -10958,7 +10994,7 @@ function headers() {
   if (token) h.authorization = `Bearer ${token}`;
   return h;
 }
-var P2 = scoped(() => ({ timer: null, step: 0 }));
+var P3 = scoped(() => ({ timer: null, step: 0 }));
 
 // js/bridge/spool.ts
 import { appendFileSync as appendFileSync4, mkdirSync as mkdirSync14, readFileSync as readFileSync21, unlinkSync as unlinkSync12 } from "node:fs";
@@ -11073,7 +11109,7 @@ var ORCHESTRA_SESSION_ID = randomUUID4();
 var FRESHEN_MS = Number(process.env[envName("HOLD_FRESHEN_MS")]) || HOLD_RECORD_MAX_AGE_MS / 12;
 
 // js/bridge/pauserecord.ts
-var P3 = scoped(() => ({
+var P4 = scoped(() => ({
   kind: null,
   /** the pause answer for a repeated request (already paused, seat released) */
   answer: null,
@@ -11084,14 +11120,14 @@ var P3 = scoped(() => ({
   write: null,
   connect: null
 }));
-var suspended = () => P3.kind !== null;
+var suspended = () => P4.kind !== null;
 
 // js/bridge/latehold.ts
 function holdLate(seat2, url, statusUrl2) {
   const key3 = keyOf(seat2.realm, seat2.karta, seat2.name ?? "");
   if (suspended()) {
-    P3.turned = { url, statusUrl: statusUrl2 };
-    P3.write?.();
+    P4.turned = { url, statusUrl: statusUrl2 };
+    P4.write?.();
   } else {
     const was = readHoldRecord(key3, true);
     writeHoldRecord(key3, {
@@ -11120,9 +11156,6 @@ var kept4 = scoped(() => ({ api: null }));
 // js/bridge/satellite.ts
 var SATELLITE_TTL_S = Number(process.env[envName("BRIDGE_SATELLITE_TTL")]) || 300;
 var claims = scoped(() => /* @__PURE__ */ new Set());
-
-// js/shared/regex.ts
-var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // js/bridge/moment.ts
 var WRITE_TOOL = new RegExp(`^${escapeRe(TOOL_PREFIX)}(add_[a-z_]+|batch)$`);
@@ -12561,7 +12594,7 @@ function setupFeed(pi) {
 var ASIDE_MS = Number(process.env[envName("PI_ASIDE_MS")]) || 3e3;
 var TACT_POLL_MS = 1e3;
 function setupChannel(pi) {
-  const P4 = words(PLUGIN);
+  const P5 = words(PLUGIN);
   setupFeed(pi);
   let ctxRef = null;
   let ended2 = true;
@@ -12729,7 +12762,7 @@ function setupChannel(pi) {
           for (let i = aside.length - 1; i >= 0; i--)
             if (aside[i].type === "hello") aside.splice(i, 1);
           aside.push(frame);
-          if (ctxRef?.hasUI) ctxRef.ui.setStatus?.(PRODUCT, P4.listening());
+          if (ctxRef?.hasUI) ctxRef.ui.setStatus?.(PRODUCT, P5.listening());
           return;
         }
         if (frame?.type === "status") return;
@@ -12779,7 +12812,7 @@ function setupChannel(pi) {
         return;
       }
       case "dead":
-        loud(P4.dead(String(ev.code)));
+        loud(P5.dead(String(ev.code)));
         return;
       case "stale":
       case "backlog":
@@ -12795,16 +12828,16 @@ function setupChannel(pi) {
         sendBatch(ev);
         return;
       case "stopped":
-        stopped(P4.stopped(ev.text ?? ""));
+        stopped(P5.stopped(ev.text ?? ""));
         return;
       case "evicted":
-        loud(P4.evicted(String(ev.code)));
+        loud(P5.evicted(String(ev.code)));
         return;
       case "alive":
-        loud(P4.alive(ev.version ?? ""), false);
+        loud(P5.alive(ev.version ?? ""), false);
         return;
       case "note":
-        if (ctxRef?.hasUI && ev.text) ctxRef.ui.notify(P4.note(ev.text), "warning");
+        if (ctxRef?.hasUI && ev.text) ctxRef.ui.notify(P5.note(ev.text), "warning");
         return;
       case "released":
         if (ev.ended) dropTact();
@@ -13263,7 +13296,7 @@ var ANY = new RegExp(String.raw`${SLUG}|(?<![\w/])r\d+(?!\w)`, "gu");
 var PROSE = new RegExp("^[—–\\-:.(]*\\s*(?!r\\d)\\p{L}", "u");
 
 // js/shared/cover.ts
-function formOf2(pairs, cover = COVER) {
+function formOf3(pairs, cover = COVER) {
   const W9 = words(ROOT_SEAT);
   const listed = (keys) => keys.map((k) => `'${k}'`).join(", ");
   const found = formsIn(pairs, cover);
@@ -13288,7 +13321,7 @@ function contractOf(text5, cover = COVER) {
     );
   });
   if (pairs) {
-    const form = formOf2(pairs, cover);
+    const form = formOf3(pairs, cover);
     const count = Object.values(cover.forms).filter(
       (f) => pairs.has(f.graph) || pairs.has(f.role)
     ).length;
@@ -13692,9 +13725,14 @@ function bridgeRuntime() {
   return { bin: process.execPath, env: process.env };
 }
 
+// js/shared/orchestra-folder.ts
+var ORCHESTRA_WORKTREE_RE = new RegExp(
+  String.raw`(?:^|[/\\])(?:\.worktrees[/\\]orchestra-[^/\\]+|${RUNTIME_PREFIX}-[a-f0-9-]{36})(?:[/\\]|$)`,
+  "i"
+);
+
 // js/shared/memory-hook-spawn.ts
 var defaultAuthDir4 = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join26(homedir8(), HOME_DIR);
-var ORCHESTRA_WORKTREE_RE = /(?:^|[/\\])\.worktrees[/\\]orchestra-[^/\\]+(?:[/\\]|$)/i;
 var STAND_TOOL2 = tool("stand");
 function readBytesAt(path2, start, len) {
   const buf = Buffer.alloc(len);
@@ -14894,7 +14932,7 @@ var callVia = (b, ctx, seats2) => async (name, args) => textOrThrow(
 );
 function setupBridge(pi, onChannel, onListed = () => {
 }) {
-  const W9 = words(PI), P4 = words(PLUGIN);
+  const W9 = words(PI), P5 = words(PLUGIN);
   let bridge = null;
   const offByUs = /* @__PURE__ */ new Set(), known2 = /* @__PURE__ */ new Set();
   let notify2 = () => {
@@ -14917,10 +14955,10 @@ function setupBridge(pi, onChannel, onListed = () => {
     tellHomeBridge(notify2);
     const found = findBridge();
     if (!found.path) {
-      notify2(P4.noBridge(found.tried.join(", ")), "error");
+      notify2(P5.noBridge(found.tried.join(", ")), "error");
       return;
     }
-    const profile = bbProfile(process.cwd(), (m) => notify2(P4.profileUnread(m), "warning"));
+    const profile = bbProfile(process.cwd(), (m) => notify2(P5.profileUnread(m), "warning"));
     const caps = profile ?? activeCapabilities();
     const spawnArgs = caps && !args.includes("--capabilities") ? [...args, "--capabilities", caps] : args;
     const env = {
@@ -14931,7 +14969,7 @@ function setupBridge(pi, onChannel, onListed = () => {
     };
     const b = new Bridge(
       found.path,
-      (line) => notify2(P4.bridgeLine(line), "info"),
+      (line) => notify2(P5.bridgeLine(line), "info"),
       (method2, params) => {
         if (method2 === "notifications/message" && params?.logger === LOGGERS.channel) {
           const name = params?.data?.kind === "held" ? params?.data?.place?.name : null;
@@ -15083,7 +15121,7 @@ function setupBridge(pi, onChannel, onListed = () => {
         notify2(W9.serverChanged(fresh.length), "info");
       } catch (e) {
         if (bridge !== from) return;
-        notify2(P4.relistFailed(e.message), "warning");
+        notify2(P5.relistFailed(e.message), "warning");
       } finally {
         relisting = false;
         if (relistQueued && bridge === from) {
@@ -15111,7 +15149,7 @@ function setupBridge(pi, onChannel, onListed = () => {
   }
   let raising = Promise.resolve();
   const raiseLoud = (args = []) => raise(args).catch((e) => {
-    notify2(P4.notRaised(e.message), "error");
+    notify2(P5.notRaised(e.message), "error");
     bridge?.stop();
     bridge = null;
   });
