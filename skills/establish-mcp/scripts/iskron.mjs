@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.47.0";
+var VERSION = "8.47.1";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -10787,6 +10787,10 @@ var Door = class {
   get ownsSocket() {
     return !!this.stamps.sock && stampOf(this.socketPath) === this.stamps.sock;
   }
+  get superseded() {
+    const now2 = stampOf(keyFilePathOf(this.authDir, this.key));
+    return !!this.stamps.key && !!now2 && now2 !== this.stamps.key;
+  }
   push(raw, frame2) {
     this.ring.push({ raw, frame: frame2 });
     if (this.ring.length > RING) this.ring.shift();
@@ -20856,10 +20860,18 @@ async function settleParks(runs) {
     }
   }
 }
-function parkGone(r) {
+async function parkGone(r) {
   const park2 = r.dsh || r.bb ? parkOf(r.standing_id) : void 0;
   if (park2 && !park2.gone) touchPark(park2.standing);
   if (!park2?.gone || !r.standing_id || !r.dormant) return null;
+  if (park2.gone === "evicted") {
+    const returned2 = await localSocketAlive(localSocketPathOf(park2.key));
+    if (parkOf(r.standing_id) !== park2) return null;
+    if (returned2) {
+      unpark(r.standing_id, "its session returned to it", false);
+      return null;
+    }
+  }
   const words3 = unpark(r.standing_id, "its hold ended", park2.gone !== "dropped");
   if (park2.gone === "dropped") {
     if (words3) r.dormant = { ...r.dormant, seat_words: (r.dormant.seat_words ?? 0) + words3 };
@@ -25127,10 +25139,11 @@ function closeRun(why, handover, now2 = false, event = null, by2 = null) {
     const closing = (!handover || CFG.satellite) && !paused;
     const spent = closing || paused ? usagePlace() : null;
     const key3 = H.currentKey;
-    const heir = now2 || CFG.satellite || paused || handover ? null : heirOf(key3);
-    const park2 = !heir && !now2 && !CFG.satellite && !paused && !handover && !awayAnnounced() && parkable() && parkHeld();
+    const replaced = !now2 && !CFG.satellite && !paused && !handover && H.door?.superseded;
+    const heir = now2 || CFG.satellite || paused || handover || replaced ? null : heirOf(key3);
+    const park2 = !replaced && !heir && !now2 && !CFG.satellite && !paused && !handover && !awayAnnounced() && parkable() && parkHeld();
     if (park2) log(`${why}: the seat parked: its run or bb thread sleeps (#13573, #14829)`);
-    const restart = !now2 && !!bbThread() && !park2;
+    const restart = !now2 && !replaced && !!bbThread() && !park2;
     if (restart && !CFG.satellite && !handover)
       log(
         `${why} under bb thread ${bbThread()} without the harness's end — a transport restart, the seat is kept`
@@ -25139,15 +25152,15 @@ function closeRun(why, handover, now2 = false, event = null, by2 = null) {
     const mortal = !CFG.satellite && !paused && !handover && !away && !seatless() && !park2;
     R5.late = mortal && !now2 ? "window" : (CFG.satellite || mortal) && !paused ? "now" : "hold";
     const dying = mortal && !!H.currentKey;
-    const own2 = dying ? ownPlaces() : [];
+    const own2 = dying ? ownPlaces().filter((s2) => !replaced || seatKeyOf(s2) !== key3) : [];
     const ids = new Map(own2.map((s2) => [seatKeyOf(s2), standingIdIn(s2.realm)]));
     R5.ids = [...satIds.values(), ...ids.values()].filter((id2) => !!id2);
     const socket = own2[0] && own2[0] === state.standing ? H.currentUrl : null;
     const ended4 = dying && now2;
     const waits = restart && !heir && !CFG.satellite && !handover && !paused && !seatless() && state.standing ? H.currentUrl : null;
-    if (!CFG.satellite) keepHoldRecord();
+    if (!CFG.satellite && !replaced) keepHoldRecord();
     const eras = new Map(own2.map((s2) => [seatKeyOf(s2), recordAt(seatKeyOf(s2))]));
-    const line3 = addr && closing ? leavingLine(addr.url) : "none";
+    const line3 = addr && closing && !replaced ? leavingLine(addr.url) : "none";
     releaseStanding(why, CFG.satellite && !paused, false, ended4, paused, R5.late === "now");
     if (heir && key3) passTo(heir, key3, resumeByOrigin);
     if (paused) R5.held = { places, addr };
@@ -25156,7 +25169,7 @@ function closeRun(why, handover, now2 = false, event = null, by2 = null) {
     let end = paused ? { failed: [], revoked: [], probably: [] } : await endSatellite(places, satSocket, event ?? "subagent_ended", satIds);
     if (CFG.satellite && !paused)
       releaseSatelliteClaims(end.failed.length > 0 || end.probably.length > 0);
-    const status3 = addr?.url ?? null;
+    const status3 = replaced ? null : addr?.url ?? null;
     const free2 = ended4 ? await notHeldAgain(own2, eras) : own2;
     let left4 = own2;
     if (ended4) {
@@ -38529,7 +38542,7 @@ async function stepSleeps(authDir, base, token, runs, cards2, gone, now2 = Date.
       out8.push(w3().leadRow(r.realm, r.room, r.invite, r.why));
       continue;
     }
-    const byHand = parkGone(r);
+    const byHand = await parkGone(r);
     if (byHand) {
       r.state = "ended";
       r.why = byHand;

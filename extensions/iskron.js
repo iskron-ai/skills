@@ -451,7 +451,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.47.0";
+var VERSION = "8.47.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -7465,6 +7465,10 @@ var Door = class {
   /** The socket at the path is this door's, not one a successor laid over it. */
   get ownsSocket() {
     return !!this.stamps.sock && stampOf(this.socketPath) === this.stamps.sock;
+  }
+  get superseded() {
+    const now2 = stampOf(keyFilePathOf(this.authDir, this.key));
+    return !!this.stamps.key && !!now2 && now2 !== this.stamps.key;
   }
   push(raw, frame) {
     this.ring.push({ raw, frame });

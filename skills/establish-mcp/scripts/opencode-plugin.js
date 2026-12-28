@@ -456,7 +456,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.47.0";
+var VERSION = "8.47.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -6208,6 +6208,11 @@ var entryOf2 = (e) => ({
   } : {}
 });
 
+// js/opencode/shared-server.ts
+function sharedServer(argv = process.argv) {
+  return argv.includes("serve") && argv.includes("--service");
+}
+
 // js/opencode/marker.ts
 var ownSeat = (p) => p?.name && p.realm && p.karta ? { realm: p.realm, karta: String(p.karta), name: p.name } : null;
 var PREFIX2 = "opencode-lost";
@@ -6216,8 +6221,9 @@ var START_SLACK_MS = 1e3;
 var hash = (s) => createHash5("sha256").update(s).digest("hex").slice(0, 12);
 var tagOf = (home) => home ? hash(`${home.directory}\0${home.workspace ?? ""}`) : "any";
 var tagIn = (f) => /^opencode-lost\.@([^.]+)\./.exec(f)?.[1] ?? null;
+var markerPid = (f) => Number(/\.(\d+)\.[^.]+\.json$/.exec(f)?.[1]);
 var otherLive = (f, path2) => {
-  const pid = Number(/\.(\d+)\.[^.]+\.json$/.exec(f)?.[1]);
+  const pid = markerPid(f);
   if (!pid || pid === process.pid) return false;
   const started = processStart(pid);
   if (started === null) return false;
@@ -6296,12 +6302,15 @@ function takeLostMarker(authDir2, home) {
     return null;
   }
   const mine = tagOf(home);
+  const bb = process.env.BB_THREAD_ID?.trim() && !process.env.OPENCODE_SESSION_ID?.trim() && !sharedServer();
+  const previous = /* @__PURE__ */ new Set();
   const read5 = [];
   for (const f of files) {
     const tag = tagIn(f);
     if (tag !== null && tag !== mine) continue;
     if (otherLive(f, join16(authDir2, f))) continue;
     const lost = readOwn(join16(authDir2, f), tag, home);
+    if (lost && bb && markerPid(f) !== process.pid) previous.add(lost);
     if (lost) read5.push({ tagged: tag !== null, lost });
   }
   const eraOf2 = (e, lost) => e.stoodAt ?? (Date.parse(lost.at) || 0);
@@ -6318,13 +6327,15 @@ function takeLostMarker(authDir2, home) {
   }
   for (const { e, lost } of best.values()) {
     if (lost.at > at4) at4 = lost.at;
-    entries2.push(entryOf2(e));
+    const entry = entryOf2(e);
+    if (previous.has(lost) && !entry.child && !entry.moved) entry.waitForTurn = true;
+    entries2.push(entry);
   }
   if (!entries2.length) return null;
   const when = new Date(at4);
   const hhmm = Number.isNaN(when.getTime()) ? at4 : when.toTimeString().slice(0, 5);
   const word2 = (of) => {
-    const where = of.filter((e) => !e.child && !e.moved).map((e) => e.key ?? e.dir ?? e.session).join(", ");
+    const where = of.filter((e) => !e.child && !e.moved && !e.waitForTurn).map((e) => e.key ?? e.dir ?? e.session).join(", ");
     return where ? words(OPENCODE_KEEP).lostWord(hhmm, where) : null;
   };
   return {
@@ -9854,6 +9865,10 @@ var Door = class {
   /** The socket at the path is this door's, not one a successor laid over it. */
   get ownsSocket() {
     return !!this.stamps.sock && stampOf(this.socketPath) === this.stamps.sock;
+  }
+  get superseded() {
+    const now2 = stampOf(keyFilePathOf(this.authDir, this.key));
+    return !!this.stamps.key && !!now2 && now2 !== this.stamps.key;
   }
   push(raw, frame) {
     this.ring.push({ raw, frame });
@@ -15530,7 +15545,7 @@ function createKeeper(doors3) {
       const seen2 = /* @__PURE__ */ new Set();
       for (const e of entries2) {
         if (stopped) break;
-        if (e.child || !e.session || seen2.has(e.session)) continue;
+        if (e.child || e.waitForTurn || !e.session || seen2.has(e.session)) continue;
         seen2.add(e.session);
         if (doors3.ended(e.session) || !await doors3.exists(e.session) || doors3.ended(e.session))
           continue;
@@ -17725,11 +17740,6 @@ async function inSlot(slot2, call2) {
     slot2.busy--;
     slot2.lastCall = Date.now();
   }
-}
-
-// js/opencode/shared-server.ts
-function sharedServer(argv = process.argv) {
-  return argv.includes("serve") && argv.includes("--service");
 }
 
 // js/opencode/spawnslot.ts
