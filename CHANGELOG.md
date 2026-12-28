@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.47.0](https://github.com/iskron-ai/skills/compare/v8.46.4...v8.47.0) (2026-12-28)
+
+
+### Features
+
+* **onboarding:** verify first project context and report folder entry via MCP ([#1219](https://github.com/iskron-ai/skills/issues/1219)) ([5da0a43](https://github.com/iskron-ai/skills/commit/5da0a4317e250791b6fb96866b03405542f405d8))
+
+
+### Bug Fixes
+
+* **bridge:** judge no_realm by the session's folder on a shared OpenCode server ([#1222](https://github.com/iskron-ai/skills/issues/1222)) ([d7a98b9](https://github.com/iskron-ai/skills/commit/d7a98b987a14a77264751b466920f892f669b3e4))
+* **bridge:** remember the OpenCode session directory before the first graph list ([#1223](https://github.com/iskron-ai/skills/issues/1223)) ([6885074](https://github.com/iskron-ai/skills/commit/6885074cc7960c39f5bb1bac0d6a03d9bb332b6a))
+* **bridge:** восстановить подписку спящего запуска после обрыва mux ([#1218](https://github.com/iskron-ai/skills/issues/1218)) ([b659ee3](https://github.com/iskron-ai/skills/commit/b659ee30b4c115df013d3d7f772ed6435df284d2))
+
 ## [8.46.4](https://github.com/iskron-ai/skills/compare/v8.46.3...v8.46.4) (2026-12-27)
 
 
