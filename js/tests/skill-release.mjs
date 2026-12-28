@@ -208,6 +208,8 @@ export function cli(home, source, args, extra = {}) {
     ...process.env,
     ...source.env,
     ...homeEnv(home),
+    PATH: join(home, "bin"),
+    ISKRON_DOCTOR_APPS: "",
     ISKRON_BRIDGE_LANG: "en",
     ...extra,
   };

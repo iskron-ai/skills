@@ -331,6 +331,32 @@ function assertSeen(root, path, link) {
   else assert.equal(readlinkSync(path), link);
 }
 
+scene("layout: clients before first run and link-only repairs", "5.1.0", async (s) => {
+  const bin = join(s.home, "bin");
+  const env = { PATH: bin, ISKRON_DOCTOR_APPS: "" };
+  mkdirSync(bin);
+  await install(s.home, s.source, env);
+  for (const cmd of ["agy", "cursor", "windsurf"]) writeFileSync(join(bin, cmd), "");
+  const repair = await install(s.home, s.source, env);
+  assert.equal(repair.json.updated, true, repair.out);
+  assert.deepEqual(repair.json.written, []);
+  for (const dir of [".gemini/config", ".cursor", ".codeium/windsurf"])
+    assert.deepEqual(readdirSync(join(s.home, dir, "skills")).sort(), A.names);
+  assert.equal((await install(s.home, s.source, env)).json.updated, false);
+  rmSync(join(s.home, ".cursor/skills/entry"), { recursive: true });
+  assert.equal((await install(s.home, s.source, env)).json.updated, true);
+});
+
+scene("layout: never create first-run directories through a symlink", "5.1.0", async (s) => {
+  if (WIN) return;
+  const outside = join(s.home, "elsewhere");
+  mkdirSync(outside);
+  symlinkSync(outside, join(s.home, ".gemini"));
+  write(join(s.home, "bin", "agy"), "fake");
+  assert.equal((await install(s.home, s.source)).code, 0);
+  assert.deepEqual(readdirSync(outside), []);
+});
+
 scene("layout: a harness without the shared root gets links, others none", "5.1.0", async (s) => {
   for (const d of [".gemini/config", ".claude", ".codex", ".pi/agent"])
     mkdirSync(join(s.home, d), { recursive: true });
