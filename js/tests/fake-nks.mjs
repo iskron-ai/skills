@@ -582,6 +582,11 @@ export async function startFakeNks(opts = {}) {
     // Службу спрашивают о версии, когда сокет рвут: отвечает — служба жива.
     // Молчит по умолчанию (404), как на выкатке; /control {versionUp:true} её поднимает.
     if (p === "/api/version") {
+      if (
+        req.headers["x-nks-public-addresses"] === "public-addresses-v1" &&
+        req.headers["cache-control"] === "no-cache, no-store"
+      )
+        return json(res, 200, { version: "fake-9", public_addresses: "public-addresses-v1" });
       return st.versionUp ? json(res, 200, { version: "fake-9" }) : json(res, 404, {});
     }
     if (p === "/api/people/v1/whoami" && req.method === "GET") {
@@ -1526,7 +1531,7 @@ export async function startFakeNks(opts = {}) {
           return res.end("session expired");
         }
         // Молча открытая новая сессия: вызов исполняется в ней, её id едет в ответе.
-        sid = token("session");
+        sid = `sess_${b64url(randomBytes(32))}`;
         st.sessions.add(sid);
         st.sessionTokens.set(sid, bearer);
         extra["mcp-session-id"] = sid;
@@ -1567,7 +1572,7 @@ export async function startFakeNks(opts = {}) {
         st.initAsked = "iskron/structured" in (msg.params?.capabilities?.experimental ?? {});
         const caps = capsOpen(st, req, msg);
         if (caps.refuse) return json(res, caps.refuse.status, caps.refuse.body);
-        const fresh = token("session");
+        const fresh = `sess_${b64url(randomBytes(32))}`;
         if (caps.groups) st.sessionCaps.set(fresh, caps.groups);
         if (st.initAsked) st.realmStructuredSessions.add(fresh);
         if ("iskron/hints" in (msg.params?.capabilities?.experimental ?? {}))

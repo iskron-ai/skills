@@ -5,12 +5,14 @@ import { test } from "node:test";
 
 import { spawnReceipt } from "../shared/spawned-for.ts";
 
-const ROOM = "201b813e-a41d-42c7-b869-a70e032c85e8";
-const pair = { invite: 12, room: ROOM };
+const pair = { realm: "r5", invite: 12, room: 42 };
 const seat = (name, id, spawned_for) => ({
-  seat_id: id,
+  realm: "r5",
+  standing_seq: Number(id.slice(1)),
+  channel_seq: 9,
+  holder_gen: 2,
   standing: `@alari:${name}`,
-  ...(spawned_for && { spawned_for }),
+  ...(spawned_for && { spawned_for: { room: spawned_for.room, invite: spawned_for.invite } }),
 });
 const answer = (seats) => ({ action: "register", seats });
 
@@ -20,7 +22,7 @@ test("receipt: a name picks its own seat among the channel's many", () => {
     pair,
     { name: "a.root-y" },
   );
-  assert.deepEqual(got, { seat_id: "s2", standing: "@alari:a.root-y", spawned_for: pair });
+  assert.deepEqual(got, seat("a.root-y", "s2", pair));
 });
 
 test("receipt: a name matching none, two, or a seat without the pair confirms nothing", () => {

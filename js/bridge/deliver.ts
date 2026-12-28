@@ -262,7 +262,7 @@ async function deliverOne(
         hasId && msg.method === "tools/call" && msg.params?.name === tool("channel");
       const takes = onChannel && ["connect", "mint", "register"].includes(String(ch.action));
       if (takes && ch.action === "register" && ch.spawned_for)
-        rememberBasis(ch, parseSpawn(ch.spawned_for));
+        rememberBasis(ch, parseSpawn(ch.spawned_for, ch.realm));
       if (!isMediatorCall(msg) && (await refuseDelegatedMindWrite(msg))) return;
       if (takes && ch.realm != null) ch.realm = await seatRealm(ch.realm);
       else if (onChannel) await resolveAgainstLed(ch.realm);

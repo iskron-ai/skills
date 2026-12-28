@@ -167,7 +167,7 @@ const shellWord = (s: string): string =>
 export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
   ru: {
     usage: () =>
-      "использование: orchestra <on|off|status|step [--dry-run] [--only UUID/номер]|demands> [--realm <граф>]… [--auth-dir <dir>] [--lang en|ru]\nДля --only нужен ровно один --realm; дело задаётся UUID, номер зова — положительным целым.\n" +
+      "использование: orchestra <on|off|status|step [--dry-run] [--only дело/зов]|demands> [--realm <граф>]… [--auth-dir <dir>] [--lang en|ru]\nДля --only нужен ровно один --realm и положительные целые номера дела и записи приглашения.\n" +
       "              orchestra on --launcher <имя> [--model <id>]… [--limit N] [--host <машина>] — описание запускателя в mind, если его нет\n" +
       "              orchestra on --notify <карта|@владелец/граф#карта> — роль, которой одно слово на каждую перемену неполного такта\n" +
       "              orchestra auto <on|off> — поднятые агенты работают без подтверждений либо осторожно; on набирает сам человек в терминале\n",
@@ -328,7 +328,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
   },
   en: {
     usage: () =>
-      "usage: orchestra <on|off|status|step [--dry-run] [--only UUID/invite]|demands> [--realm <graph>]… [--auth-dir <dir>] [--lang en|ru]\n--only requires exactly one --realm, a case UUID and a positive invite number.\n" +
+      "usage: orchestra <on|off|status|step [--dry-run] [--only case/invite]|demands> [--realm <graph>]… [--auth-dir <dir>] [--lang en|ru]\n--only requires exactly one --realm and positive case and invitation entry numbers.\n" +
       "       orchestra on --launcher <name> [--model <id>]… [--limit N] [--host <machine>] — describes the launcher in mind unless one lies there\n" +
       "       orchestra on --notify <karta|@owner/graph#karta> — the role told once per change of an incomplete tact\n" +
       "       orchestra auto <on|off> — raised agents work without confirmations, or carefully; on is typed by the person at a terminal\n",

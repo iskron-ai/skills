@@ -96,6 +96,7 @@ export async function resumeFromDisk(
   const key = keyOf(realm, karta, name);
   const rec = readHoldRecord(key);
   if (!rec) return null;
+  if (!rec.binding || rec.server !== CFG.serverUrl) throw new Error("unconfirmed_channel_transfer");
   if (holdsKey(key)) return null;
   if (anotherLaunch(key, rec, { realm, karta }, sessionOfBridge())) return null;
   const led = ledKey();

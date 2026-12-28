@@ -47,24 +47,29 @@ test("raised: signals and the cursor where the page ended", () => {
 test("case, seat and order views: the fields read, typed", () => {
   assert.deepEqual(caseViewOf({ id: "x", status: "closing" }), { status: "closing" });
   assert.equal(caseViewOf({ status: "wednesday" }), null);
-  assert.deepEqual(standingViewOf({ id: "s", status: "active", model: "m", attrs: {} }), {
-    id: "s",
+  const seat = { realm: "r5", standing_seq: 12, holder_gen: 2 };
+  assert.deepEqual(standingViewOf({ ...seat, status: "active", model: "m", attrs: {} }), {
+    id: "r5/s12",
     status: "active",
     model: "m",
   });
-  assert.equal(standingViewOf({ id: "s", status: "active" }).model, null);
+  assert.equal(standingViewOf({ ...seat, status: "active" }).model, null);
   assert.equal(standingViewOf({ standing_id: "s" }), null);
-  assert.deepEqual(orderViewOf({ id: "o", state: "accepted", idempotent_noop: true }), {
-    id: "o",
-    state: "accepted",
-    idempotent_noop: true,
-  });
+  assert.deepEqual(
+    orderViewOf({ ...seat, order_seq: 7, state: "accepted", idempotent_noop: true }),
+    {
+      id: "r5-o7",
+      state: "accepted",
+      idempotent_noop: true,
+    },
+  );
   assert.equal(orderViewOf({ id: "o" }), null);
 });
 
 test("a read door: a 2xx parsed, not JSON or a refusal — null, the refusal's text the caller's", async (t) => {
   const answers = [
-    [200, JSON.stringify({ status: "open" })],
+    [200, JSON.stringify({ realm: "r5", seq: 42, status: "open" })],
+    [200, JSON.stringify({ realm: "r6", seq: 42, status: "closed" })],
     [200, "not json"],
     [409, JSON.stringify({ errors: [{ rule: "r" }] })],
     [204, ""],
@@ -77,12 +82,14 @@ test("a read door: a 2xx parsed, not JSON or a refusal — null, the refusal's t
   await once(server, "listening");
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
-  assert.deepEqual(await (await caseOf(base, "a", {})).json(), { status: "open" });
-  assert.equal(await (await caseOf(base, "a", {})).json(), null);
-  const refused = await caseOf(base, "a", {});
+  const get = () => caseOf(base, "42", { headers: { "x-nks-realm": "r5" } });
+  assert.deepEqual(await (await get()).json(), { status: "open" });
+  assert.equal(await (await get()).json(), null);
+  assert.equal(await (await get()).json(), null);
+  const refused = await get();
   assert.equal(await refused.json(), null);
   assert.match(await refused.text(), /"rule":"r"/, "the refusal's body is left to the caller");
-  const revoked = await revokeStanding(base, "s", {});
+  const revoked = await revokeStanding(base, "r5/s12", {});
   assert.equal(revoked.status, 204);
   assert.equal(await revoked.json(), null, "the revoke declares no body");
 });

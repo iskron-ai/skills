@@ -24,7 +24,9 @@ for (const mode of [
     Object.assign(f.row, {
       state: "raised",
       harness: "opencode",
-      standing_id: "seat",
+      realm: "r1",
+      standing_id: "r1/s12",
+      holder_gen: 2,
       rooms: 0,
       sat: true,
       terminal: "term",
@@ -43,7 +45,7 @@ for (const mode of [
       }
       if (mode === "410") {
         res.writeHead(410);
-        return res.end("{}");
+        return res.end(JSON.stringify({ errors: [{ rule: "standing_gone" }] }));
       }
       if (mode === "malformed") return res.end("not json");
       const items =
@@ -51,7 +53,9 @@ for (const mode of [
           ? []
           : [
               {
-                id: mode === "foreign" ? "other" : "seat",
+                realm: mode === "foreign" ? "r2" : "r1",
+                standing_seq: 12,
+                holder_gen: 2,
                 ended_at:
                   mode === "live" ? null : mode === "bad-date" ? "invalid" : "2026-11-24T00:00:00Z",
               },
@@ -63,6 +67,7 @@ for (const mode of [
     t.after(() => new Promise((resolve) => server.close(resolve)));
     const runs = readRuns(f.auth);
     const said = await quench(
+      f.auth,
       `http://127.0.0.1:${server.address().port}`,
       "machine",
       runs,
@@ -90,6 +95,6 @@ for (const mode of [
     assert.equal(requests.length, 1);
     assert.equal(requests[0].auth, "Bearer machine");
     assert.equal(requests[0].method, mode === "410" ? "POST" : "GET");
-    if (mode !== "410") assert.equal(requests[0].url, "/places/v1/me/standings?standing=seat");
+    if (mode !== "410") assert.equal(requests[0].url, "/places/v1/me/standings?standing=s12");
   });
 }

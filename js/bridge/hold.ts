@@ -21,6 +21,7 @@ import { isDelivered, redundantCopy } from "./fanout.ts";
 import { unknownType } from "./frametypes.ts";
 import { holdStray, letGo, takeSpool } from "./handoff.ts";
 import { restoreHints } from "./hints.ts";
+import { confirmBinding } from "./hold-binding.ts";
 import { dropOwnHoldRecord, keyOf, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import {
   closeOnDrop,
@@ -200,16 +201,12 @@ export function addPlace(s: Standing): string | null {
 export const standingIdIn = (realm: string): string | null =>
   (extraIn(realm)?.door ?? H.door)?.standingId ?? null;
 
-/**
- * Place id from the register answer (RegisteredSession.standing_id, #5838): frames find
- * the place's door by it, busy finds the place. A new place arrives on the same socket:
- * the service rereads the channel's places on each delivery pass.
- */
-export function noteStandingId(realm: string, id: string | null): void {
+/** The register receipt names both the place and its current holder. */
+export function noteStandingId(realm: string, id: string | null, gen: number): void {
   const d =
     extraIn(realm)?.door ??
     (state.standing && !otherRealm(realm, state.standing.realm) ? H.door : null);
-  if (d && id) d.standingId = id;
+  if (d && id) Object.assign(d, { standingId: id, holderGen: gen });
 }
 
 const held = (): Place | null =>
@@ -274,6 +271,8 @@ export function holdStanding(url: string, statusUrl?: string | null): string {
   if (url === H.currentUrl && key === H.currentKey && H.holder?.alive) return key;
   // Another name: the old place's record is dropped, else a cwd resume would raise it (#5140); the same place again: places beside stay on the channel (#5838).
   const same = !!H.currentKey && H.currentKey === key;
+  // Ordinary connect has no transfer proof (#15408). Keep the socket and its queue.
+  if (same && H.currentUrl && H.currentUrl !== url) throw new Error("unconfirmed_channel_transfer");
   const previous = same && bbWakePossible(key) ? H.door : null;
   const replay = previous?.unmarkedMessages() ?? [];
   releaseStanding(holdWords().newSocket(), !!H.currentKey && H.currentKey !== key, same);
@@ -424,6 +423,7 @@ function openHolder(url: string, key: string): void {
   H.holder = holdChannel(
     bindAll<HoldOptions>({
       url,
+      confirmHello: (hello) => confirmBinding(key, url, hello),
       onDropped: expectHello,
       onFrame: function onFrame(raw, frame) {
         void Promise.resolve(stampOrigin(frame)).then((full) => {

@@ -10,8 +10,8 @@ const schema = {
   commands: [{ command: "agent launch", flags: ["agent", "worktree", "prompt", "model", "json"] }],
 };
 const row = {
-  realm: "@probe/one",
-  room: "11111111-1111-4111-8111-111111111111",
+  realm: "r1",
+  room_seq: 42,
   invite: 7,
   karta: 9,
   repository: "github.com/probe/one",
@@ -32,7 +32,7 @@ test("Orca recipe only plans argv and never claims a launch or a spawned_for bin
   assert.equal(out.executed, false);
   assert.equal(out.launch_verified, false);
   assert.equal(out.dry_run, true);
-  assert.deepEqual(out.plans[0].spawned_for, { invite: 7, room: row.room });
+  assert.deepEqual(out.plans[0].spawned_for, { invite: 7, room: row.room_seq });
   assert.equal(out.plans[0].argv[5], "path:/probe/path with spaces");
   assert.ok(!out.plans[0].argv.includes("--dry-run"), "Orca launch has no such flag");
 });
@@ -44,11 +44,11 @@ test("Orca plan carries the complete claim opening the one-line prompt", () => {
   // One line (#9969): a multi-line --prompt the terminal turns into a paste that is never sent.
   assert.ok(!/[\r\n]/.test(prompt), prompt);
   const spawn = firstLineSpawn(prompt);
-  assert.deepEqual(spawn?.pair, { invite: row.invite, room: row.room });
+  assert.deepEqual(spawn?.pair, { realm: "r1", invite: row.invite, room: row.room_seq });
   assert.ok(spawn.rest.length > 0, "the brief follows on the same line");
   // No start line and no second stand: the root already took the seat by the spawned_for pair.
   assert.doesNotMatch(spawn.rest, /(^|\s)start |[Cc]onfirm|iskron_stand/, spawn.rest);
-  assert.ok(spawn.rest.includes(`room="${row.room}")`), spawn.rest);
+  assert.ok(spawn.rest.includes(`room="№${row.room_seq}")`), spawn.rest);
   assert.equal(out.launch_verified, false);
 });
 
@@ -60,10 +60,25 @@ test("Orca recipe refuses incomplete, ambiguous, unmapped and schema-incompatibl
     [snapshot, [{ ...mapping[0], worktree: "relative" }], schema],
     [snapshot, mapping, { commands: [] }],
     [{ ...snapshot, start: [row, row] }, mapping, schema],
+    [{ ...snapshot, start: [{ ...row, room_seq: 0 }] }, mapping, schema],
+    [{ ...snapshot, start: [{ ...row, room_seq: "42" }] }, mapping, schema],
     [{ ...snapshot, start: [{ ...row, room: "3951" }] }, mapping, schema],
     [{ ...snapshot, start: [{ ...row, realm: `@${"x".repeat(200)}/graph` }] }, mapping, schema],
   ])
     assert.throws(() => plan(s, m, c, "1.4.242"));
+});
+
+test("the same pair in another graph identifies a different launch", () => {
+  const { plans } = plan(
+    { ...snapshot, start: [row, { ...row, realm: "r2" }] },
+    mapping,
+    schema,
+    "1.4.242",
+  );
+  assert.deepEqual(
+    plans.map((p) => p.realm),
+    ["r1", "r2"],
+  );
 });
 
 test("Orca recipe names a refused row and rejects an unobserved CLI version", () => {

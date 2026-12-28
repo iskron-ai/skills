@@ -30,9 +30,10 @@ export function plan(snapshot, mappings, schema, version) {
       const worktree = text(m.worktree);
       if (!isAbsolute(worktree)) throw new Error("worktree mapping must be an absolute path");
       const realm = text(row.realm);
-      const room = text(row.room);
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(room))
-        throw new Error("the invitation requires its room UUID, not a case number");
+      const room = row.room_seq;
+      if (!/^r[1-9]\d*$/.test(realm) || !Number.isSafeInteger(Number(realm.slice(1))) ||
+          !Number.isSafeInteger(room) || room <= 0 || "room" in row || "room_id" in row)
+        throw new Error("invalid graph or case number");
       if (!Number.isSafeInteger(row.karta) || row.karta <= 0 || !Number.isSafeInteger(row.invite) || row.invite <= 0)
         throw new Error("invalid role or invite");
       const key = JSON.stringify([realm, room, row.invite]);
@@ -42,11 +43,11 @@ export function plan(snapshot, mappings, schema, version) {
       // The pair and a short brief on one line (#9969): a multi-line or long --prompt the
       // terminal turns into a paste that is never sent (#9966). The root takes the seat by the
       // spawned_for pair; the brief never asks for a second stand (№4050 [55]).
-      const prompt = `iskron/spawned_for: ${JSON.stringify(spawnedFor)} ` +
-        `First: iskron_case(action="join", realm="${realm}", room="${room}").`;
+      const prompt = `iskron/spawned_for: ${JSON.stringify({ realm, spawned_for: spawnedFor })} ` +
+        `First: iskron_case(action="join", realm="${realm}", room="№${room}").`;
       if (prompt.length > BRIEF_MAX) throw new Error("the one-line brief is past the paste limit");
       return {
-        repository, spawned_for: spawnedFor,
+        repository, realm, spawned_for: spawnedFor,
         command: "orca",
         argv: ["agent", "launch", "--agent", text(m.agent), "--worktree", `path:${worktree}`,
           "--model", text(m.model), "--prompt", prompt, "--json"],
