@@ -6,7 +6,7 @@ import { launchBb } from "./orchestra-bb-proc.ts";
 import { launchBridged } from "./orchestra-headless-run.ts";
 import type { Launcher } from "./orchestra-launchers.ts";
 import { AUTO_WITHDRAWN } from "./orchestra-modes.ts";
-import { launchArgv, orcaLaunch } from "./orchestra-orca.ts";
+import { launchArgv, orcaLaunch, run as orca } from "./orchestra-orca.ts";
 import { bindTerminal } from "./orchestra-orca-bind.ts";
 import { orcaSeesTree } from "./orchestra-orca-seen.ts";
 import { type LaunchPass, OUTSIDE_DEFAULT } from "./orchestra-pass.ts";
@@ -66,6 +66,13 @@ export async function launchAdmitted(
       bridged,
       homeLine(own, run) + words(ORCHESTRA).dshBrief(run.realm, run.karta, run.room, narrow),
     );
+  if (run.tree?.temporary && !run.relaunch) {
+    const registered = await orca(
+      ["repo", "add", "--kind", "folder", "--path", run.worktree, "--json"],
+      10_000,
+    );
+    if (registered.code !== 0) return refuseRun(authDir, runs, key, "orca_folder_unavailable");
+  }
   if (exec) {
     let outcome: string;
     try {
@@ -80,6 +87,7 @@ export async function launchAdmitted(
     if (outcome === OUTSIDE_DEFAULT || outcome === AUTO_WITHDRAWN)
       return unlaunched(authDir, runs, key, outcome, undefined, false);
     if (!run.exec || run.state === "refused") {
+      if (!run.exec && run.tree?.temporary) return refuseRun(authDir, runs, key, outcome);
       // Failed preflight cannot certify ownership of the tree for removal.
       run.state = "refused";
       run.why = outcome;

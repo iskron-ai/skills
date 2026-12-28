@@ -213,6 +213,11 @@ if (argv[0] === "--worker") {
     "Cannot connect to BB server. Ensure it is running and BB_SERVER_URL is correct.: fetch failed: other side closed\n",
   );
   process.exit(1);
+} else if (argv[0] === "project" && argv[1] === "create") {
+  const path = flagOf(argv, "--root");
+  recordCall({ cmd: "project create", path });
+  writeFileSync(`${stateFile}.project`, path);
+  process.stdout.write(JSON.stringify({ id: "proj_empty" }));
 } else if (argv[0] === "project" && argv[1] === "list") {
   const source = process.env.FAKE_BB_SOURCE;
   const repoUrl = process.env.FAKE_BB_REPO_URL || "https://github.com/probe/one.git";
@@ -228,7 +233,13 @@ if (argv[0] === "--worker") {
       ]
     : [];
   recordCall({ cmd: "project list" });
-  process.stdout.write(JSON.stringify(control.projects ?? projects) + "\n");
+  const list = control.projects ?? projects;
+  if (existsSync(`${stateFile}.project`))
+    list.push({
+      id: "proj_empty",
+      sources: [{ hostId: "local", path: readFileSync(`${stateFile}.project`, "utf8") }],
+    });
+  process.stdout.write(JSON.stringify(list) + "\n");
 } else if (argv[0] === "provider" && argv[1] === "list") {
   // `bb provider list --json` of 0.52.0: a bare array; an uninstalled harness is available: false.
   recordCall({ cmd: "provider list" });

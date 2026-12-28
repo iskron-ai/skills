@@ -119,7 +119,7 @@ test("raise: without a matching launcher, harness, model or checkout nothing is 
     invite(3, { ...GOOD, harness: "claude" }),
     invite(4, { ...GOOD, model: "other/model" }),
     invite(5, GOOD, "github.com/probe/unmapped"),
-    invite(6, GOOD, null),
+    invite(6, GOOD, " "),
     invite(7, { ...GOOD, harness: "" }),
   ]);
   const r = await o.step();
@@ -542,12 +542,17 @@ test("raise: a home raises its role even when the call names no repository", asy
   );
 });
 
-test("raise: a call with no repository and no home is still no_checkout", async (t) => {
+test("raise: no repository or home registers a temporary folder with Orca", async (t) => {
   const o = await leading(t);
   await o.queue([invite(9, GOOD, null)]);
+  const plan = await cli(o.dir, ["step", "--dry-run"]);
+  assert.match(plan.out, /\/tmp\/iskron-/, plan.out);
   const r = await o.step();
-  assert.match(r.out, /invite 9: no_checkout/, r.out);
-  assert.equal(o.launches().length, 0);
+  assert.match(r.out, /invite 9: launched/, r.out);
+  const path = o.runs()[`${REALM}|${ROOM}|9`].worktree;
+  assert.ok(path.startsWith(join(realpathSync("/tmp"), "iskron-")));
+  t.after(() => rmSync(path, { recursive: true, force: true }));
+  assert.ok(o.launches()[0].includes(`path:${path}`));
 });
 
 test("raise: a home of another role leaves the cover's refusal standing", async (t) => {
