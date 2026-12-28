@@ -3457,6 +3457,33 @@ const callsIn = (file) =>
     .filter(Boolean)
     .map((l) => JSON.parse(l));
 
+test("BB restart: only the current turn returns the seat, even when the previous session still exists", async () => {
+  await heldThenStopped("bb-return");
+  const [file] = lostMarkers();
+  renameSync(file, file.replace(`.${process.pid}.`, ".99999999."));
+  const calls = join(SANDBOX, "bb-return.calls");
+  writeFileSync(calls, "");
+  const b = bridgeEnv("bb-return", { BB_THREAD_ID: "thr_return", FB_CALLS: calls });
+  const location = { directory: "/work/held" };
+  const next = await plugin(b.env, {
+    keepMarker: true,
+    sessions: ["s-held", "s-current"].map((id) => ({ id, location })),
+  });
+  try {
+    await serverTools(next);
+    await next.call("iskron_channel", { action: "status" }, "s-current");
+    const returns = () => callsIn(calls).filter((c) => c.name === "iskron/resume");
+    assert.deepEqual(
+      returns().map((c) => c.arguments.session),
+      ["s-current"],
+    );
+    await next.call("iskron_channel", { action: "status" }, "s-held");
+    assert.equal(returns().at(-1).arguments.key, "proba--931--nks-dev");
+  } finally {
+    await next.stop();
+  }
+});
+
 test("the place of a lost marker comes back at once, without a call of the agent, into the session that held it", async () => {
   await heldThenStopped("eager");
   const calls = join(SANDBOX, "eager.calls");
