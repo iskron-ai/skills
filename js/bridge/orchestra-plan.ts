@@ -13,7 +13,7 @@ import { inheritsAuto } from "./orchestra-auto-inherit.ts";
 import { bbBin } from "./orchestra-bb.ts";
 import { cloneTarget } from "./orchestra-clone.ts";
 import { runtimeOver, specOf } from "./orchestra-cloning.ts";
-import { readDemands } from "./orchestra-demands.ts";
+import { readLaunchDemands } from "./orchestra-demands.ts";
 import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { dshReady } from "./orchestra-dsh.ts";
 import { headlessReady } from "./orchestra-headless.ts";
@@ -93,7 +93,7 @@ async function planResolved(
 ): Promise<OrchestraAnswer> {
   if (!realms.length) return { ok: true, said: w().plan("") };
   const canon = realmCanon(base, token);
-  const demands = await readDemands(base, token, realms, boundary);
+  const demands = await readLaunchDemands(base, token, realms, boundary);
   if (!demands.complete)
     return {
       ok: false,

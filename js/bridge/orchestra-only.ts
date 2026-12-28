@@ -1,7 +1,7 @@
 // A one-shot case/invite selector never rewrites a complete demands snapshot (#8202).
 import { inheritAuto } from "./orchestra-auto-inherit.ts";
 import { bindParents } from "./orchestra-bb-parents.ts";
-import { readDemands } from "./orchestra-demands.ts";
+import { readLaunchDemands } from "./orchestra-demands.ts";
 import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { readLaunchers } from "./orchestra-launchers.ts";
 import { type DefaultScope, OUTSIDE_DEFAULT, outsideDefault } from "./orchestra-pass.ts";
@@ -47,7 +47,7 @@ export async function selectedStep(
   gone?: { gone: boolean },
   seats: SeatHolder[] = [],
 ): Promise<OrchestraAnswer> {
-  const snapshot = await readDemands(base, token, realms, boundary, gone);
+  const snapshot = await readLaunchDemands(base, token, realms, boundary, gone);
   if (!snapshot.complete || !token) return { ok: false, said: "only_snapshot_incomplete" };
   const row = selectInvite(snapshot.start, only);
   if ("code" in row) return { ok: false, said: String(row.code) };

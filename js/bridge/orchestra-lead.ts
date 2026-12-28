@@ -15,7 +15,7 @@ import { registrationDue, registrationUnread } from "./orchestra-autoreg.ts";
 import { bindParents } from "./orchestra-bb-parents.ts";
 import { archiveEndedBb } from "./orchestra-bb-proc.ts";
 import { stepChildren } from "./orchestra-children.ts";
-import { readDemands, type TactInvites } from "./orchestra-demands.ts";
+import { readLaunchDemands, type TactInvites } from "./orchestra-demands.ts";
 import { descriptions, wanted } from "./orchestra-descriptions.ts";
 import { dormantFromEnds, stepDormant } from "./orchestra-dsh-dormant.ts";
 import { foreignStops } from "./orchestra-foreign.ts";
@@ -97,7 +97,7 @@ export function leadAct(
     try {
       const owned: OpenOrder[] = [];
       const read = reads.map((r) => r.realm);
-      const demands = await readDemands(base, token, read, read, undefined, owned, invited);
+      const demands = await readLaunchDemands(base, token, read, read, undefined, owned, invited);
       // A graph's own error holds that graph alone (#8202); an error of no graph — the orders,
       // the connection, the snapshot — or no graph left whole leaves nothing to lead.
       for (const e of demands.errors)

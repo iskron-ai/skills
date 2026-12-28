@@ -1,4 +1,4 @@
-// (граф @nks/nks-dev, узел #15410) Publish before sending. Concurrent attempts read the winner.
+// (graph @nks/nks-dev, node #15410) Publish before sending. Concurrent attempts read the winner.
 import { createHash } from "node:crypto";
 import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

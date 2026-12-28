@@ -1,4 +1,4 @@
-// (граф @nks/nks-dev, узел #15408) Verify the stored identity before admitting a socket.
+// (graph @nks/nks-dev, node #15408) Verify the stored identity before admitting a socket.
 import type { Frame } from "../shared/channel.ts";
 import { heldSeat, positiveSeq, seatKey } from "../shared/public-address.ts";
 import { parseSpawn, sameSpawn } from "../shared/spawned-for.ts";

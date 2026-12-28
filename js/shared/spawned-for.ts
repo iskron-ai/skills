@@ -1,4 +1,4 @@
-// Launch identity (граф @nks/nks-dev, узел #15405).
+// Launch identity (graph @nks/nks-dev, node #15405).
 import { createHash } from "node:crypto";
 
 import { SPAWN_LINE, SPAWNED_FOR } from "../delivery/index.ts";

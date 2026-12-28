@@ -1,4 +1,4 @@
-// (граф @nks/nks-dev, узел #15406) A short frame blocks only its own subscription.
+// (graph @nks/nks-dev, node #15406) A short frame blocks only its own subscription.
 import type { Frame } from "../shared/channel.ts";
 import { completeMessage, shortMessage } from "../shared/complete-message.ts";
 import { deliveryKey } from "../shared/public-address.ts";

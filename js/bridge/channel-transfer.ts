@@ -1,4 +1,4 @@
-// (граф @nks/nks-dev, узел #15408) One seat, on the old bound session. No socket secrets.
+// (graph @nks/nks-dev, node #15408) One seat, on the old bound session. No socket secrets.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -124,6 +124,7 @@ export async function prepareTransfer(ctx: Transfer) {
   if (readFileSync(path, "utf8") !== saved) return refuse();
   return {
     path,
+    proof,
     accepts: (hello: Record<string, unknown>, from: string) =>
       from === destination &&
       allowed() &&

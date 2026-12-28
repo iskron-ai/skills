@@ -1,4 +1,4 @@
-// (граф @nks/nks-dev, узел #15406) The socket and dispatcher read the same delivery.
+// (graph @nks/nks-dev, node #15406) The socket and dispatcher read the same delivery.
 import { fullMessage } from "./api/channel.ts";
 import type { Frame } from "./channel.ts";
 import { addressed, caseAddress, deliveryKey, positiveSeq, seatKey } from "./public-address.ts";

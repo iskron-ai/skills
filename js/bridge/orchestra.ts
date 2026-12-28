@@ -226,10 +226,7 @@ export function orchestraServe(authDir: string, net?: OrchestraNet): OrchestraSe
       return {
         ok: demands.complete,
         said: "",
-        demands: {
-          ...demands,
-          start: demands.start.map(({ room, ...row }) => ({ ...row, room_seq: Number(room) })),
-        },
+        demands,
       };
     }
     if (op === "on" || op === "off") return switchOrchestra(authDir, net, op, realms, extra);

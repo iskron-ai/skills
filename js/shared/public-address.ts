@@ -1,4 +1,4 @@
-// (граф @nks/nks-dev, узел #15405)
+// (graph @nks/nks-dev, node #15405)
 export const positiveSeq = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 export const publicRealm = (value: unknown): value is string =>

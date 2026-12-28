@@ -39,7 +39,7 @@ export function startRow(v: unknown, realm: string): Row {
   const a = x.attrs == null ? {} : object(x.attrs);
   return {
     realm: graph,
-    room: String(seq(x.room_seq)),
+    room_seq: seq(x.room_seq),
     invite: seq(x.entry_id),
     karta: seq(x.karta_seq),
     // When the call was made: who held its author's address then (orchestra-bb-parents.ts).
