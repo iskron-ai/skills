@@ -190,6 +190,16 @@ if (args[0] === "project" && (args[1] === "list" || args[1] === "setups")) {
   process.stdout.write(JSON.stringify({ ok: true, result }) + "\n");
   process.exit(0);
 }
+// Orca 1.4.312 (#8576): repeated folder adds return the same repo; path: sees it.
+const folder = `${process.env.FAKE_ORCA_LOG}.folder`;
+if (args[0] === "repo" && args[1] === "add") {
+  const path = args[args.indexOf("--path") + 1];
+  if (process.env.FAKE_ORCA_FOLDER_REFUSED || args[args.indexOf("--kind") + 1] !== "folder")
+    refuse("invalid_argument", "folder unavailable");
+  writeFileSync(folder, path);
+  process.stdout.write(JSON.stringify({ ok: true, result: { repo: { path, kind: "folder" } } }));
+  process.exit(0);
+}
 // worktree show — the shape 1.4.258 answered (#9966): the tree at the path as given, kept out
 // of FAKE_ORCA_LOG, each call a line in <log>.shows. FAKE_ORCA_TREE_UNSEEN=N — the first N
 // answer selector_not_found, as right after `git worktree add`; "never" — every one.
@@ -206,6 +216,11 @@ if (args[0] === "worktree" && args[1] === "show") {
   if (unseen === "never" || seen <= Number(unseen) || (hide && existsSync(hide)))
     refuse("selector_not_found", "selector_not_found");
   const path = args[args.indexOf("--worktree") + 1].replace(/^path:/, "");
+  if (
+    process.env.FAKE_ORCA_REQUIRE_FOLDER &&
+    (!existsSync(folder) || readFileSync(folder, "utf8") !== path)
+  )
+    refuse("selector_not_found", "unregistered folder");
   process.stdout.write(JSON.stringify({ ok: true, result: { worktree: { path } } }) + "\n");
   process.exit(0);
 }

@@ -538,13 +538,13 @@ test("clone: without clone in the description nothing is cloned — no_checkout 
   assert.equal(clones(o).length, 0);
 });
 
-test("clone: outside allow, no repository, an odd form or a taken folder — clone_refused, no call", async (t) => {
+test("clone: outside allow, blank repository, an odd form or a taken folder — clone_refused, no call", async (t) => {
   const o = await cloning(t);
   mkdirSync(join(o.dir, "clones", "probe", "taken"), { recursive: true });
   await o.queue([
     invite(1, GOOD, "github.com/stranger/one"),
     invite(2, GOOD, "github.com/probex/one"),
-    invite(3, GOOD, null),
+    invite(3, GOOD, " "),
     invite(4, GOOD, "gitlab.com/probe/sub/one"),
     invite(5, GOOD, "github.com/probe/taken"),
     invite(6, GOOD, "github.com/probe/.."),

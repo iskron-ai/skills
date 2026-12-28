@@ -53,6 +53,7 @@ export const runIdentity = (r: Run): string =>
           r.tree.baseOID,
           r.tree.identity,
           r.tree.incarnation,
+          ...(r.tree.temporary ? [r.tree.temporary] : []),
         ]
       : undefined,
     r.exec

@@ -31,6 +31,7 @@ export async function dshCheckout(
     karta = Number(row.karta);
   const repository = String(row.repository ?? "").trim();
   const home = homeOf(own, realm, karta);
+  if (!home && !repository) return { repository, worktree: "" };
   const stood = await stoodCheckouts(own, realm, repository, canon);
   const worktree = checkoutFor(own, repository, stood, home);
   if (typeof worktree !== "string") return worktree;

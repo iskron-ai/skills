@@ -4,7 +4,7 @@
 // rides `-c mcp_servers.<n>.env.ISKRON_SPAWNED_FOR=`; the thread id comes from thread.started; the
 // launch's mark is `-c <product>_run="…"` (Codex takes an unknown key silently, observed live).
 import assert from "node:assert/strict";
-import { realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -34,12 +34,14 @@ const inviteEntry = (n) => entry(n, "invite", { to_karta_node_id: KARTA });
 const flag = (argv, f) => argv[argv.indexOf(f) + 1];
 const configs = (argv) => argv.flatMap((a, i) => (argv[i - 1] === "-c" ? [a] : []));
 
-async function raised(t, n, env = {}) {
+async function raised(t, n, env = {}, temporary = false) {
   const o = await leadingHeadless(t, "codex", {
     env: { FAKE_HEADLESS_HOLD_MS: "12000", ...env },
     caseRoom: { status: "open", entries: [inviteEntry(n)] },
   });
-  await o.queue([headlessInvite("codex", n)]);
+  const call = headlessInvite("codex", n);
+  if (temporary) call.payload = {};
+  await o.queue([call]);
   const first = await o.step();
   assert.match(first.out, new RegExp(`invite ${n}: launched`), first.out + first.err);
   const seat = await o.seat();
@@ -70,6 +72,7 @@ test("codex: exec --json in the run's tree, the pair in the MCP server's env, th
   const run = o.run(54);
   const [call, ...more] = o.calls();
   assert.equal(more.length, 0);
+  assert.ok(!call.argv.includes("--skip-git-repo-check"));
   assert.deepEqual(call.argv.slice(0, 4), ["exec", "--json", "-m", MODELS.codex]);
   assert.equal(flag(call.argv, "-s"), "workspace-write", "the careful sandbox");
   assert.equal(
@@ -124,6 +127,53 @@ test("codex: turn.completed with an open partial sleeps; a word resumes the same
   assert.ok(configs(again.argv).includes('sandbox_mode="workspace-write"'), again.argv.join(" "));
   assert.equal(again.cwd, first.cwd);
 });
+
+for (const replaced of [false, true])
+  test(`codex temporary: sleep and wake with ${replaced ? "replacement" : "original folder"}`, async (t) => {
+    const n = 74;
+    const o = await raised(t, n, { ISKRON_ORCHESTRA_AUTO: "" }, true);
+    const { worktree: path } = await o.until(n, (r) => r.state === "dormant", 30000);
+    t.after(() => rmSync(path, { recursive: true, force: true }));
+    assert.ok(o.calls()[0].argv.includes("--skip-git-repo-check"));
+    if (replaced) {
+      renameSync(path, `${path}-old`);
+      t.after(() => rmSync(`${path}-old`, { recursive: true, force: true }));
+      mkdirSync(path);
+    }
+    await o.share([entry(n + 1, "said", { to_standing_id: o.seatId })]);
+    const woke = await o.step();
+    if (replaced) {
+      assert.match(woke.out, /tree_identity_unverified/, woke.out);
+      await o.until(n, (r) => r.tree?.state === "retained");
+      assert.equal(o.calls().length, 1);
+      assert.ok(existsSync(path));
+      return;
+    }
+    assert.match(woke.out, /dormant_woken_75, launched/, woke.out);
+    const slept = await o.until(
+      n,
+      (r) => r.state === "dormant" && r.dormant.cursor === n + 1,
+      30000,
+    );
+    const again = o.calls()[1];
+    assert.equal(again.cwd, path);
+    assert.equal(again.argv[1], "resume");
+    assert.ok(again.argv.includes("--skip-git-repo-check"));
+    await o.queue(
+      [],
+      ["left", "idle_due"].map((cause, i) => ({
+        cursor: `idle-${i}`,
+        n: i + 2,
+        cause,
+        rooms: [],
+        standing: slept.standing_id,
+        spawned_for: { invite: n, room: ROOM },
+      })),
+    );
+    await o.step();
+    await o.until(n, (r) => r.state === "ended" && r.tree?.state === "removed");
+    assert.ok(!existsSync(path));
+  });
 
 test("codex: turn.failed with exit 1 is no clean end — no sleep", async (t) => {
   const o = await raised(t, 74, { FAKE_CODEX_MODE: "error", FAKE_HEADLESS_HOLD_MS: "8000" });

@@ -6,6 +6,7 @@
 // or orders cursor written, no stop order. Neither the flag nor the machine's consent is
 // needed: it is the look before switching on. The caller reads Orca's version and schema.
 import { ORCHESTRA, type OrchestraWords } from "../delivery/index.ts";
+import { RUNTIME_PREFIX } from "../delivery/product.ts";
 import { words } from "../shared/lang.ts";
 import { limitedUntil, RATE_LIMIT } from "../shared/provider-limit.ts";
 import { autoPermitted } from "./orchestra-auto.ts";
@@ -192,14 +193,17 @@ async function planResolved(
       refuse(ready.code);
       continue;
     }
-    const got = checkoutFor(
-      own,
-      repository,
-      dsh
-        ? await stoodCheckouts(own, realm, repository, canon)
-        : () => ({ code: offer.bb ? "bb" : ORCA }),
-      home,
-    );
+    const temporary = !home && !repository;
+    const got = temporary
+      ? { code: "temporary" }
+      : checkoutFor(
+          own,
+          repository,
+          dsh
+            ? await stoodCheckouts(own, realm, repository, canon)
+            : () => ({ code: offer.bb ? "bb" : ORCA }),
+          home,
+        );
     if (typeof got === "string") {
       const uncovered = await coverRefusal(got, realm, Number(row.karta), canon, !!home);
       if (uncovered) {
@@ -221,11 +225,13 @@ async function planResolved(
         else if ("code" in c) say(w().planNoClone(c.code));
         else say(w().planClone(c.url, c.destination));
       }
-    } else if (got.code !== "bb") {
+    } else if (!temporary && got.code !== "bb") {
       refuse(got.code);
       continue;
     }
-    const worktree = `<own detached tree of ${repository}>`;
+    const worktree = temporary
+      ? `/tmp/${RUNTIME_PREFIX}-<run>`
+      : `<own detached tree of ${repository}>`;
     const harness = String(row.harness).trim();
     const model = String(row.model).trim();
     runs[key] = {
