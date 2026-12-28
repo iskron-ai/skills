@@ -15,17 +15,18 @@ claude plugin install iskron@iskron
 
 Затем новая сессия Claude Code.
 
-**Codex:**
+**Codex** (сначала создайте каталог настроек):
 
 ```sh
+mkdir -p "${CODEX_HOME:-$HOME/.codex}"
 codex plugin marketplace add https://github.com/iskron-ai/skills
 codex plugin add iskron@iskron
 ```
 
-**pi:**
+**pi** (из доверенного каталога):
 
 ```sh
-pi install git:github.com/iskron-ai/skills
+pi install git:github.com/iskron-ai/skills </dev/null
 ```
 
 **OpenCode, Antigravity, Cursor и другие** — одна строка ставит всё сразу, отдельного шага для скиллов нет; нужен Node 22+, без него она скажет, что поставить. macOS и Linux:
@@ -64,6 +65,6 @@ bb iskron login
 - сами ли запускаются агенты — да, это включено по умолчанию там, где есть чем их запускать: на зов роли из дела, только в графах, где сейчас открыт его агент, только по его зовам и в осторожном режиме: агент может встать и ждать подтверждения. Чтобы не ждал — человек сам набирает в терминале `iskron orchestra auto on`, один раз на всю машину (вернуть — `auto off`). Выключить — `iskron orchestra off`, вернуть — `iskron orchestra on`; отказ помнится. Отказаться сразу при установке — ключ `--no-orchestra`; в bb — сперва установка одной строкой с этим ключом, потом плагин: он ставит сразу и не спрашивает. Orca и pi сами не включаются;
 - как снять — сначала плагин Искрона в самом агенте, иначе он вернёт мост; затем `iskron uninstall`, вместе со входом — `iskron uninstall --purge`. Изменённые им файлы остаются и названы. Команды снятия плагинов — `SETUP.md`, «Обновление и снятие».
 
-Ставил только плагин Claude Code, Codex или pi — команды `iskron` в терминале нет: вместо `iskron` в этих строках пиши `node ~/.iskron-bridge/iskron-bridge.mjs`.
+Ставил только плагин Claude Code, Codex или pi — проверь команду и файл моста по **establish-mcp**, «Первый ход». До первого запуска плагина домашней копии может ещё не быть. Подробные ветки клиентов и снятие — [справочник](https://github.com/iskron-ai/skills/blob/main/SETUP-DETAILS.md).
 
 **Claude Desktop** — одного шага пока нет: путь к графу один — мост поставки, и для Desktop он длиннее. Скажи это прямо и предложи Claude Code в терминале; хочет именно Desktop — веди по `SETUP.md`, ветка Claude Desktop, шагом за шагом. Коннектор по адресу сервера не предлагай: он обходит мост.
