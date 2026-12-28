@@ -52,5 +52,10 @@ test("invitation retains repository and rejects ambiguous launch inputs", () => 
     payload: { holon: { seq: 34, name: "test", repository: "git.example/p/q" } },
   };
   assert.equal(startRow(item, "r5").repository, item.payload.holon.repository);
+  const project = (holon) => startRow({ ...item, payload: { holon } }, "r5");
+  assert.equal(project(null).repository, null);
+  assert.equal(project({ ...item.payload.holon, repository: null }).repository, null);
+  for (const change of [{ id: "legacy" }, { seq: 0 }, { seq: "34" }, { repository: 1 }])
+    assert.throws(() => project({ ...item.payload.holon, ...change }));
   assert.throws(() => startRow({ ...item, payload: { holon: "34" } }, "r5"));
 });

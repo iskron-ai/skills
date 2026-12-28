@@ -34,6 +34,8 @@ export function startRow(v: unknown, realm: string): Row {
     throw new Error("invalid_launch_address");
   const p = x.payload === undefined ? {} : object(x.payload);
   const h = p.holon == null ? {} : object(p.holon);
+  if ("id" in h || (h.repository != null && typeof h.repository !== "string"))
+    throw new Error("invalid_launch_holon");
   const a = x.attrs == null ? {} : object(x.attrs);
   return {
     realm: graph,
@@ -46,7 +48,7 @@ export function startRow(v: unknown, realm: string): Row {
     ...(text(x.karta_name) ? { karta_name: text(x.karta_name) } : {}),
     ...(text(x.karta_manifested_as) ? { karta_manifested_as: text(x.karta_manifested_as) } : {}),
     ...(text(x.zachin) ? { zachin: text(x.zachin) } : {}),
-    holon: typeof h.seq === "number" ? h.seq : null,
+    holon: p.holon == null ? null : seq(h.seq),
     repository: text(h.repository),
     model: a.model == null ? null : (text(a.model) ?? ""),
     harness: a.harness == null ? null : (text(a.harness) ?? ""),
