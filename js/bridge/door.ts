@@ -242,6 +242,10 @@ export class Door {
   get ownsSocket(): boolean {
     return !!this.stamps.sock && stampOf(this.socketPath) === this.stamps.sock;
   }
+  get superseded(): boolean {
+    const now = stampOf(keyFilePathOf(this.authDir, this.key));
+    return !!this.stamps.key && !!now && now !== this.stamps.key;
+  }
   push(raw: string, frame: Frame | null): void {
     this.ring.push({ raw, frame });
     if (this.ring.length > RING) this.ring.shift();
