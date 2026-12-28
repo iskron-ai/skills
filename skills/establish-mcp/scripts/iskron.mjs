@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.46.4";
+var VERSION = "8.47.0";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -7091,14 +7091,14 @@ function holdSocket(o) {
       stopWatch2();
       handing = { onFrame, onGone };
     },
-    send(text13, sent) {
+    send(text13, sent2) {
       if (stopped || !ws || ws.readyState !== 1) return false;
       try {
         ws.send(text13);
       } catch {
         return false;
       }
-      sent?.(Date.now());
+      sent2?.(Date.now());
       return true;
     },
     get alive() {
@@ -11198,7 +11198,7 @@ var S4 = scoped(() => ({
   // beside the seat's hold record: the debt outlives the bridge
 }));
 var occs = 0;
-var opened = (hint, sent = 0) => ({ hint, sent, at: Date.now(), occ: ++occs });
+var opened = (hint, sent2 = 0) => ({ hint, sent: sent2, at: Date.now(), occ: ++occs });
 function restoreHints(authDir, key3, url) {
   const gen = holderGenOf(url);
   if (!gen) return;
@@ -11216,7 +11216,7 @@ function restoreHints(authDir, key3, url) {
   keep();
 }
 function keep() {
-  const open = [...S4.open.values()].map(({ hint, sent }) => ({ hint, sent }));
+  const open = [...S4.open.values()].map(({ hint, sent: sent2 }) => ({ hint, sent: sent2 }));
   for (const p of S4.files)
     try {
       if (open.length) writeFileSync14(p, JSON.stringify(open), { mode: 384 });
@@ -12495,13 +12495,13 @@ async function withUpstreamId(caller, upstream, run4, controller) {
 }
 function guardOracleDispatch(id2) {
   if (typeof id2 !== "string") return;
-  const sent = state2.sent.get(id2);
+  const sent2 = state2.sent.get(id2);
   const caller = state2.callers.get(id2);
   if (caller != null) {
     checkOracleCancellation(caller);
     state2.dispatched.add(id2);
   }
-  if (sent) state2.left.add(sent);
+  if (sent2) state2.left.add(sent2);
 }
 function mapOracleCancellation(msg) {
   if (msg.method !== "notifications/cancelled") return msg;
@@ -12611,7 +12611,7 @@ function armRestored() {
 }
 async function withRestoredCarrier(run4, request2) {
   let serial = 0;
-  let sent = false;
+  let sent2 = false;
   let release;
   const deadline = Date.now() + CFG.timeoutMs;
   while (state3.active) {
@@ -12654,11 +12654,11 @@ async function withRestoredCarrier(run4, request2) {
   try {
     const carrier = {
       carry() {
-        sent = !!serial;
+        sent2 = !!serial;
         return !!serial;
       },
       answer(message) {
-        if (sent && request2.id !== void 0 && message.id === request2.id && (message.result !== void 0 || message.error !== void 0) && state3.pending === serial)
+        if (sent2 && request2.id !== void 0 && message.id === request2.id && (message.result !== void 0 || message.error !== void 0) && state3.pending === serial)
           state3.pending = 0;
       }
     };
@@ -12667,7 +12667,7 @@ async function withRestoredCarrier(run4, request2) {
         await run4(carrier);
         break;
       } catch (e) {
-        if (!(serial && !sent && e instanceof DownError && e.outcome === UpstreamError.NOT_SENT))
+        if (!(serial && !sent2 && e instanceof DownError && e.outcome === UpstreamError.NOT_SENT))
           throw e;
         const remaining = deadline - Date.now();
         if (remaining <= e.waitMs) throw e;
@@ -13208,10 +13208,10 @@ function tell2(emit2, why, again2 = false) {
   log(`${why} — telling the harness (tools/list_changed)`);
   emit2({ jsonrpc: "2.0", method: LIST_CHANGED });
 }
-function heardListChanged(sent, emit2) {
+function heardListChanged(sent2, emit2) {
   T4.actions.clear();
-  if (T4.listing.has(sent)) return void T4.heldBack.add(sent);
-  tell2(emit2, `the server said its tool list changed (answering ${sent?.method})`);
+  if (T4.listing.has(sent2)) return void T4.heldBack.add(sent2);
+  tell2(emit2, `the server said its tool list changed (answering ${sent2?.method})`);
 }
 function notifyLocalToolsChanged(emit2, why) {
   T4.served = null;
@@ -13484,14 +13484,14 @@ async function postOnceInner(msg, heard2, caps, carrier, requestHeaders, signal)
   boundByHeader = isInit ? standingHeader() : null;
   if (boundByHeader) headers2["x-nks-standing"] = boundByHeader;
   if (caps) headers2[CAPABILITIES_HEADER] = caps;
-  const sent = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
+  const sent2 = isInit ? { ...msg, params: withHintsAsked(withFieldsAsked(msg.params)) } : msg;
   const reqTimeoutMs = requestTimeoutMs(msg);
   const send3 = () => {
     guardOracleDispatch(msg.id);
     return namedFetch(CFG.serverUrl, {
       method: "POST",
       headers: carrier.carry() ? { ...headers2, "x-context-restored": "1" } : headers2,
-      body: JSON.stringify(sent),
+      body: JSON.stringify(sent2),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(reqTimeoutMs)]) : AbortSignal.timeout(reqTimeoutMs)
     });
   };
@@ -14649,10 +14649,10 @@ function endCause(r) {
   if (why.startsWith("dormant_wake_") || why.startsWith("wake_failed_")) return "session_lost";
   const seated = !!r.standing_id || !!r.dormant?.seats?.length;
   if (r.state !== "ended" || NO_SEAT2.has(why) || !seated) return "no_seat";
-  const sent = lastSent(r);
-  if (sent === "composition_empty") return "need_exhausted";
-  if (sent === "no_join") return "no_seat";
-  if (sent === "client_exited" || r.closed === "client_exited" || r.process_end)
+  const sent2 = lastSent(r);
+  if (sent2 === "composition_empty") return "need_exhausted";
+  if (sent2 === "no_join") return "no_seat";
+  if (sent2 === "client_exited" || r.closed === "client_exited" || r.process_end)
     return "client_exited";
   return "other";
 }
@@ -16743,7 +16743,7 @@ function muxOf(url) {
   if (!m) muxes.set(url, m = createMux(url, fell));
   return m;
 }
-function pulseFrom(m, s2, text13, sent) {
+function pulseFrom(m, s2, text13, sent2) {
   if (!s2.live || !s2.channel) return false;
   let f;
   try {
@@ -16754,7 +16754,7 @@ function pulseFrom(m, s2, text13, sent) {
   if (f?.type === "life") return m.link.send({ ...f, channel_id: s2.channel });
   if (f?.type !== "pulse") return false;
   const { type: _t, ...pulse } = f;
-  m.ticker.put({ channel_id: s2.channel, pulse }, void 0, sent);
+  m.ticker.put({ channel_id: s2.channel, pulse }, void 0, sent2);
   return true;
 }
 function holdChannel(o) {
@@ -16771,7 +16771,7 @@ function holdChannel(o) {
       m.release(s2);
       onGone(0);
     },
-    send: (text13, sent) => s2.fallback ? s2.fallback.send(text13, sent) : pulseFrom(m, s2, text13, sent),
+    send: (text13, sent2) => s2.fallback ? s2.fallback.send(text13, sent2) : pulseFrom(m, s2, text13, sent2),
     get alive() {
       return s2.fallback ? s2.fallback.alive : !s2.closed;
     },
@@ -18381,19 +18381,19 @@ async function onceMoreIfRaced(first2, raced, claim, move2, seat2, again2) {
 async function registerByCall(move2, seat2, args) {
   const shut = gateShut(move2, seat2);
   if (shut) return { isError: true, text: shut };
-  const sent = { ...args };
-  const key3 = registerKey(sent.realm, sent.karta, sent.name);
-  const send3 = () => callTool(tool("channel"), { ...sent, action: "register" });
+  const sent2 = { ...args };
+  const key3 = registerKey(sent2.realm, sent2.karta, sent2.name);
+  const send3 = () => callTool(tool("channel"), { ...sent2, action: "register" });
   const claim = !!(args.spawned_for || launchBasis(args));
   const raced = (a) => a.isError && racedOpening(a.refusal);
   const gated2 = () => returning(move2, seat2, key3, send3, (text13) => ({ isError: true, text: text13 }));
   const once = async () => onceMoreIfRaced(await gated2(), raced, claim, move2, seat2, gated2);
   let ans = await once();
-  if (settleSecretary(sent, !ans.isError, ans.structured, ans.text, ans.refusal?.rule)) {
+  if (settleSecretary(sent2, !ans.isError, ans.structured, ans.text, ans.refusal?.rule)) {
     log("register refused by its secretary — registering again once without it");
     ans = await once();
   }
-  if (!settleMark(sent, !ans.isError, ans.refusal?.rule, ans.text)) return ans;
+  if (!settleMark(sent2, !ans.isError, ans.refusal?.rule, ans.text)) return ans;
   log("register refused by its person_said_at — registering again once without it");
   return once();
 }
@@ -20456,14 +20456,14 @@ function inTurnWithin(url, ms2, fn, late2) {
 }
 
 // js/bridge/statuspost.ts
-function cutOf2(sent, doing) {
+function cutOf2(sent2, doing) {
   const head2 = doing.replace(/…$/, "").trimEnd();
-  return sent.startsWith(head2) ? sent.slice(head2.length).trim() : "";
+  return sent2.startsWith(head2) ? sent2.slice(head2.length).trim() : "";
 }
-var trimOf = (sent, doing, message) => ({
+var trimOf = (sent2, doing, message) => ({
   doing,
   message,
-  cut: cutOf2(sent, doing)
+  cut: cutOf2(sent2, doing)
 });
 var TRIMMED = "trimmed_to_limit";
 var LIMIT3 = 64;
@@ -20474,7 +20474,7 @@ function trimToWord(text13, max) {
   const cut = chars[max - 1] === " " ? head2.length : head2.lastIndexOf(" ");
   return (cut > 0 ? head2.slice(0, cut) : head2).trimEnd() + "…";
 }
-function acceptedIn(body, sent) {
+function acceptedIn(body, sent2) {
   let parsed2 = {};
   try {
     parsed2 = obj6(JSON.parse(body));
@@ -20484,9 +20484,9 @@ function acceptedIn(body, sent) {
   const w15 = obj6(warnings.find((x) => obj6(x).code === TRIMMED));
   const told5 = typeof parsed2.doing === "string" ? parsed2.doing : null;
   if (!w15.code) return told5 === null ? {} : { doing: told5 };
-  const doing = told5 ?? trimToWord(sent, LIMIT3);
+  const doing = told5 ?? trimToWord(sent2, LIMIT3);
   const message = typeof w15.message === "string" ? w15.message.trim() : "";
-  return { doing, trimmed: trimOf(sent, doing, message) };
+  return { doing, trimmed: trimOf(sent2, doing, message) };
 }
 function trimNudge(t) {
   return words(STATUS_POST).trimmed(LIMIT3, t.cut, t.message);
@@ -21405,508 +21405,28 @@ function initializeSession(params) {
   noteServedTools(narrowToolList(cached).result);
 }
 
-// js/shared/busyargs.ts
-var STATUS_ONLY_ARGS = /* @__PURE__ */ new Set([
-  "realm",
-  "karta",
-  "name",
-  "cwd",
-  "status",
-  "satellite_of"
-]);
-var unset = (v) => v == null || v === false || v === "" || isEmptySpawnPlaceholder(v);
-var isStrictEmptyStatusSeating = (a) => a.status === "" && !unset(a.karta) && (Object.hasOwn(a, "repeat_knock") || Object.hasOwn(a, "mute_siblings") || !unset(a.model));
-var takingArgs = (args) => Object.keys(args).filter((k) => !STATUS_ONLY_ARGS.has(k) && !unset(args[k]));
-
-// js/bridge/launchstand.ts
-async function launchSeatAnswer(msg) {
-  const held3 = state.standing;
-  if (CFG.satellite || !held3?.name) return null;
-  const pair = launchPairOf(held3);
-  if (!pair || !claimReceipt(held3) || isParked(held3.realm, held3.karta, held3.name)) return null;
-  if (!launchSeatHeld()) return null;
-  const a = msg.params?.arguments ?? {};
-  if (typeof a.status === "string" && !isStrictEmptyStatusSeating(a)) return null;
-  const asked3 = msg.params?.arguments?.realm;
-  if (typeof asked3 === "string" && asked3.trim() && otherRealm(asked3.trim(), held3.realm))
-    return null;
-  const head2 = sw().head(held3.name, String(held3.karta), held3.realm, sw().howLaunch());
-  return standAnswer(msg, [head2], held3.realm, pair, false);
-}
-
-// js/bridge/besideback.ts
-import { existsSync as existsSync20, readdirSync as readdirSync15, readFileSync as readFileSync47 } from "node:fs";
-import { join as join57 } from "node:path";
-function besideRecords(url, primary) {
-  const dir2 = standingsDirOf(CFG.authDir);
-  if (!existsSync20(dir2)) return [];
-  const out8 = [];
-  for (const f of readdirSync15(dir2).filter((x) => x.endsWith(".hold"))) {
-    try {
-      const raw = JSON.parse(readFileSync47(join57(dir2, f), "utf8"));
-      if (!raw || raw.url !== url || raw.client !== harnessName()) continue;
-      if (sameRealm2(primary.realm, raw.realm)) continue;
-      const rec7 = readHoldRecord(keyOf(raw.realm, raw.karta, raw.name));
-      if (rec7 && !rec7.left) out8.push(rec7);
-    } catch {
-    }
-  }
-  return out8;
-}
-var listedAs = (hello, rec7, primary) => (Array.isArray(hello?.standings) ? hello.standings : []).filter(
-  (e) => typeof e.realm === "string" && !sameRealm2(e.realm, primary.realm) && String(e.standing ?? "").replace(/^.*:/, "") === rec7.name && (e.karta_seq == null || String(e.karta_seq) === String(rec7.karta))
-);
-function idFromHello(hello, rec7, primary) {
-  const fits2 = listedAs(hello, rec7, primary).filter((e) => sameRealm2(e.realm, rec7.realm));
-  const id2 = fits2.length === 1 ? fits2[0]?.standing_id : null;
-  return typeof id2 === "string" && id2 ? id2 : null;
-}
-async function resolveRecord(hello, rec7, primary) {
-  if (resolvedRealm(rec7.realm)) return;
-  const fits2 = listedAs(hello, rec7, primary);
-  if (fits2.length === 1 && resolvedRealm(primary.realm))
-    learnRealm(rec7.realm, String(fits2[0].realm));
-  else await resolveAgainstLed(rec7.realm);
-}
-var registerRecord = (rec7, move2, seat2) => throughRateLimit(
-  () => {
-    adoptMark(rec7);
-    return registerByCall(move2, seat2, {
-      realm: rec7.realm,
-      karta: rec7.karta,
-      name: rec7.name,
-      ...placeFields(rec7)
-    });
-  },
-  rateLimitedWait,
-  move2,
-  seat2
-);
-async function besideBack(url, primary, move2) {
-  if (CFG.satellite) return;
-  const recs = besideRecords(url, primary);
-  if (!recs.length) return;
-  const hello = await awaitHello(0);
-  for (const rec7 of recs) {
-    const key3 = keyOf(rec7.realm, rec7.karta, rec7.name);
-    await resolveRecord(hello, rec7, primary);
-    if (!otherRealm(primary.realm, rec7.realm)) {
-      log(`seat beside ${key3}: its graph is not known as another one — not registered`);
-      continue;
-    }
-    const id2 = idFromHello(hello, rec7, primary);
-    const { r, stop, ended: ended4 } = await registerRecord(rec7, move2, { id: id2, main: false });
-    if (stop) return log(`seats beside from ${key3} on: the return was stopped`);
-    if (!r || ended4) {
-      log(`seat beside ${key3} ended during the return — not registered, its record dropped`);
-      dropHoldRecord(key3);
-      continue;
-    }
-    standingLog(r.isError ? `beside not resumed ${key3}` : `resumed-from-disk beside ${key3}`);
-    log(
-      `seat beside ${key3} with the main one: ${r.isError ? `not back — ${short(r.text)}` : "back"}`
-    );
-  }
-}
-
-// js/bridge/lostplaces.ts
-function placeWord(msg) {
-  if (msg.method !== "notifications/message" || msg.params?.logger !== LOGGERS.channel) return null;
-  const data2 = msg.params?.data;
-  const realm2 = typeof data2?.place?.realm === "string" ? data2.place.realm.trim() : "";
-  return typeof data2?.kind === "string" ? { kind: data2.kind, key: typeof data2.key === "string" ? data2.key : void 0, realm: realm2 } : null;
-}
-var harnessSession = null;
-function seeSession(msg) {
-  const s2 = msg.params?.session;
-  if ((msg.method === method("resume") || msg.method === method("check")) && typeof s2 === "string")
-    harnessSession = s2.trim() || harnessSession;
-  return msg;
-}
-var THIN_RESUME_ID = `${ID_PREFIX}thin-resume-`;
-var resumeParams = (key3) => harnessSession ? { key: key3, session: harnessSession } : { key: key3 };
-var resumeCall = (key3, n) => ({
-  jsonrpc: "2.0",
-  id: `${THIN_RESUME_ID}${n}`,
-  method: method("resume"),
-  params: resumeParams(key3)
-});
-function lostPlaces(say3, log3) {
-  const live3 = /* @__PURE__ */ new Map();
-  const lost = /* @__PURE__ */ new Map();
-  return {
-    live: live3,
-    /**
-     * The seat is taken again (held, beside) — its refusal lifted. A satellite's loss is
-     * lifted by any satellite seat of the same graph: the bridge picks the .sub-N name.
-     */
-    regained(k, realm2) {
-      live3.set(k, realm2);
-      for (const [lk, e] of lost)
-        if (lk === k || e.satellite && sameRealm2(e.realm, realm2)) lost.delete(lk);
-    },
-    /** `stopped` — the owner took the seat off (#7439): `why` is the stop word, no retake advice. */
-    lose(k, realm2, why, satellite, stopped = false) {
-      const text13 = stopped ? why : satellite ? words(LOST).satellite(k) : words(LOST).seat(k, realm2, why);
-      lost.set(k, { realm: realm2, satellite, text: text13 });
-      live3.delete(k);
-      log3(text13);
-      say3({
-        jsonrpc: "2.0",
-        method: "notifications/message",
-        params: {
-          level: "warning",
-          logger: LOGGERS.channel,
-          data: { kind: stopped ? "stopped" : "lost", key: k, text: text13 }
-        }
-      });
-    },
-    /** The thin bridge decides by it whether to learn graph names. */
-    lostCount() {
-      return lost.size;
-    },
-    /**
-     * Fold a seat word reaching the thin bridge; returns heldKey after it. held with
-     * another key drops the old key from live, else the next break would call it lost.
-     * released from the daemon session while the harness lives is a daemon ending
-     * without successor, not the agent leaving: the key stays so the takeover resumes
-     * the seat by its hold record. The agent's real leave goes through the thin
-     * bridge's own leave; death and eviction come as dead and evicted.
-     */
-    seen(place3, heldKey2, daemonSession) {
-      if ((place3?.kind === "held" || place3?.kind === "beside") && place3.key) {
-        if (place3.kind === "held") {
-          if (heldKey2 && heldKey2 !== place3.key) live3.delete(heldKey2);
-          heldKey2 = place3.key;
-        }
-        this.regained(place3.key, place3.realm);
-      } else if (place3?.kind === "beside-gone" && place3.key) live3.delete(place3.key);
-      else if (place3 && ["released", "dead", "evicted", "stopped"].includes(place3.kind) && (!place3.key || place3.key === heldKey2) && !(place3.kind === "released" && daemonSession)) {
-        if (heldKey2) live3.delete(heldKey2);
-        heldKey2 = null;
-      }
-      return heldKey2;
-    },
-    /**
-     * Refusal of a tool call for a lost seat; null — let it pass. Only calls into a
-     * lost graph; an unresolved name is refused asking for the full address (#5838).
-     * The refusal carries the call's graph, not the first loss found.
-     */
-    refusal(msg) {
-      if (!lost.size || msg.method !== "tools/call" || msg.params?.name === tool("stand"))
-        return null;
-      const r = msg.params?.arguments?.realm;
-      if (typeof r !== "string" || !r.trim()) return null;
-      const hit = [...lost.entries()].find(([, e]) => realmRelation(r, e.realm) === "same");
-      if (hit) return hit[1].text;
-      if ([...live3.values()].some((x) => realmRelation(r, x) === "same")) return null;
-      return [...lost.values()].some((e) => realmRelation(r, e.realm) === "unknown") ? unresolvedWord(r, [...live3.values()]) : null;
-    }
-  };
-}
-function realmListAsk() {
-  const asked3 = /* @__PURE__ */ new Set();
-  return {
-    /** The list call when losses exist; null — no losses or a call already in flight. */
-    ask(lostCount, id2) {
-      if (!lostCount || asked3.size) return null;
-      const call2 = {
-        jsonrpc: "2.0",
-        id: id2(),
-        method: "tools/call",
-        params: { name: tool("realm"), arguments: { action: "list" } }
-      };
-      asked3.add(JSON.stringify(call2.id));
-      return call2;
-    },
-    /** The answer to the own list call: true — consumed. */
-    reply(msg, log3) {
-      if (msg.method !== void 0 || msg.id === void 0 || msg.id === null) return false;
-      if (!asked3.delete(JSON.stringify(msg.id))) return false;
-      const content = msg.result?.content;
-      const text13 = (Array.isArray(content) ? content : []).map((c) => String(c?.text ?? "")).join("\n");
-      if (msg.error || msg.result?.isError)
-        log3(
-          `the realm list came back refused instead of the list — rN and slugs stay unresolved: ${text13 || msg.error?.message || "?"}`
-        );
-      learnRealmList(text13);
-      return true;
-    },
-    /** No answer will come (link broke) — allow asking again. */
-    forget() {
-      asked3.clear();
-    }
-  };
-}
-
-// js/bridge/resumepick.ts
-import { existsSync as existsSync21, readdirSync as readdirSync16, readFileSync as readFileSync48 } from "node:fs";
-import { join as join58 } from "node:path";
-function recordsFor(sel) {
-  const dir2 = standingsDirOf(CFG.authDir);
-  if (!existsSync21(dir2))
-    return { own: [], sameDir: [], legacy: [], left: [], neighbour: [], stale: [] };
-  const mine = harnessName();
-  const led = ledKey();
-  const talks = conversationKeys(sel.session ?? null).length > 0;
-  const byKey = [];
-  const byCwd = [];
-  const sameDir2 = [];
-  const legacy = [];
-  const left4 = [];
-  const neighbour = [];
-  for (const f of readdirSync16(dir2).filter((x) => x.endsWith(".hold"))) {
-    try {
-      const rec7 = JSON.parse(readFileSync48(join58(dir2, f), "utf8"));
-      if (!rec7 || rec7.client !== mine) continue;
-      const key3 = keyOf(rec7.realm, rec7.karta, rec7.name);
-      const keyed3 = !!sel.key && (key3 === sel.key || formerKeysIn(rec7).includes(sel.key));
-      const inDir = sameDir(rec7.cwd, sel.cwd);
-      const stoodBy = !!sel.session && rec7.session === sel.session || ownRecord2(rec7);
-      if (!keyed3 && !inDir && !stoodBy) continue;
-      const fresh3 = readHoldRecord(key3);
-      if (!fresh3) continue;
-      if (inDir) sameDir2.push(key3);
-      if (fresh3.left) {
-        left4.push(key3);
-        continue;
-      }
-      const own2 = !!sel.session && fresh3.session === sel.session || ownRecord2(fresh3);
-      const stoodHere = key3 === led || own2;
-      const theirs = !own2 && (!!sel.session && !!fresh3.session || talks && !!fresh3.conversation);
-      if (keyed3 && theirs) neighbour.push(key3);
-      else if (keyed3) byKey.push(fresh3);
-      else if (stoodHere) byCwd.push(fresh3);
-      else if (!fresh3.session) legacy.push(fresh3);
-    } catch {
-    }
-  }
-  const stale = [];
-  let keyed2 = byKey;
-  let bySession = byCwd.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
-  if (CFG.satellite) {
-    const role3 = (r) => `${r.realm}\0${String(r.karta)}`;
-    const latest2 = /* @__PURE__ */ new Map();
-    for (const r of [...byKey, ...byCwd]) {
-      const had = latest2.get(role3(r));
-      if (!had || eraOf(r) > eraOf(had)) latest2.set(role3(r), r);
-    }
-    const kept5 = (r) => {
-      const top = latest2.get(role3(r));
-      if (top === r || eraOf(top) <= eraOf(r)) return true;
-      stale.push({ name: r.name, fresher: top.name });
-      return false;
-    };
-    keyed2 = byKey.filter(kept5);
-    bySession = byCwd.filter(kept5).sort((a, b) => eraOf(b) - eraOf(a));
-  }
-  return {
-    own: keyed2.length ? keyed2 : bySession,
-    sameDir: sameDir2,
-    legacy,
-    left: left4,
-    neighbour,
-    stale
-  };
-}
-
-// js/bridge/status.ts
-import { existsSync as existsSync22, readdirSync as readdirSync17, readFileSync as readFileSync49, statSync as statSync12 } from "node:fs";
-import { isAbsolute as isAbsolute7, join as join59 } from "node:path";
-
-// js/bridge/listen.ts
-import { fileURLToPath as fileURLToPath4 } from "node:url";
-function clientName2() {
-  const info = state.initParams?.clientInfo;
-  return typeof info?.name === "string" ? info.name : "";
-}
-function listenBlock(realm2) {
-  const key3 = heldKey(realm2);
-  if (!key3) return null;
-  return words(LISTEN).block(listenLine(key3));
-}
-var doorOf = (key3) => doors().find((d) => d.key === key3);
-function unheardListenBlock(realm2) {
-  const key3 = heldKey(realm2);
-  if (!key3 || NOTIFIED_CLIENTS.has(clientName2()) || isOrchestraLaunch(key3)) return null;
-  const door = doorOf(key3);
-  if ((door?.clients.size ?? 0) > 0 || bbWakeHeld(door)) return null;
-  return words(LISTEN).unheard(listenLine(key3));
-}
-function selfHeard() {
-  const client = clientName2();
-  if (!NOTIFIED_CLIENTS.has(client)) return null;
-  return client === PI_CLIENT ? "pi" : "opencode";
-}
-function listenLine(key3) {
-  const W9 = words(LISTEN);
-  const self = fileURLToPath4(import.meta.url);
-  const authArg = CFG.authDir === defaultAuthDir() ? "" : ` --auth-dir "${CFG.authDir}"`;
-  const where = `${authArg} --lang ${lang()}`;
-  const client = clientName2();
-  const monitor = W9.monitor(self, key3, where);
-  const exit = W9.exit(self, key3, where);
-  const codex = W9.codex(self, key3, where);
-  const agy = W9.agy(self, key3, where);
-  if (NOTIFIED_CLIENTS.has(client)) return W9.self(client === PI_CLIENT);
-  if (isOrchestraLaunch(key3)) return W9.orchestra();
-  if (bbWakeHeld(doorOf(key3))) return W9.bbWake();
-  if (bbThread()) return W9.bbPlugin(key3);
-  if (client === "claude-code") return W9.claude(monitor, exit);
-  if (isCodexClient(client)) return W9.codexLine(codex, exit);
-  if (/antigravity|\bagy\b/i.test(client)) return W9.agyLine(agy);
-  return W9.any(monitor, exit, codex, agy);
-}
-
-// js/bridge/statusaddr.ts
-function statusAddress(realm2) {
-  if (!H.currentStatusUrl || !H.currentKey) return null;
-  const extra = realm2 ? extraIn(realm2) : void 0;
-  const d = extra?.door ?? H.door;
-  return {
-    url: H.currentStatusUrl,
-    key: d?.key ?? H.currentKey,
-    standingId: d?.standingId ?? null,
-    place: d?.address ?? null,
-    derived: d?.addressDerived ?? false,
-    name: (extra?.standing ?? state.standing)?.name ?? ""
-  };
-}
-
-// js/bridge/status.ts
-var isDirectory2 = (p) => {
+// js/shared/journey.ts
+async function journeyPing(url, token, session2, protocol, event, through) {
   try {
-    return isAbsolute7(p) && statSync12(p).isDirectory();
+    const response = await through(
+      () => namedFetch(url, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "mcp-session-id": session2,
+          "mcp-protocol-version": protocol,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          [event === "no_realm" ? "x-agent-stall" : "x-agent-step"]: event
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: `journey-${event}`, method: "ping" }),
+        signal: AbortSignal.timeout(1e3)
+      })
+    );
+    await response.body?.cancel();
   } catch {
-    return false;
   }
-};
-var replyTo = (msg) => (body, isError = false) => ({
-  jsonrpc: "2.0",
-  id: msg.id,
-  result: { ...isError ? { isError: true } : {}, content: [{ type: "text", text: body }] }
-});
-async function statusWord(text13, realm2) {
-  const st = await publishStatus(text13, realm2);
-  if (!st.ok && !statusAddress()) return [await notHeldHere(realm2), true];
-  if (st.code === 404) return [`${st.body} ${TURNED_GUIDANCE()}`, true];
-  if (st.ok) return [busyLine(text13, realm2), false];
-  return [st.body, true];
-}
-function busyLine(text13, realm2) {
-  const a = S11.accepted.get(statusAddress(realm2)?.key ?? "");
-  const line3 = a?.sent === text13 ? a.doing : text13;
-  const nudge = a?.sent === text13 && a.trimmed ? `; ${trimNudge(a.trimmed)}` : "";
-  return words(STATUS).busyLine(placeLabel(realm2), line3, nudge);
-}
-function placeLabel(realm2) {
-  const a = statusAddress(realm2);
-  if (a?.place) return a.derived ? words(STATUS).placeDerived(a.place) : a.place;
-  return words(STATUS).placeUnnamed(a?.name ?? "");
-}
-function localStatus(msg) {
-  if (msg?.method !== "tools/call" || msg?.params?.name !== tool("channel")) return null;
-  const a = msg.params?.arguments;
-  if (a?.action !== "status") return null;
-  const text13 = typeof a.text === "string" ? a.text : "";
-  const reply2 = replyTo(msg);
-  const realm2 = typeof a.realm === "string" ? a.realm : "";
-  return (async () => {
-    await resolveAgainstLed(realm2);
-    return reply2(...await statusWord(text13, realm2));
-  })();
-}
-async function standStatusOnly(msg) {
-  const a = msg.params?.arguments ?? {};
-  if (typeof a.status !== "string" || isStrictEmptyStatusSeating(a)) return { miss: null };
-  const extra = takingArgs(a);
-  const realm2 = typeof a.realm === "string" ? a.realm.trim() : "";
-  if (!realm2) return { miss: null };
-  await resolveAgainstLed(realm2);
-  const held3 = ledIn2(realm2);
-  if (!held3) return { miss: { why: "none" } };
-  if (extra.length) return { miss: { why: "args", args: extra } };
-  if (!unset(a.karta) && normKarta(a.karta) !== String(held3.karta)) return { miss: null };
-  const asked3 = normName(a.name);
-  if (asked3 && asked3 !== (held3.name ?? ""))
-    return { miss: { why: "name", asked: asked3, held: held3.name ?? "" } };
-  const of = normName(a.satellite_of);
-  const base = /^(.+)\.sub-[1-9]\d*$/.exec(held3.name ?? "")?.[1];
-  if (of && !(base && nameOf(of).startsWith(base))) return { miss: { why: "satellite" }, of };
-  const [r, k, n] = [held3.realm, held3.karta, held3.name ?? ""];
-  const seat2 = { realm: r, karta: k, name: n };
-  if (isParked(r, k, n)) return { miss: { why: "parked", seat: seat2 } };
-  if (!hasStatusAddressFor(r, k, n)) return { miss: { why: "elsewhere", seat: seat2 } };
-  const cwd = typeof a.cwd === "string" ? a.cwd.trim() : "";
-  if (cwd) {
-    if (cwd !== process.cwd() && !isDirectory2(cwd)) return { miss: { why: "cwd", cwd } };
-    noteStandCwd(cwd);
-  }
-  const [said2, isError] = await statusWord(a.status.trim(), realm2);
-  const heard2 = holdsStanding(r, k, n);
-  const why = wasEvicted(r, k, n) ? words(STATUS).evictedWhy() : words(STATUS).reopeningWhy();
-  const body = isError || heard2 ? said2 : `${said2}; ${why}`;
-  const listen2 = isError || !heard2 ? null : unheardListenBlock(realm2);
-  return { reply: replyTo(msg)(listen2 ? `${body}
-${listen2}` : body, isError) };
-}
-function ledIn2(realm2) {
-  const prim = state.standing;
-  return prim && (prim.realm === realm2 || sameRealm2(prim.realm, realm2)) ? prim : extraIn(realm2)?.standing;
-}
-var S11 = scoped(() => ({
-  lastPublished: "",
-  /** The last accepted line per seat (address key): sent, landed (the answer's doing) and trim. */
-  accepted: /* @__PURE__ */ new Map()
-}));
-var publishedStatus = () => S11.lastPublished;
-async function publishStatus(text13, realm2, everyPlace2 = false) {
-  const addr = statusAddress(realm2);
-  if (!addr) {
-    return { ok: false, body: words(STATUS).notHeld() };
-  }
-  if (!everyPlace2 && !addr.standingId && heldPlaces().length > 1)
-    return { ok: false, body: words(STATUS).noSeatId(addr.key) };
-  const st = await publishStatusTo(addr.url, text13, 5e3, everyPlace2 ? EVERY : addr.standingId);
-  if (st.ok) {
-    const kept5 = st.doing ?? text13;
-    S11.accepted.set(addr.key, { sent: text13, doing: kept5, trimmed: st.trimmed });
-    if (addr.key === statusAddress()?.key) S11.lastPublished = kept5;
-    rememberStatus(kept5, realm2);
-  }
-  return st;
-}
-var TAKE_PATH = () => words(STATUS).takePath();
-var TURNED_GUIDANCE = () => words(STATUS).turnedGuidance();
-var slugOf = (realm2) => realm2.replace(/^@[^/]+\//, "");
-async function heldElsewhere(realm2) {
-  const dir2 = standingsDirOf(CFG.authDir);
-  if (!existsSync22(dir2)) return [];
-  const anyRealm = !realm2 || /^r\d+$/.test(realm2);
-  const out8 = [];
-  for (const f of readdirSync17(dir2).filter((x) => x.endsWith(".hold"))) {
-    try {
-      const rec7 = JSON.parse(readFileSync49(join59(dir2, f), "utf8"));
-      if (!rec7?.realm || rec7.karta == null) continue;
-      if (!anyRealm && slugOf(String(rec7.realm)) !== slugOf(realm2)) continue;
-      const key3 = keyOf(rec7.realm, rec7.karta, rec7.name ?? "");
-      if (await localSocketAlive(socketPathOf(CFG.authDir, key3))) out8.push({ ...rec7, key: key3 });
-    } catch {
-    }
-  }
-  return out8;
-}
-async function notHeldHere(realm2) {
-  const others2 = await heldElsewhere(realm2);
-  if (!others2.length) return words(STATUS).notHeldNone();
-  const list4 = others2.map((r) => {
-    const where = [
-      r.cwd && words(STATUS).whereCwd(r.cwd),
-      r.client && words(STATUS).whereClient(r.client)
-    ].filter(Boolean);
-    return where.length ? `${r.key} (${where.join(", ")})` : r.key;
-  }).join("; ");
-  return words(STATUS).notHeldList(list4);
 }
 
 // js/shared/agentgiven.ts
@@ -21959,7 +21479,7 @@ var newCount = () => ({
   named: false
 });
 var KIDS = 128;
-var S12 = scoped(() => ({
+var S11 = scoped(() => ({
   ...newCount(),
   /** Child sessions of the harness this bridge speaks for, by the harness's id. */
   kids: /* @__PURE__ */ new Map(),
@@ -21967,778 +21487,42 @@ var S12 = scoped(() => ({
   oracled: false,
   /** The human's own graph as the start established it; null — the human has none; undefined — not established. */
   mind: void 0,
+  /** The session's folder as its start named it: a shared OpenCode server's bridge runs in another (#15299). */
+  folder: null,
   /** The harness's own number of the session, by its last call. */
   session: null
 }));
 function countOf(child) {
-  if (!child) return S12;
-  const n = S12.kids.get(child) ?? newCount();
-  S12.kids.delete(child);
-  S12.kids.set(child, n);
-  for (const old of S12.kids.keys()) if (S12.kids.size > KIDS) S12.kids.delete(old);
+  if (!child) return S11;
+  const n = S11.kids.get(child) ?? newCount();
+  S11.kids.delete(child);
+  S11.kids.set(child, n);
+  for (const old of S11.kids.keys()) if (S11.kids.size > KIDS) S11.kids.delete(old);
   return n;
 }
 function forgetStages(child) {
-  if (child) return void S12.kids.delete(child);
-  S12.given.forget();
-  S12.halted.clear();
-  S12.waiting.clear();
-  if (S12.started && !holdsStart(state.initParams)) S12.waiting.set("start", null);
-  S12.started = S12.named = false;
+  if (child) return void S11.kids.delete(child);
+  S11.given.forget();
+  S11.halted.clear();
+  S11.waiting.clear();
+  if (S11.started && !holdsStart(state.initParams)) S11.waiting.set("start", null);
+  S11.started = S11.named = false;
 }
 function startUnknown() {
-  if (!S12.started && !holdsStart(state.initParams)) S12.waiting.set("start", null);
+  if (!S11.started && !holdsStart(state.initParams)) S11.waiting.set("start", null);
 }
 function handCount(child) {
-  const n = S12.kids.get(child);
-  S12.kids.delete(child);
+  const n = S11.kids.get(child);
+  S11.kids.delete(child);
   return { given: n?.given.list() ?? [], started: n?.started ?? false };
 }
 function takeCount(handed2) {
   const rows2 = Array.isArray(handed2.given) ? handed2.given : [];
   for (const row of rows2)
     if (Array.isArray(row) && typeof row[0] === "string" && typeof row[1] === "number")
-      S12.given.take(row[0], row[1]);
-  if (handed2.started === true) S12.started = S12.named = true;
+      S11.given.take(row[0], row[1]);
+  if (handed2.started === true) S11.started = S11.named = true;
 }
-
-// js/bridge/suspend.ts
-function localSuspend(msg) {
-  if (msg?.method !== method("suspend")) return null;
-  const answer4 = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
-  const s2 = state.standing;
-  const drained = P3.kind === "handover";
-  if (drained) P3.kind = "suspend";
-  else if (P3.kind && P3.answer) return Promise.resolve(answer4({ suspended: true, ...P3.answer }));
-  const key3 = drained ? P3.answer?.key ?? null : pauseRecord("suspend");
-  if (!key3 || !s2)
-    return Promise.resolve(
-      answer4({
-        suspended: false,
-        word: words(SUSPEND).noSeat()
-      })
-    );
-  return rearmForPause(s2, drained).then((rearmed) => {
-    if (rearmed) P3.write?.();
-    log(
-      `satellite paused for a plugin reload${drained ? " in the daemon handover" : ""}: ${key3}, cases ${P3.answer?.cases ?? 0} — place and cases kept, idle window ${rearmed ? `${PAUSE_TTL_S} s` : "unchanged"}`
-    );
-    return answer4({ suspended: true, ...P3.answer });
-  });
-}
-var PAUSE_TTL_S = Math.floor(HOLD_RECORD_MAX_AGE_MS / 1e3);
-var REARM_CAP_MS = 1e3;
-async function rearmForPause(s2, drained) {
-  const name3 = s2.name ?? "";
-  if (!drained && !parkStanding(words(SUSPEND).reason())) return false;
-  const args = {
-    action: "connect",
-    realm: s2.realm,
-    karta: s2.karta,
-    name: name3,
-    ...placeFields({ realm: s2.realm, karta: String(s2.karta), name: name3 }, false, "connect"),
-    ttl_seconds: PAUSE_TTL_S
-  };
-  const connect7 = callTool(tool("channel"), args).then((r2) => {
-    if (!r2.isError && H.currentUrl) P3.turned = { url: H.currentUrl, statusUrl: H.currentStatusUrl };
-    if (drained) {
-      releaseStanding(words(SUSPEND).reason(), false, false, false, true);
-      P3.write?.();
-    }
-    return r2;
-  });
-  P3.connect = connect7;
-  const r = await Promise.race([connect7, sleep(REARM_CAP_MS).then(() => null)]);
-  if (!r || r.isError)
-    log(`satellite pause: idle window not re-armed — ${r?.text ?? "no answer yet"}`);
-  return !!r && !r.isError && !!P3.turned;
-}
-var SETTLE_CAP_MS = 3e3;
-async function pauseSettled() {
-  if (!P3.kind) return;
-  if (P3.connect) await Promise.race([P3.connect.catch(() => {
-  }), sleep(SETTLE_CAP_MS)]);
-  const turned = !!P3.turned && P3.turned.url !== P3.written;
-  P3.write?.();
-  if (turned)
-    log(`satellite pause: the late re-arm turned the address — the pause record follows it`);
-}
-function afterResume(key3) {
-  startUnknown();
-  if (!CFG.satellite || !key3) return;
-  const rec7 = readHoldRecord(key3);
-  seedJoined(rec7?.cases);
-  if (rec7 && H.currentKey === key3 && H.currentUrl)
-    writeHoldRecord(
-      key3,
-      { ...rec7, url: H.currentUrl, statusUrl: H.currentStatusUrl, cases: joinedCases() },
-      true
-    );
-}
-
-// js/bridge/resume.ts
-var RJ = scoped(() => ({ lapsed: false }));
-function takeLapsed() {
-  const was = RJ.lapsed;
-  RJ.lapsed = false;
-  return was;
-}
-async function busyBack(rec7) {
-  if (!rec7.status) return "";
-  if (!ownRecord2(rec7)) {
-    rememberStatus("");
-    return resumeWords.busyForeign();
-  }
-  const st = await publishStatus(rec7.status);
-  const kept5 = st.doing ?? rec7.status;
-  return st.ok ? resumeWords.busyRestored(kept5) : resumeWords.busyNotRestored(short(st.body));
-}
-async function resumeFromDisk(realm2, karta, name3) {
-  const key3 = keyOf(realm2, karta, name3);
-  const rec7 = readHoldRecord(key3);
-  if (!rec7) return null;
-  if (holdsKey(key3)) return null;
-  if (anotherLaunch(key3, rec7, { realm: realm2, karta }, sessionOfBridge())) return null;
-  const led = ledKey();
-  if (led && led !== key3) return null;
-  if (await localSocketAlive(localSocketPathOf(key3))) return null;
-  adoptMark(rec7);
-  const prev = state.standing;
-  state.standing = { realm: realm2, karta, name: name3 };
-  const prevCwd = rec7.cwd ? noteStandCwd(rec7.cwd) : null;
-  if (rec7.base) noteSeatBase(key3, rec7.base);
-  noteStoodAt(key3, rec7.stoodAt ?? rec7.at);
-  noteResuming(1);
-  try {
-    reclaimPark(key3);
-    holdStanding(rec7.url, rec7.statusUrl);
-    const hello = await awaitHello(4e3);
-    if (hello && holdsKey(key3)) {
-      const pending4 = Number(hello.pending) || 0;
-      const busy = await busyBack(rec7);
-      log(`standing resumed from disk (${key3}), pending ${pending4}`);
-      standingLog(`resumed-from-disk ${key3}: pending ${pending4}`);
-      return { word: resumeWords.fromDisk(pending4, busy), pending: pending4 };
-    }
-  } finally {
-    noteResuming(-1);
-  }
-  const onDisk3 = readHoldRecord(key3);
-  const kept5 = onDisk3 !== null;
-  log(
-    kept5 ? `hold record for ${key3}: no hello in time — record kept as it was, the place is not taken` : `hold record for ${key3} is stale — dropped, the place is taken anew`
-  );
-  releaseStanding(holdWords().resumeFailed());
-  if (onDisk3?.url === rec7.url) restoreHoldRecord(key3, rec7);
-  state.standing = prev;
-  if (rec7.cwd) noteStandCwd(prevCwd);
-  return null;
-}
-async function registerBack(rec7, move2) {
-  const { r, waitS } = await registerRecord(rec7, move2, MAIN_SEAT);
-  if (!r || r.isError) return r ? resumeWords.registerRefused(short(r.text)) : "";
-  await besideBack(rec7.url, rec7, move2);
-  return waitS > 0 ? `register, ${resumeWords.registerWaited(waitS)}` : "register";
-}
-var T6 = { takeOwn: null };
-function wireTakeOwn(fn) {
-  T6.takeOwn = fn;
-}
-var legacyWord = (names3) => names3.map((n) => resumeWords.legacy(n)).join("; ");
-async function freeLegacy(recs) {
-  const free2 = [];
-  for (const r of recs) {
-    const key3 = keyOf(r.realm, r.karta, r.name);
-    if (!holdsKey(key3) && await localSocketAlive(localSocketPathOf(key3))) continue;
-    free2.push(r.name);
-  }
-  return free2;
-}
-function stoppedOutcome(before, key3) {
-  const word3 = stoppedSince(before, key3);
-  return word3 ? { resumed: false, key: key3, stopped: true, word: word3 } : null;
-}
-async function backToParked(key3, how2) {
-  const before = stopsNow();
-  if (!returnToStanding(how2)) return { resumed: false, key: key3, word: resumeWords.failed() };
-  const hello = await awaitHello(4e3);
-  const stop = stoppedOutcome(before, key3);
-  if (stop) return stop;
-  return {
-    resumed: true,
-    key: key3,
-    pending: Number(hello?.pending) || 0,
-    word: resumeWords.returnedParked(hello ? Number(hello.pending) || 0 : null),
-    own: true
-  };
-}
-async function resumeBy(sel, register = true, takeOwn = false, joinNeighbour = false) {
-  const move2 = registerMove("returns", void 0, true);
-  await canonHoldRecords();
-  const { own: recs, sameDir: sameDir2, legacy: legacyRecs, left: left4, neighbour, stale } = recordsFor(sel);
-  const staleWords = stale.map((x) => resumeWords.staleKey(x.name, x.fresher));
-  for (const w15 of staleWords) log(`resume: ${w15}`);
-  const refused3 = stale.length ? { refused: stale.map((x) => x.name) } : {};
-  if (!recs.length) {
-    const legacy = await freeLegacy(legacyRecs);
-    const said2 = [resumeWords.noRecord(sel.key, sel.cwd)];
-    if (neighbour.length) said2.push(resumeWords.neighbourKey(neighbour.join(", ")));
-    else if (sel.key) {
-      said2.push(resumeWords.rejoin());
-      RJ.lapsed = true;
-    }
-    const foreign = sameDir2.filter((k) => !left4.includes(k));
-    if (foreign.length) said2.push(resumeWords.foreignDir(foreign.join(", ")));
-    if (left4.length) said2.push(resumeWords.left(left4.join(", ")));
-    if (legacy.length) said2.push(legacyWord(legacy));
-    return {
-      resumed: false,
-      word: said2.join(" — "),
-      ...legacy.length ? { legacy } : {}
-    };
-  }
-  const led = ledKey();
-  const skipped = [];
-  const elsewhere = [];
-  for (const rec7 of recs) {
-    const key3 = keyOf(rec7.realm, rec7.karta, rec7.name);
-    const before = stopsNow();
-    if (holdsKey(key3))
-      return { resumed: true, key: key3, pending: 0, word: resumeWords.alreadyHolding(), own: true };
-    if (isParked(rec7.realm, rec7.karta, rec7.name)) return backToParked(key3, resumeWords.byRecord());
-    if (led && led !== key3) {
-      skipped.push(resumeWords.otherSeat(key3, led));
-      continue;
-    }
-    const holder = await localHolder(key3, sel.cwd ?? sessionCwd());
-    if (holder && joinNeighbour && !CFG.satellite && register && neighbourHolds(key3)) {
-      const joined2 = await joinNeighbourOnReplay(rec7, key3);
-      if ("resumed" in joined2) return joined2;
-      skipped.push(resumeWords.ownNotTaken(key3, short(joined2.error)));
-      continue;
-    }
-    const former = holder === "session" && !neighbourHolds(key3);
-    if (former && takeOwn && !CFG.satellite && T6.takeOwn) {
-      const said2 = await T6.takeOwn(rec7, sel.cwd);
-      const stop2 = stoppedOutcome(before, key3);
-      if (stop2) return stop2;
-      const now2 = ledKey();
-      if (now2 && holdsKey(now2)) {
-        const hello = await awaitHello(4e3);
-        const busy = now2 === key3 ? await busyBack(rec7) : "";
-        return {
-          resumed: true,
-          key: now2,
-          pending: Number(hello?.pending) || 0,
-          word: busy ? said2.replace(/\.$/, "") + busy : said2,
-          own: true
-        };
-      }
-      skipped.push(resumeWords.ownNotTaken(key3, short(said2)));
-      continue;
-    }
-    if (holder) {
-      skipped.push(resumeWords.liveBridge(key3));
-      elsewhere.push(key3);
-      continue;
-    }
-    const proven2 = ownRecord2(rec7) || key3 === led && !rec7.session;
-    const { back, registered: registered2 } = await withSpoolHeld(async () => {
-      const b = await resumeFromDisk(rec7.realm, rec7.karta, rec7.name);
-      if (b) restoreSatelliteParent(rec7.satelliteParent);
-      return { back: b, registered: b && register ? await registerBack(rec7, move2) : null };
-    });
-    const stop = stoppedOutcome(before, key3);
-    if (stop) return stop;
-    if (!back) {
-      const kept5 = readHoldRecord(key3);
-      skipped.push(kept5 ? resumeWords.noHello(key3) : resumeWords.stale(key3));
-      if (!kept5) {
-        skipped.push(resumeWords.rejoin());
-        RJ.lapsed = true;
-      }
-      continue;
-    }
-    const lines = [back.word, ...registered2 ? [registered2] : []];
-    const others2 = [
-      .../* @__PURE__ */ new Set([...recs.map((r) => keyOf(r.realm, r.karta, r.name)), ...sameDir2])
-    ].filter((k) => k !== key3 && readHoldRecord(k) !== null);
-    if (others2.length) lines.push(resumeWords.othersInDir(others2.join(", ")));
-    if (!proven2) lines.push(resumeWords.notYours());
-    lines.push(...staleWords);
-    return {
-      resumed: true,
-      key: key3,
-      pending: back.pending,
-      word: lines.join("; "),
-      others: others2,
-      own: proven2
-    };
-  }
-  return {
-    resumed: false,
-    word: resumeWords.nothingToReturn([...staleWords, ...skipped].join("; ")),
-    ...refused3,
-    ...elsewhere.length ? { elsewhere } : {}
-  };
-}
-function holdFromEnv() {
-  const url = envOf(envName("CHANNEL_SOCKET"))?.trim();
-  if (url) holdStanding(url, envOf(envName("CHANNEL_STATUS"))?.trim() || null);
-}
-var reply = async (msg, result) => {
-  const r = result;
-  const notice = r?.resumed ? await skillCatchupNotice() : null;
-  return {
-    jsonrpc: "2.0",
-    id: msg.id,
-    result: r && (r.resumed || r.holding) ? {
-      ...r,
-      ...seatProof(ledKey()),
-      ...notice ? { word: `${notice}
-${r.word ?? ""}` } : {}
-    } : result
-  };
-};
-var str10 = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
-var selectorOf = (msg) => ({
-  key: str10(msg.params?.key),
-  cwd: str10(msg.params?.cwd),
-  session: str10(msg.params?.session)
-});
-function selectorFrom(msg) {
-  const sel = selectorOf(msg);
-  noteHarnessSession(sel.session);
-  signHeldRecord();
-  return sel;
-}
-var isResumeCall = (msg) => msg?.method === method("resume");
-var isCheckCall = (msg) => msg?.method === method("check");
-async function runResume(msg) {
-  const sel = selectorFrom(msg);
-  if (!sel.key && !sel.cwd) return reply(msg, { resumed: false, word: resumeWords.noKeyNoCwd() });
-  const replay2 = typeof msg.id === "string" && msg.id.startsWith(THIN_RESUME_ID);
-  const r = await resumeBy(sel, true, !replay2, replay2);
-  if (r.resumed) afterResume(r.key);
-  return reply(msg, r);
-}
-async function runCheck(msg) {
-  const sel = selectorFrom(msg);
-  const s2 = state.standing;
-  const key3 = s2 ? keyOf(s2.realm, s2.karta, s2.name ?? "") : null;
-  if (!s2 || !key3 || !holdsKey(key3)) {
-    if (s2 && key3 && isParked(s2.realm, s2.karta, s2.name ?? "")) {
-      if (readHoldRecord(key3)?.left)
-        return reply(msg, {
-          holding: false,
-          resumed: false,
-          key: key3,
-          word: resumeWords.leftByWord(key3)
-        });
-      const r2 = await backToParked(key3, resumeWords.watchdogReason());
-      return reply(msg, { holding: r2.resumed, ...r2 });
-    }
-    if (!sel.key && !sel.cwd)
-      return reply(msg, {
-        holding: false,
-        resumed: false,
-        word: resumeWords.noSeatNoKeyNoCwd()
-      });
-    const r = await resumeBy(sel);
-    return reply(msg, { holding: r.resumed, ...r });
-  }
-  if (liveHearing()) {
-    D.reopens = 0;
-    return reply(msg, { holding: true, key: key3, listening: true, word: resumeWords.listening() });
-  }
-  const board = await boardRead(s2.realm, s2.karta, `watchdog check, ${key3} not heard live`);
-  if (board.isError)
-    return reply(msg, { holding: true, key: key3, word: resumeWords.boardUnread(short(board.text)) });
-  const mine = readBoard(board).entries.find(
-    (e) => e.karta === String(s2.karta) && nameOf(e.address) === (s2.name ?? "")
-  );
-  if (!mine) return reply(msg, { holding: true, key: key3, word: resumeWords.noSeatOnBoard() });
-  const pending4 = undelivered(mine);
-  const listening2 = listens(mine);
-  if (listening2) {
-    D.reopens = 0;
-    return reply(msg, { holding: true, key: key3, listening: listening2, pending: pending4, word: resumeWords.listening() });
-  }
-  if (D.reopens >= REOPEN_LIMIT) {
-    const text13 = resumeWords.gaveUp(key3, REOPEN_LIMIT);
-    if (!D.said) {
-      D.said = true;
-      standingLog(`reopen ${key3}: gave up after ${REOPEN_LIMIT} — board still reads deaf`);
-      emit({
-        jsonrpc: "2.0",
-        method: "notifications/message",
-        params: { level: "warning", logger: LOGGERS.channel, data: { kind: "lost", text: text13 } }
-      });
-    }
-    return reply(msg, {
-      holding: true,
-      key: key3,
-      listening: listening2,
-      pending: pending4,
-      reopened: false,
-      stuck: true,
-      word: text13
-    });
-  }
-  D.reopens++;
-  standingLog(`reopen ${key3}: board reads deaf${pending4 ? ` with ${pending4} pending` : ""}`);
-  const before = stopsNow();
-  parkStanding(resumeWords.deafBoard());
-  resumeStanding();
-  const hello = await awaitHello(4e3);
-  const stop = stoppedOutcome(before, key3);
-  if (stop) return reply(msg, { holding: false, ...stop });
-  return reply(msg, {
-    holding: true,
-    key: key3,
-    listening: listening2,
-    pending: pending4,
-    reopened: !!hello,
-    word: resumeWords.reopened(hello ? Number(hello.pending) || 0 : null)
-  });
-}
-var D = scoped(() => ({ reopens: 0, said: false }));
-var REOPEN_LIMIT = 2;
-
-// js/bridge/stand.ts
-import { isAbsolute as isAbsolute8 } from "node:path";
-
-// js/bridge/knock.ts
-var knocks = scoped(() => /* @__PURE__ */ new Map());
-var KNOCK_REPEAT_AFTER_MS = Number(process.env[envName("STAND_KNOCK_REPEAT_MS")]) || 12e4;
-var KNOCK_LIMIT = 2;
-function resetKnocks(realm2, karta, name3) {
-  for (const k of [...knocks.keys()])
-    if (k.startsWith(`${realm2}|${karta}|${name3}|`)) knocks.delete(k);
-}
-async function knock(k) {
-  const { realm: realm2, karta, name: name3, room: room2, roomKarta } = k;
-  const key3 = `${realm2}|${karta}|${name3}|${room2}`;
-  const prior = knocks.get(key3);
-  const waited = prior ? Date.now() - prior.at : Infinity;
-  if (prior && prior.count >= KNOCK_LIMIT) return sw().knockTwice(room2);
-  if (prior && !k.again) return sw().knockSent(room2, waited, KNOCK_REPEAT_AFTER_MS);
-  if (prior && waited < KNOCK_REPEAT_AFTER_MS)
-    return sw().knockEarly(room2, waited, KNOCK_REPEAT_AFTER_MS);
-  if (!roomKarta) return sw().knockNoRole(room2, realm2);
-  const s2 = await callTool(tool("channel"), {
-    action: "send",
-    realm: realm2,
-    karta: roomKarta,
-    standing: room2,
-    text: "join"
-  });
-  if (s2.isError) return sw().knockRefused(room2, short(s2.text));
-  knocks.set(key3, { at: Date.now(), count: (prior?.count ?? 0) + 1 });
-  return sw().knockDone(room2, !!prior, short(s2.text, 200));
-}
-
-// js/bridge/launchreturn.ts
-var S13 = scoped(() => ({
-  tried: false,
-  /** The thread's return was judged, once per session. */
-  up: false,
-  /** The thread's return under way: what comes after it waits. */
-  thread: null,
-  failed: null
-}));
-function takeReturnFailed() {
-  const word3 = S13.failed;
-  S13.failed = null;
-  return word3 ? [word3] : [];
-}
-function ownPair() {
-  if (CFG.satellite) return void 0;
-  const env2 = envOf(SPAWNED_FOR_ENV);
-  if (env2 === void 0) return void 0;
-  try {
-    return spawnJson(env2);
-  } catch {
-    return void 0;
-  }
-}
-function agentTurn(msg) {
-  if (msg?.method !== "tools/call" || String(msg.id ?? "").startsWith(ID_PREFIX)) return false;
-  const name3 = msg.params?.name;
-  if (name3 === tool("stand")) return false;
-  return !(name3 === tool("channel") && ["connect", "mint", "register"].includes(String(msg.params?.arguments?.action)));
-}
-function launchReturn(msg) {
-  if (S13.tried || !inSessionScope() || !agentTurn(msg) || ledKey()) return null;
-  S13.tried = true;
-  const pair = ownPair();
-  if (!pair) return null;
-  const recs = holdRecordsWhere(
-    (r2) => !!r2.spawned_for && sameSpawn(r2.spawned_for, pair) && r2.left !== true
-  );
-  if (recs.length !== 1) return null;
-  const [r] = recs;
-  return {
-    jsonrpc: "2.0",
-    id: `${ID_PREFIX}launch-return`,
-    method: method("resume"),
-    params: { key: keyOf(r.realm, r.karta, r.name) }
-  };
-}
-var threadSeat = () => CFG.satellite || !inSessionScope() || !ownThread() || notifiedClient() || ledKey() ? null : conversationSeat();
-async function returnThreadSeat(rec7) {
-  const reply2 = await resumeByOrigin({
-    jsonrpc: "2.0",
-    id: `${ID_PREFIX}thread-return`,
-    method: method("resume"),
-    params: { key: keyOf(rec7.realm, rec7.karta, rec7.name) }
-  });
-  if (!reply2.result?.resumed) S13.failed = `${rec7.name}: ${String(reply2.result?.word ?? "")}`;
-}
-async function returnLaunchSeat(msg) {
-  const up = msg?.method === "notifications/initialized" || msg?.method === "tools/call" && !String(msg.id ?? "").startsWith(ID_PREFIX);
-  if (up && !S13.up) {
-    S13.up = true;
-    const rec7 = threadSeat();
-    if (rec7)
-      S13.thread = returnThreadSeat(rec7).catch((e) => log(`thread return: ${e.message}`));
-  }
-  if (up && S13.thread) await S13.thread;
-  const back = launchReturn(msg);
-  if (back) await resumeByOrigin(back).catch((e) => log(`launch return: ${e.message}`));
-}
-
-// js/bridge/modelclear.ts
-function clearingRegister(send3, realm2) {
-  let kept5 = null;
-  const register = async () => {
-    const r = await send3();
-    if (!r.isError) kept5 = await clearSeatModel(realm2);
-    return r;
-  };
-  return { register, kept: () => kept5 };
-}
-async function clearSeatModel(realm2) {
-  if (!satelliteWithoutModel()) return null;
-  const id2 = standingIdIn(realm2);
-  const url = H.currentUrl;
-  const fail2 = (why) => {
-    log(`seat model in ${realm2} not cleared: ${why}`);
-    return why;
-  };
-  if (!id2 || !url) return fail2("no seat id or channel");
-  try {
-    const res = await patchStanding(
-      apiBase(url),
-      id2,
-      { model: null },
-      {
-        headers: { ...headers(), "x-nks-realm": apiRealm(realm2) },
-        signal: AbortSignal.timeout(TIMEOUT_MS2)
-      }
-    );
-    if (res.ok) return null;
-    const body = (await res.text().catch(() => "")).trim().slice(0, 160);
-    return fail2(body ? `${res.status}: ${body}` : String(res.status));
-  } catch (e) {
-    return fail2(e.message);
-  }
-}
-
-// js/bridge/owner.ts
-var OWNER_ENV = envName("BRIDGE_OWNER_ROLE");
-var HUMAN2 = /* @__PURE__ */ new Set(["me", "realm-owner"]);
-var OWNERS_PAGE = 100;
-var known = scoped(() => /* @__PURE__ */ new Map());
-var word2 = (what) => words(OWNER).refused(what, OWNER_ENV);
-async function ownerRefusal(realm2, karta) {
-  if (envOf(OWNER_ENV)?.trim() === "1") return null;
-  const k = normKarta(karta);
-  if (!k || k === "agent") return null;
-  if (HUMAN2.has(k)) return word2(words(OWNER).human(k));
-  if (!/^\d+$/.test(k)) return null;
-  const key3 = `${String(realm2 ?? "")}|${k}`;
-  let owner = known.get(key3);
-  if (owner === void 0) {
-    const r = await rolesHave(realm2, k, "svatantra");
-    if (typeof r === "string") return words(OWNER).unread(k, short(r, 160));
-    owner = r;
-    known.set(key3, owner);
-  }
-  return owner ? word2(`karta=#${k}`) : null;
-}
-async function rolesHave(realm2, k, kinds) {
-  const s2 = await callTool(tool("search"), {
-    realm: realm2,
-    q: "",
-    node_type: "karta",
-    manifested_as: kinds,
-    limit: OWNERS_PAGE,
-    include_description: false
-  });
-  if (s2.isError) return s2.text;
-  const seqs = [...s2.text.matchAll(/\(#(\d+)[,)]/g)].map((m) => m[1]);
-  if (seqs.length >= OWNERS_PAGE) return words(OWNER).incomplete();
-  return seqs.includes(k);
-}
-
-// js/bridge/prevrole.ts
-import { createHash as createHash12, randomBytes as randomBytes8 } from "node:crypto";
-import { existsSync as existsSync23, readFileSync as readFileSync50, renameSync as renameSync23, unlinkSync as unlinkSync16 } from "node:fs";
-import { join as join60 } from "node:path";
-var fileOf2 = (session2) => join60(
-  standingsDirOf(CFG.authDir),
-  `${createHash12("sha256").update(session2).digest("hex").slice(0, 16)}.ended`
-);
-function noteEnded(seat2, reason) {
-  const session2 = sessionOfBridge();
-  if (!session2 || !seat2.name) return;
-  const rec7 = {
-    realm: seat2.realm,
-    karta: normKarta(seat2.karta),
-    name: seat2.name,
-    reason,
-    at: Date.now()
-  };
-  try {
-    writeOwned(fileOf2(session2), JSON.stringify(rec7));
-  } catch (e) {
-    log(`the ended seat of session ${session2} not written: ${e.message}`);
-  }
-}
-var parse = (file7) => {
-  try {
-    const rec7 = JSON.parse(readFileSync50(file7, "utf8"));
-    const fresh3 = typeof rec7?.at === "number" && Date.now() - rec7.at < HOLD_RECORD_MAX_AGE_MS;
-    return fresh3 && rec7.realm && rec7.karta && rec7.name ? rec7 : null;
-  } catch {
-    return null;
-  }
-};
-function takeEndedIn(session2, here) {
-  const file7 = fileOf2(session2);
-  const seen3 = parse(file7);
-  if (!seen3) {
-    if (existsSync23(file7)) rmQuiet(file7);
-    return null;
-  }
-  if (canonRealm(seen3.realm) !== here) return null;
-  const claimed = `${file7}.${process.pid}.${randomBytes8(4).toString("hex")}`;
-  try {
-    renameSync23(file7, claimed);
-  } catch {
-    return null;
-  }
-  const rec7 = parse(claimed);
-  rmQuiet(claimed);
-  return rec7;
-}
-var rmQuiet = (file7) => {
-  try {
-    unlinkSync16(file7);
-  } catch {
-  }
-};
-async function previousRole(msg, auto) {
-  const a = msg.params?.arguments;
-  if (auto && a) {
-    const bbKarta = bbLaunchRole(a);
-    if (bbKarta && normKarta(a.karta) !== bbKarta) {
-      return { ...msg, params: { ...msg.params, arguments: { ...a, karta: bbKarta } } };
-    }
-  }
-  const session2 = sessionOfBridge();
-  if (!auto || !a || !session2 || typeof a.realm !== "string") return msg;
-  if (!existsSync23(fileOf2(session2))) return msg;
-  const here = await seatRealm(a.realm);
-  if (!resolvedRealm(here)) return msg;
-  const rec7 = takeEndedIn(session2, here);
-  if (!rec7) return msg;
-  log(`session ${session2} returns to its role ${rec7.karta} (${rec7.reason}; was ${rec7.name})`);
-  return { ...msg, params: { ...msg.params, arguments: { ...a, karta: rec7.karta } } };
-}
-
-// js/bridge/provisional.ts
-import { createHash as createHash13, randomBytes as randomBytes9 } from "node:crypto";
-import { hostname as hostname3 } from "node:os";
-function name2(base, id2 = randomBytes9(6).toString("hex")) {
-  const suffix = `.root-${id2}`;
-  return (base || "root").slice(0, NAME_MAX - suffix.length).replace(/[.-]+$/, "") + suffix;
-}
-var derivedSeat = (derived, auto, pair) => pair && derived ? launchSeatName(derived, pair) : auto ? name2(derived) : agySeatName(derived);
-function launchSeatName(derived, pair) {
-  const suffix = launchSuffix(pair);
-  return derived.slice(0, NAME_MAX - suffix.length).replace(/[.-]+$/, "") + suffix;
-}
-function agySeatName(derived) {
-  const ppid = sessionParentPid();
-  if (!derived || !ppid || !isAntigravityClient(harnessName())) return derived;
-  return name2(
-    derived,
-    createHash13("sha256").update(`${hostname3()}|${ppid}`).digest("hex").slice(0, 12)
-  );
-}
-var takesProvisional = (msg) => msg.params?.arguments?.provisional === true && typeof msg.id === "string" && msg.id.startsWith(SERVICE_ID);
-function replacesProvisional(realm2, own2) {
-  const led = ledIn(realm2);
-  if (own2 || !led?.name) return false;
-  const rec7 = readHoldRecord(keyOf(led.realm, led.karta, led.name), true);
-  return rec7?.provisional === true && !!sessionOfBridge() && rec7.session === sessionOfBridge();
-}
-function noteStood(own2, realm2, karta, name3) {
-  const key3 = keyOf(realm2, karta, name3);
-  const rec7 = readHoldRecord(key3, true);
-  if (rec7) writeHoldRecord(key3, { ...rec7, provisional: own2 });
-}
-var WRITES = new Set(["case", "update", "arrow", "batch", "delete_node"].map(tool));
-var writes = (name3, args) => (WRITES.has(name3) || name3.startsWith(tool("add_"))) && !readsOnly(name3, args, true);
-function adopts(msg, reply2) {
-  const service2 = typeof msg.id === "string" && msg.id.startsWith(SERVICE_ID);
-  if (service2 || reply2.error || reply2.result?.isError) return false;
-  return writes(String(msg.params?.name ?? ""), msg.params?.arguments ?? {});
-}
-function mainProvisional() {
-  const s2 = state.standing;
-  return !!s2?.name && readHoldRecord(keyOf(s2.realm, String(s2.karta), s2.name), true)?.provisional === true;
-}
-function noteWork(msg, reply2) {
-  if (!adopts(msg, reply2)) return;
-  const args = msg.params?.arguments ?? {};
-  const led = args.realm == null ? state.standing : ledIn(String(args.realm));
-  if (!led?.name) return;
-  const karta = String(led.karta);
-  if (readHoldRecord(keyOf(led.realm, karta, led.name), true)?.provisional === true)
-    noteStood(false, led.realm, karta, led.name);
-}
-function restore(rec7) {
-  if (rec7.provisional !== true || !rec7.session || rec7.session !== sessionOfBridge()) return;
-  const led = ledIn(rec7.realm);
-  if (led?.name === rec7.name && String(led.karta) === String(rec7.karta))
-    noteStood(true, led.realm, String(led.karta), rec7.name);
-}
-var releasedNote = (replaced, freed, prior) => replaced && freed.ok ? words(STAND_MOVES).provisionalReplaced(prior) : freed.note;
-
-// js/bridge/standagain.ts
-async function formerSeat(realm2, karta) {
-  const cwd = sessionCwd();
-  const me = sessionOfBridge();
-  const client = harnessName();
-  const recs = holdRecordsWhere(
-    (r) => !!r.realm && r.cwd === cwd && (!karta || String(r.karta) === karta) && (!r.client || !client || r.client === client) && (!r.session || r.session === me)
-  );
-  const best = recs.filter((r) => sameRealm2(r.realm, realm2)).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0];
-  return best ? { realm: best.realm, karta: best.karta, name: best.name } : null;
-}
-async function standAgainWord(realm2, karta, miss) {
-  if (!realm2 || !miss || !["none", "parked", "elsewhere"].includes(miss.why)) return "";
-  const seat2 = "seat" in miss ? miss.seat : await formerSeat(realm2, karta);
-  const call2 = seat2 ? standCall(seat2.realm, seat2.karta, seat2.name ?? "") : "";
-  return call2 ? ` ${words(STAND_MOVES).standAgain(call2)}` : "";
-}
-
-// js/shared/realitymigrate.ts
-import { existsSync as existsSync24 } from "node:fs";
-import { join as join61 } from "node:path";
 
 // js/delivery/stages.ts
 var STAGES = [
@@ -22995,188 +21779,6 @@ function createAgentStore(o = {}) {
   };
 }
 
-// js/shared/realitymigrate.ts
-var KRIYA_ROW = /\(#(\d+),\s*kriya,\s*([^)]+)\)/;
-var C3 = scoped(() => ({ populated: /* @__PURE__ */ new Map() }));
-function forgetRealityMigrateCache() {
-  C3.populated.clear();
-}
-var PAGE2 = 50;
-var MAX_OFFSET = 500;
-var VERIFY_FILTERS = ["slice:agents;stage:verify", "slice:reality"];
-async function realityMigrationSlice(call2, o) {
-  const target = o.realm.trim();
-  const holon = o.holon.trim().replace(/^#/, "");
-  const role3 = o.role.trim().replace(/^#/, "");
-  if (!target || !holon || !role3) return null;
-  const hasRealityFile = o.dirs.some((d) => !!d && existsSync24(join61(d, "REALITY.md")));
-  if (!hasRealityFile) return null;
-  const key3 = `${target}#${holon}`;
-  const exp = C3.populated.get(key3);
-  if (exp && Date.now() < exp) return null;
-  try {
-    for (const filter of VERIFY_FILTERS) {
-      let populated = false;
-      for (let offset = 0; ; ) {
-        const found = await call2(tool("search"), {
-          realm: target,
-          q: "",
-          node_type: "kriya",
-          context_holon: `#${holon}`,
-          attrs_filter: filter,
-          limit: PAGE2,
-          ...offset > 0 ? { offset } : {}
-        });
-        if (found.isError) return null;
-        let rows2 = 0;
-        for (const line3 of found.text.split("\n")) {
-          const m = KRIYA_ROW.exec(line3);
-          if (!m?.[1]) continue;
-          rows2++;
-          if (!INACTIVE.test(m[2] ?? "")) {
-            populated = true;
-            break;
-          }
-        }
-        if (populated) {
-          C3.populated.set(key3, Date.now() + 10 * 6e4);
-          return null;
-        }
-        if (rows2 < PAGE2) break;
-        offset += rows2;
-        if (offset >= MAX_OFFSET) return null;
-      }
-    }
-    return words(REALITY_MIGRATE).notice(target, holon, role3, o.narrow);
-  } catch {
-    return null;
-  }
-}
-
-// js/shared/reposigns-read.ts
-import { readFileSync as readFileSync51, statSync as statSync13 } from "node:fs";
-import { dirname as dirname24, join as join62, resolve as resolve14 } from "node:path";
-
-// js/shared/cover-stamp.ts
-var formsIn = (pairs, cover) => Object.entries(cover.forms).filter(([, f]) => pairs.has(f.graph) || pairs.has(f.role));
-function stampOf2(text13, cover = COVER) {
-  const block = coverBlock(text13, cover.root);
-  if (block && stamped(block) || Object.values(cover.forms).some((f) => f.stamp.test(text13)))
-    return "own";
-  if (block) return null;
-  return foreignBlock(text13, cover.root) || cover.stampShape.test(text13) ? "foreign" : null;
-}
-function hasCover(text13, cover = COVER) {
-  if (coverBlock(text13, cover.root)) return true;
-  const pairs = frontMatter(text13);
-  return !!pairs && formsIn(pairs, cover).length > 0;
-}
-
-// js/shared/reposigns-read.ts
-var exists = (path2) => {
-  try {
-    statSync13(path2);
-    return true;
-  } catch {
-    return false;
-  }
-};
-var text7 = (path2) => {
-  try {
-    return readFileSync51(path2, "utf8");
-  } catch {
-    return null;
-  }
-};
-function repoRoot(dir2) {
-  let at5 = resolve14(dir2);
-  for (; ; ) {
-    if (exists(join62(at5, ".git"))) return at5;
-    const up = dirname24(at5);
-    if (up === at5) return null;
-    at5 = up;
-  }
-}
-function startHook(settings, mark2) {
-  if (settings === null) return false;
-  try {
-    const entries3 = JSON.parse(settings)?.hooks?.SessionStart;
-    if (!Array.isArray(entries3)) return false;
-    return entries3.some(
-      (e) => Array.isArray(e?.hooks) && e.hooks.some((h) => {
-        const command = h?.command;
-        return typeof command === "string" && mark2.test(command);
-      })
-    );
-  } catch {
-    return false;
-  }
-}
-function readRepoSigns(dir2, harness, keys = REPO_SIGNS, cover = COVER, authDir, findBinding = findBindingUpwardOnly) {
-  const root = repoRoot(dir2);
-  const hooks = { "claude-code": false, opencode: false };
-  const bound3 = cover.bindingFile ? findBinding(dir2, cover, authDir, root) : null;
-  if (bound3) {
-    const base = root ?? bound3.dir;
-    const hooked3 = {
-      "claude-code": startHook(text7(join62(base, keys.settings)), keys.startMark),
-      opencode: exists(join62(base, keys.rituals))
-    };
-    const hasGraph = !!bound3.data.graph;
-    const full = hasGraph && !!bound3.data.holon && !!bound3.data.agent_role;
-    return {
-      root: base,
-      cover: hasGraph,
-      stamp: full,
-      hooks: hooked3,
-      verdict: full ? "aligned" : hasGraph ? "partial" : root ? "invite" : "outside"
-    };
-  }
-  if (root === null) return { root, cover: false, stamp: false, hooks, verdict: "outside" };
-  const agents = text7(join62(root, cover.file));
-  const stamped3 = agents === null ? null : stampOf2(agents, cover);
-  const signs = {
-    cover: agents !== null && stamped3 !== "foreign" && hasCover(agents, cover),
-    stamp: stamped3 === "own",
-    hooks: {
-      "claude-code": startHook(text7(join62(root, keys.settings)), keys.startMark),
-      opencode: exists(join62(root, keys.rituals))
-    }
-  };
-  const hooked2 = signs.hooks["claude-code"] || signs.hooks.opencode;
-  const any = signs.cover || signs.stamp || hooked2;
-  const block = agents === null ? null : coverBlock(agents, cover.root);
-  const carried = !!block?.get("graph") && !!block.get("holon") && !!block.get("agent_role");
-  const complete = signs.cover && signs.stamp && (harness === null || harness === "dsh" || harness === "antigravity" || harness === "pi" || harness === "codex" || carried || signs.hooks[harness]);
-  const verdict2 = stamped3 === "foreign" && !hooked2 ? "foreign" : !any ? cover.bindingFile && isOnboardMuted(dir2, authDir) ? "outside" : "invite" : complete ? "aligned" : "partial";
-  return { root, ...signs, verdict: verdict2 };
-}
-
-// js/shared/reposigns.ts
-function repoSigns(dir2, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
-  return readRepoSigns(dir2, harness, keys, cover, authDir, (d, c, a, ceiling) => {
-    if (ceiling) migrateLegacyCover(ceiling, c, a);
-    return findBindingUpward(d, c, a, ceiling);
-  });
-}
-
-// js/shared/transient.ts
-var TRANSIENT = /ECONNRESET|EPIPE|socket hang up|stream broke/i;
-var isTransient = (text13) => TRANSIENT.test(text13);
-function retryingReads(call2, tries = 3, pauseMs = 300) {
-  return async (name3, args) => {
-    for (let i = 1; ; i++) {
-      try {
-        const got = await call2(name3, args);
-        if (!got.isError || !isTransient(got.text) || i >= tries) return got;
-      } catch (e) {
-        if (!isTransient(String(e?.message ?? e)) || i >= tries) throw e;
-      }
-      await new Promise((r) => setTimeout(r, pauseMs * i));
-    }
-  };
-}
-
 // js/shared/stagesahead.ts
 var aheadOf = (all2, can) => all2.filter(
   (r) => r.stage !== null && r.stage !== "start" && r.stage !== "verify" && can.has(r.stage)
@@ -23203,9 +21805,9 @@ function aheadLine(p, narrow) {
 }
 
 // js/shared/thishost.ts
-import { hostname as hostname4 } from "node:os";
+import { hostname as hostname3 } from "node:os";
 function isThisHost(name3) {
-  const here = hostname4().trim().toLowerCase();
+  const here = hostname3().trim().toLowerCase();
   return here !== "" && (name3 ?? "").trim().toLowerCase() === here;
 }
 
@@ -23340,6 +21942,23 @@ ${W9.tooLong(`${r.realm} #${r.seq}`, kb)}`].join("\n\n");
   };
 }
 
+// js/shared/transient.ts
+var TRANSIENT = /ECONNRESET|EPIPE|socket hang up|stream broke/i;
+var isTransient = (text13) => TRANSIENT.test(text13);
+function retryingReads(call2, tries = 3, pauseMs = 300) {
+  return async (name3, args) => {
+    for (let i = 1; ; i++) {
+      try {
+        const got = await call2(name3, args);
+        if (!got.isError || !isTransient(got.text) || i >= tries) return got;
+      } catch (e) {
+        if (!isTransient(String(e?.message ?? e)) || i >= tries) throw e;
+      }
+      await new Promise((r) => setTimeout(r, pauseMs * i));
+    }
+  };
+}
+
 // js/bridge/hookproof.ts
 var KEPT2 = 512;
 var seen2 = /* @__PURE__ */ new Map();
@@ -23438,6 +22057,9 @@ function mcpSession(url, token, client = "bridge", through = direct) {
       return r.text;
     },
     callResult,
+    prepared: async () => {
+      if (sid) await journeyPing(url, token, sid, MCP_PROTOCOL, "folder_prepared", through);
+    },
     /** The session ended on the server too (graph @nks/nks-dev, node #9174); a refusal — no matter. */
     close: async () => {
       if (!sid) return;
@@ -23479,7 +22101,7 @@ function forgetLost() {
 }
 
 // js/bridge/oauth/refreshlock.ts
-import { linkSync as linkSync3, mkdirSync as mkdirSync27, readFileSync as readFileSync52, unlinkSync as unlinkSync17, writeFileSync as writeFileSync32 } from "node:fs";
+import { linkSync as linkSync3, mkdirSync as mkdirSync27, readFileSync as readFileSync47, unlinkSync as unlinkSync16, writeFileSync as writeFileSync32 } from "node:fs";
 var REFRESH_LOCK_STALE_MS = 45e3;
 function refreshLockPath() {
   return storePath() + ".refreshing";
@@ -23495,7 +22117,7 @@ function acquireRefreshLock() {
       return true;
     } finally {
       try {
-        unlinkSync17(tmp);
+        unlinkSync16(tmp);
       } catch {
       }
     }
@@ -23513,7 +22135,7 @@ function acquireRefreshLock() {
   }
   let held3 = null;
   try {
-    held3 = JSON.parse(readFileSync52(refreshLockPath(), "utf8"));
+    held3 = JSON.parse(readFileSync47(refreshLockPath(), "utf8"));
   } catch {
   }
   if (held3 && pidAlive(held3.pid) && Date.now() - held3.started_at < REFRESH_LOCK_STALE_MS) {
@@ -23521,7 +22143,7 @@ function acquireRefreshLock() {
   }
   debug("breaking a refresh lock nobody is holding");
   try {
-    unlinkSync17(refreshLockPath());
+    unlinkSync16(refreshLockPath());
   } catch {
   }
   try {
@@ -23533,8 +22155,8 @@ function acquireRefreshLock() {
 }
 function releaseRefreshLock() {
   try {
-    const l = JSON.parse(readFileSync52(refreshLockPath(), "utf8"));
-    if (l.pid === process.pid) unlinkSync17(refreshLockPath());
+    const l = JSON.parse(readFileSync47(refreshLockPath(), "utf8"));
+    if (l.pid === process.pid) unlinkSync16(refreshLockPath());
   } catch {
   }
 }
@@ -24002,10 +22624,10 @@ var bindingOf = (cwd) => cwd ? findBindingUpward(cwd, { ...COVER, noMigrate: tru
 function hooked() {
   const name3 = harnessName();
   const harness = isAntigravityClient(name3) ? "antigravity" : isCodexClient(name3) ? "codex" : name3;
-  return { harness, pid: sessionParentPid(), session: S12.session };
+  return { harness, pid: sessionParentPid(), session: S11.session };
 }
 function noteCall(msg) {
-  if (msg?.method === "tools/call") S12.session = codexSession(msg.params) ?? S12.session;
+  if (msg?.method === "tools/call") S11.session = codexSession(msg.params) ?? S11.session;
 }
 function place(named5) {
   const bound3 = named5 ? bindingOf(named5) : bindingOf(H.standCwd) ?? bindingOf(sessionCwd()) ?? bindingOf(hookFolder(hooked()));
@@ -24013,7 +22635,7 @@ function place(named5) {
   if (!graph || !holon) return null;
   return { realm: fullRealm(graph), holon };
 }
-var inBoundFolder = () => place() !== null;
+var inBoundFolder = (named5) => place(named5) !== null;
 var handleOf = (address2) => /^@([A-Za-z0-9_.-]+):/.exec(address2)?.[1] ?? null;
 async function ownHandle() {
   if (H.door?.address) return handleOf(H.door.address);
@@ -24023,8 +22645,8 @@ async function ownHandle() {
   return handleOf(H.door?.address ?? named5 ?? "");
 }
 async function ownMind() {
-  if (S12.mind) return S12.mind;
-  if (hasSettings()) S12.mind = await findOwnMind(call, { cacheKey: S12 });
+  if (S11.mind) return S11.mind;
+  if (hasSettings()) S11.mind = await findOwnMind(call, { cacheKey: S11 });
   else if (CFG.satellite) {
     const handle = await ownHandle();
     if (!handle) {
@@ -24037,21 +22659,21 @@ async function ownMind() {
       const structured = { action: "list", realms: api.refs.map((ref) => ({ ref })) };
       return { text: api.text, structured };
     };
-    S12.mind = await findOwnMind(call, { cacheKey: S12, handle, list: list4 });
+    S11.mind = await findOwnMind(call, { cacheKey: S11, handle, list: list4 });
   } else
-    S12.mind = await withFullCapMindCall(
-      (c) => findOwnMind(retryingReads(c), { cacheKey: S12 }),
+    S11.mind = await withFullCapMindCall(
+      (c) => findOwnMind(retryingReads(c), { cacheKey: S11 }),
       "stand-slice"
     );
-  return S12.mind;
+  return S11.mind;
 }
 var mindAtHand = () => {
-  if (S12.mind !== void 0) return S12.mind;
+  if (S11.mind !== void 0) return S11.mind;
   const handle = handleOf(H.door?.address ?? "");
   return handle ? `@${handle}/mind` : null;
 };
 function trace(a, n, picked, late2) {
-  const root = sessionOfBridge() ?? S12.session ?? "unnamed";
+  const root = sessionOfBridge() ?? S11.session ?? "unnamed";
   const seat2 = state.standing?.name;
   const who = [a.child ? `${a.child} (child of ${root})` : root, seat2 && `seat ${seat2}`];
   const known4 = picked ? picked.all - n.given - n.left : 0;
@@ -24115,15 +22737,1433 @@ async function wordOf(a) {
     got.word = { text: [got.word?.text, ahead].filter(Boolean).join("\n\n"), laid, left: left4 };
     count2.named = !got.unread;
   }
-  if (!a.child && (left4 || start && got.unread)) S12.waiting.set(a.stage, a.cwd ?? null);
-  else if (!a.child) S12.waiting.delete(a.stage);
+  if (!a.child && (left4 || start && got.unread)) S11.waiting.set(a.stage, a.cwd ?? null);
+  else if (!a.child) S11.waiting.delete(a.stage);
   if (start && got.word) count2.started = true;
   return got;
 }
 function recheck(stage, cwd) {
   const at5 = place(cwd);
   if (!at5) return;
-  void feedHere().word({ call, place: at5, mind: mindAtHand(), stage, can: told2(), given: S12.given }).then((word3) => word3 && S12.waiting.set(stage, cwd ?? null)).catch(() => {
+  void feedHere().word({ call, place: at5, mind: mindAtHand(), stage, can: told2(), given: S11.given }).then((word3) => word3 && S11.waiting.set(stage, cwd ?? null)).catch(() => {
+  });
+}
+
+// js/bridge/journey.ts
+var sent = scoped(() => ({ agent_stood: false, no_realm: false }));
+function reportEntry(event) {
+  if (sent[event]) return;
+  if (event === "no_realm" && (state.standing || CFG.satellite || inBoundFolder(S11.folder))) return;
+  const { sessionId, protocolVersion } = state;
+  const token = bearer();
+  if (!sessionId || !protocolVersion || !token) return;
+  sent[event] = true;
+  void journeyPing(CFG.serverUrl, token, sessionId, protocolVersion, event, throughWindow);
+}
+
+// js/shared/busyargs.ts
+var STATUS_ONLY_ARGS = /* @__PURE__ */ new Set([
+  "realm",
+  "karta",
+  "name",
+  "cwd",
+  "status",
+  "satellite_of"
+]);
+var unset = (v) => v == null || v === false || v === "" || isEmptySpawnPlaceholder(v);
+var isStrictEmptyStatusSeating = (a) => a.status === "" && !unset(a.karta) && (Object.hasOwn(a, "repeat_knock") || Object.hasOwn(a, "mute_siblings") || !unset(a.model));
+var takingArgs = (args) => Object.keys(args).filter((k) => !STATUS_ONLY_ARGS.has(k) && !unset(args[k]));
+
+// js/bridge/launchstand.ts
+async function launchSeatAnswer(msg) {
+  const held3 = state.standing;
+  if (CFG.satellite || !held3?.name) return null;
+  const pair = launchPairOf(held3);
+  if (!pair || !claimReceipt(held3) || isParked(held3.realm, held3.karta, held3.name)) return null;
+  if (!launchSeatHeld()) return null;
+  const a = msg.params?.arguments ?? {};
+  if (typeof a.status === "string" && !isStrictEmptyStatusSeating(a)) return null;
+  const asked3 = msg.params?.arguments?.realm;
+  if (typeof asked3 === "string" && asked3.trim() && otherRealm(asked3.trim(), held3.realm))
+    return null;
+  const head2 = sw().head(held3.name, String(held3.karta), held3.realm, sw().howLaunch());
+  return standAnswer(msg, [head2], held3.realm, pair, false);
+}
+
+// js/bridge/besideback.ts
+import { existsSync as existsSync20, readdirSync as readdirSync15, readFileSync as readFileSync48 } from "node:fs";
+import { join as join57 } from "node:path";
+function besideRecords(url, primary) {
+  const dir2 = standingsDirOf(CFG.authDir);
+  if (!existsSync20(dir2)) return [];
+  const out8 = [];
+  for (const f of readdirSync15(dir2).filter((x) => x.endsWith(".hold"))) {
+    try {
+      const raw = JSON.parse(readFileSync48(join57(dir2, f), "utf8"));
+      if (!raw || raw.url !== url || raw.client !== harnessName()) continue;
+      if (sameRealm2(primary.realm, raw.realm)) continue;
+      const rec7 = readHoldRecord(keyOf(raw.realm, raw.karta, raw.name));
+      if (rec7 && !rec7.left) out8.push(rec7);
+    } catch {
+    }
+  }
+  return out8;
+}
+var listedAs = (hello, rec7, primary) => (Array.isArray(hello?.standings) ? hello.standings : []).filter(
+  (e) => typeof e.realm === "string" && !sameRealm2(e.realm, primary.realm) && String(e.standing ?? "").replace(/^.*:/, "") === rec7.name && (e.karta_seq == null || String(e.karta_seq) === String(rec7.karta))
+);
+function idFromHello(hello, rec7, primary) {
+  const fits2 = listedAs(hello, rec7, primary).filter((e) => sameRealm2(e.realm, rec7.realm));
+  const id2 = fits2.length === 1 ? fits2[0]?.standing_id : null;
+  return typeof id2 === "string" && id2 ? id2 : null;
+}
+async function resolveRecord(hello, rec7, primary) {
+  if (resolvedRealm(rec7.realm)) return;
+  const fits2 = listedAs(hello, rec7, primary);
+  if (fits2.length === 1 && resolvedRealm(primary.realm))
+    learnRealm(rec7.realm, String(fits2[0].realm));
+  else await resolveAgainstLed(rec7.realm);
+}
+var registerRecord = (rec7, move2, seat2) => throughRateLimit(
+  () => {
+    adoptMark(rec7);
+    return registerByCall(move2, seat2, {
+      realm: rec7.realm,
+      karta: rec7.karta,
+      name: rec7.name,
+      ...placeFields(rec7)
+    });
+  },
+  rateLimitedWait,
+  move2,
+  seat2
+);
+async function besideBack(url, primary, move2) {
+  if (CFG.satellite) return;
+  const recs = besideRecords(url, primary);
+  if (!recs.length) return;
+  const hello = await awaitHello(0);
+  for (const rec7 of recs) {
+    const key3 = keyOf(rec7.realm, rec7.karta, rec7.name);
+    await resolveRecord(hello, rec7, primary);
+    if (!otherRealm(primary.realm, rec7.realm)) {
+      log(`seat beside ${key3}: its graph is not known as another one — not registered`);
+      continue;
+    }
+    const id2 = idFromHello(hello, rec7, primary);
+    const { r, stop, ended: ended4 } = await registerRecord(rec7, move2, { id: id2, main: false });
+    if (stop) return log(`seats beside from ${key3} on: the return was stopped`);
+    if (!r || ended4) {
+      log(`seat beside ${key3} ended during the return — not registered, its record dropped`);
+      dropHoldRecord(key3);
+      continue;
+    }
+    standingLog(r.isError ? `beside not resumed ${key3}` : `resumed-from-disk beside ${key3}`);
+    log(
+      `seat beside ${key3} with the main one: ${r.isError ? `not back — ${short(r.text)}` : "back"}`
+    );
+  }
+}
+
+// js/bridge/lostplaces.ts
+function placeWord(msg) {
+  if (msg.method !== "notifications/message" || msg.params?.logger !== LOGGERS.channel) return null;
+  const data2 = msg.params?.data;
+  const realm2 = typeof data2?.place?.realm === "string" ? data2.place.realm.trim() : "";
+  return typeof data2?.kind === "string" ? { kind: data2.kind, key: typeof data2.key === "string" ? data2.key : void 0, realm: realm2 } : null;
+}
+var harnessSession = null;
+function seeSession(msg) {
+  const s2 = msg.params?.session;
+  if ((msg.method === method("resume") || msg.method === method("check")) && typeof s2 === "string")
+    harnessSession = s2.trim() || harnessSession;
+  return msg;
+}
+var THIN_RESUME_ID = `${ID_PREFIX}thin-resume-`;
+var resumeParams = (key3) => harnessSession ? { key: key3, session: harnessSession } : { key: key3 };
+var resumeCall = (key3, n) => ({
+  jsonrpc: "2.0",
+  id: `${THIN_RESUME_ID}${n}`,
+  method: method("resume"),
+  params: resumeParams(key3)
+});
+function lostPlaces(say3, log3) {
+  const live3 = /* @__PURE__ */ new Map();
+  const lost = /* @__PURE__ */ new Map();
+  return {
+    live: live3,
+    /**
+     * The seat is taken again (held, beside) — its refusal lifted. A satellite's loss is
+     * lifted by any satellite seat of the same graph: the bridge picks the .sub-N name.
+     */
+    regained(k, realm2) {
+      live3.set(k, realm2);
+      for (const [lk, e] of lost)
+        if (lk === k || e.satellite && sameRealm2(e.realm, realm2)) lost.delete(lk);
+    },
+    /** `stopped` — the owner took the seat off (#7439): `why` is the stop word, no retake advice. */
+    lose(k, realm2, why, satellite, stopped = false) {
+      const text13 = stopped ? why : satellite ? words(LOST).satellite(k) : words(LOST).seat(k, realm2, why);
+      lost.set(k, { realm: realm2, satellite, text: text13 });
+      live3.delete(k);
+      log3(text13);
+      say3({
+        jsonrpc: "2.0",
+        method: "notifications/message",
+        params: {
+          level: "warning",
+          logger: LOGGERS.channel,
+          data: { kind: stopped ? "stopped" : "lost", key: k, text: text13 }
+        }
+      });
+    },
+    /** The thin bridge decides by it whether to learn graph names. */
+    lostCount() {
+      return lost.size;
+    },
+    /**
+     * Fold a seat word reaching the thin bridge; returns heldKey after it. held with
+     * another key drops the old key from live, else the next break would call it lost.
+     * released from the daemon session while the harness lives is a daemon ending
+     * without successor, not the agent leaving: the key stays so the takeover resumes
+     * the seat by its hold record. The agent's real leave goes through the thin
+     * bridge's own leave; death and eviction come as dead and evicted.
+     */
+    seen(place3, heldKey2, daemonSession) {
+      if ((place3?.kind === "held" || place3?.kind === "beside") && place3.key) {
+        if (place3.kind === "held") {
+          if (heldKey2 && heldKey2 !== place3.key) live3.delete(heldKey2);
+          heldKey2 = place3.key;
+        }
+        this.regained(place3.key, place3.realm);
+      } else if (place3?.kind === "beside-gone" && place3.key) live3.delete(place3.key);
+      else if (place3 && ["released", "dead", "evicted", "stopped"].includes(place3.kind) && (!place3.key || place3.key === heldKey2) && !(place3.kind === "released" && daemonSession)) {
+        if (heldKey2) live3.delete(heldKey2);
+        heldKey2 = null;
+      }
+      return heldKey2;
+    },
+    /**
+     * Refusal of a tool call for a lost seat; null — let it pass. Only calls into a
+     * lost graph; an unresolved name is refused asking for the full address (#5838).
+     * The refusal carries the call's graph, not the first loss found.
+     */
+    refusal(msg) {
+      if (!lost.size || msg.method !== "tools/call" || msg.params?.name === tool("stand"))
+        return null;
+      const r = msg.params?.arguments?.realm;
+      if (typeof r !== "string" || !r.trim()) return null;
+      const hit = [...lost.entries()].find(([, e]) => realmRelation(r, e.realm) === "same");
+      if (hit) return hit[1].text;
+      if ([...live3.values()].some((x) => realmRelation(r, x) === "same")) return null;
+      return [...lost.values()].some((e) => realmRelation(r, e.realm) === "unknown") ? unresolvedWord(r, [...live3.values()]) : null;
+    }
+  };
+}
+function realmListAsk() {
+  const asked3 = /* @__PURE__ */ new Set();
+  return {
+    /** The list call when losses exist; null — no losses or a call already in flight. */
+    ask(lostCount, id2) {
+      if (!lostCount || asked3.size) return null;
+      const call2 = {
+        jsonrpc: "2.0",
+        id: id2(),
+        method: "tools/call",
+        params: { name: tool("realm"), arguments: { action: "list" } }
+      };
+      asked3.add(JSON.stringify(call2.id));
+      return call2;
+    },
+    /** The answer to the own list call: true — consumed. */
+    reply(msg, log3) {
+      if (msg.method !== void 0 || msg.id === void 0 || msg.id === null) return false;
+      if (!asked3.delete(JSON.stringify(msg.id))) return false;
+      const content = msg.result?.content;
+      const text13 = (Array.isArray(content) ? content : []).map((c) => String(c?.text ?? "")).join("\n");
+      if (msg.error || msg.result?.isError)
+        log3(
+          `the realm list came back refused instead of the list — rN and slugs stay unresolved: ${text13 || msg.error?.message || "?"}`
+        );
+      learnRealmList(text13);
+      return true;
+    },
+    /** No answer will come (link broke) — allow asking again. */
+    forget() {
+      asked3.clear();
+    }
+  };
+}
+
+// js/bridge/resumepick.ts
+import { existsSync as existsSync21, readdirSync as readdirSync16, readFileSync as readFileSync49 } from "node:fs";
+import { join as join58 } from "node:path";
+function recordsFor(sel) {
+  const dir2 = standingsDirOf(CFG.authDir);
+  if (!existsSync21(dir2))
+    return { own: [], sameDir: [], legacy: [], left: [], neighbour: [], stale: [] };
+  const mine = harnessName();
+  const led = ledKey();
+  const talks = conversationKeys(sel.session ?? null).length > 0;
+  const byKey = [];
+  const byCwd = [];
+  const sameDir2 = [];
+  const legacy = [];
+  const left4 = [];
+  const neighbour = [];
+  for (const f of readdirSync16(dir2).filter((x) => x.endsWith(".hold"))) {
+    try {
+      const rec7 = JSON.parse(readFileSync49(join58(dir2, f), "utf8"));
+      if (!rec7 || rec7.client !== mine) continue;
+      const key3 = keyOf(rec7.realm, rec7.karta, rec7.name);
+      const keyed3 = !!sel.key && (key3 === sel.key || formerKeysIn(rec7).includes(sel.key));
+      const inDir = sameDir(rec7.cwd, sel.cwd);
+      const stoodBy = !!sel.session && rec7.session === sel.session || ownRecord2(rec7);
+      if (!keyed3 && !inDir && !stoodBy) continue;
+      const fresh3 = readHoldRecord(key3);
+      if (!fresh3) continue;
+      if (inDir) sameDir2.push(key3);
+      if (fresh3.left) {
+        left4.push(key3);
+        continue;
+      }
+      const own2 = !!sel.session && fresh3.session === sel.session || ownRecord2(fresh3);
+      const stoodHere = key3 === led || own2;
+      const theirs = !own2 && (!!sel.session && !!fresh3.session || talks && !!fresh3.conversation);
+      if (keyed3 && theirs) neighbour.push(key3);
+      else if (keyed3) byKey.push(fresh3);
+      else if (stoodHere) byCwd.push(fresh3);
+      else if (!fresh3.session) legacy.push(fresh3);
+    } catch {
+    }
+  }
+  const stale = [];
+  let keyed2 = byKey;
+  let bySession = byCwd.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  if (CFG.satellite) {
+    const role3 = (r) => `${r.realm}\0${String(r.karta)}`;
+    const latest2 = /* @__PURE__ */ new Map();
+    for (const r of [...byKey, ...byCwd]) {
+      const had = latest2.get(role3(r));
+      if (!had || eraOf(r) > eraOf(had)) latest2.set(role3(r), r);
+    }
+    const kept5 = (r) => {
+      const top = latest2.get(role3(r));
+      if (top === r || eraOf(top) <= eraOf(r)) return true;
+      stale.push({ name: r.name, fresher: top.name });
+      return false;
+    };
+    keyed2 = byKey.filter(kept5);
+    bySession = byCwd.filter(kept5).sort((a, b) => eraOf(b) - eraOf(a));
+  }
+  return {
+    own: keyed2.length ? keyed2 : bySession,
+    sameDir: sameDir2,
+    legacy,
+    left: left4,
+    neighbour,
+    stale
+  };
+}
+
+// js/bridge/status.ts
+import { existsSync as existsSync22, readdirSync as readdirSync17, readFileSync as readFileSync50, statSync as statSync12 } from "node:fs";
+import { isAbsolute as isAbsolute7, join as join59 } from "node:path";
+
+// js/bridge/listen.ts
+import { fileURLToPath as fileURLToPath4 } from "node:url";
+function clientName2() {
+  const info = state.initParams?.clientInfo;
+  return typeof info?.name === "string" ? info.name : "";
+}
+function listenBlock(realm2) {
+  const key3 = heldKey(realm2);
+  if (!key3) return null;
+  return words(LISTEN).block(listenLine(key3));
+}
+var doorOf = (key3) => doors().find((d) => d.key === key3);
+function unheardListenBlock(realm2) {
+  const key3 = heldKey(realm2);
+  if (!key3 || NOTIFIED_CLIENTS.has(clientName2()) || isOrchestraLaunch(key3)) return null;
+  const door = doorOf(key3);
+  if ((door?.clients.size ?? 0) > 0 || bbWakeHeld(door)) return null;
+  return words(LISTEN).unheard(listenLine(key3));
+}
+function selfHeard() {
+  const client = clientName2();
+  if (!NOTIFIED_CLIENTS.has(client)) return null;
+  return client === PI_CLIENT ? "pi" : "opencode";
+}
+function listenLine(key3) {
+  const W9 = words(LISTEN);
+  const self = fileURLToPath4(import.meta.url);
+  const authArg = CFG.authDir === defaultAuthDir() ? "" : ` --auth-dir "${CFG.authDir}"`;
+  const where = `${authArg} --lang ${lang()}`;
+  const client = clientName2();
+  const monitor = W9.monitor(self, key3, where);
+  const exit = W9.exit(self, key3, where);
+  const codex = W9.codex(self, key3, where);
+  const agy = W9.agy(self, key3, where);
+  if (NOTIFIED_CLIENTS.has(client)) return W9.self(client === PI_CLIENT);
+  if (isOrchestraLaunch(key3)) return W9.orchestra();
+  if (bbWakeHeld(doorOf(key3))) return W9.bbWake();
+  if (bbThread()) return W9.bbPlugin(key3);
+  if (client === "claude-code") return W9.claude(monitor, exit);
+  if (isCodexClient(client)) return W9.codexLine(codex, exit);
+  if (/antigravity|\bagy\b/i.test(client)) return W9.agyLine(agy);
+  return W9.any(monitor, exit, codex, agy);
+}
+
+// js/bridge/statusaddr.ts
+function statusAddress(realm2) {
+  if (!H.currentStatusUrl || !H.currentKey) return null;
+  const extra = realm2 ? extraIn(realm2) : void 0;
+  const d = extra?.door ?? H.door;
+  return {
+    url: H.currentStatusUrl,
+    key: d?.key ?? H.currentKey,
+    standingId: d?.standingId ?? null,
+    place: d?.address ?? null,
+    derived: d?.addressDerived ?? false,
+    name: (extra?.standing ?? state.standing)?.name ?? ""
+  };
+}
+
+// js/bridge/status.ts
+var isDirectory2 = (p) => {
+  try {
+    return isAbsolute7(p) && statSync12(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+var replyTo = (msg) => (body, isError = false) => ({
+  jsonrpc: "2.0",
+  id: msg.id,
+  result: { ...isError ? { isError: true } : {}, content: [{ type: "text", text: body }] }
+});
+async function statusWord(text13, realm2) {
+  const st = await publishStatus(text13, realm2);
+  if (!st.ok && !statusAddress()) return [await notHeldHere(realm2), true];
+  if (st.code === 404) return [`${st.body} ${TURNED_GUIDANCE()}`, true];
+  if (st.ok) return [busyLine(text13, realm2), false];
+  return [st.body, true];
+}
+function busyLine(text13, realm2) {
+  const a = S12.accepted.get(statusAddress(realm2)?.key ?? "");
+  const line3 = a?.sent === text13 ? a.doing : text13;
+  const nudge = a?.sent === text13 && a.trimmed ? `; ${trimNudge(a.trimmed)}` : "";
+  return words(STATUS).busyLine(placeLabel(realm2), line3, nudge);
+}
+function placeLabel(realm2) {
+  const a = statusAddress(realm2);
+  if (a?.place) return a.derived ? words(STATUS).placeDerived(a.place) : a.place;
+  return words(STATUS).placeUnnamed(a?.name ?? "");
+}
+function localStatus(msg) {
+  if (msg?.method !== "tools/call" || msg?.params?.name !== tool("channel")) return null;
+  const a = msg.params?.arguments;
+  if (a?.action !== "status") return null;
+  const text13 = typeof a.text === "string" ? a.text : "";
+  const reply2 = replyTo(msg);
+  const realm2 = typeof a.realm === "string" ? a.realm : "";
+  return (async () => {
+    await resolveAgainstLed(realm2);
+    return reply2(...await statusWord(text13, realm2));
+  })();
+}
+async function standStatusOnly(msg) {
+  const a = msg.params?.arguments ?? {};
+  if (typeof a.status !== "string" || isStrictEmptyStatusSeating(a)) return { miss: null };
+  const extra = takingArgs(a);
+  const realm2 = typeof a.realm === "string" ? a.realm.trim() : "";
+  if (!realm2) return { miss: null };
+  await resolveAgainstLed(realm2);
+  const held3 = ledIn2(realm2);
+  if (!held3) return { miss: { why: "none" } };
+  if (extra.length) return { miss: { why: "args", args: extra } };
+  if (!unset(a.karta) && normKarta(a.karta) !== String(held3.karta)) return { miss: null };
+  const asked3 = normName(a.name);
+  if (asked3 && asked3 !== (held3.name ?? ""))
+    return { miss: { why: "name", asked: asked3, held: held3.name ?? "" } };
+  const of = normName(a.satellite_of);
+  const base = /^(.+)\.sub-[1-9]\d*$/.exec(held3.name ?? "")?.[1];
+  if (of && !(base && nameOf(of).startsWith(base))) return { miss: { why: "satellite" }, of };
+  const [r, k, n] = [held3.realm, held3.karta, held3.name ?? ""];
+  const seat2 = { realm: r, karta: k, name: n };
+  if (isParked(r, k, n)) return { miss: { why: "parked", seat: seat2 } };
+  if (!hasStatusAddressFor(r, k, n)) return { miss: { why: "elsewhere", seat: seat2 } };
+  const cwd = typeof a.cwd === "string" ? a.cwd.trim() : "";
+  if (cwd) {
+    if (cwd !== process.cwd() && !isDirectory2(cwd)) return { miss: { why: "cwd", cwd } };
+    noteStandCwd(cwd);
+  }
+  const [said2, isError] = await statusWord(a.status.trim(), realm2);
+  const heard2 = holdsStanding(r, k, n);
+  const why = wasEvicted(r, k, n) ? words(STATUS).evictedWhy() : words(STATUS).reopeningWhy();
+  const body = isError || heard2 ? said2 : `${said2}; ${why}`;
+  const listen2 = isError || !heard2 ? null : unheardListenBlock(realm2);
+  return { reply: replyTo(msg)(listen2 ? `${body}
+${listen2}` : body, isError) };
+}
+function ledIn2(realm2) {
+  const prim = state.standing;
+  return prim && (prim.realm === realm2 || sameRealm2(prim.realm, realm2)) ? prim : extraIn(realm2)?.standing;
+}
+var S12 = scoped(() => ({
+  lastPublished: "",
+  /** The last accepted line per seat (address key): sent, landed (the answer's doing) and trim. */
+  accepted: /* @__PURE__ */ new Map()
+}));
+var publishedStatus = () => S12.lastPublished;
+async function publishStatus(text13, realm2, everyPlace2 = false) {
+  const addr = statusAddress(realm2);
+  if (!addr) {
+    return { ok: false, body: words(STATUS).notHeld() };
+  }
+  if (!everyPlace2 && !addr.standingId && heldPlaces().length > 1)
+    return { ok: false, body: words(STATUS).noSeatId(addr.key) };
+  const st = await publishStatusTo(addr.url, text13, 5e3, everyPlace2 ? EVERY : addr.standingId);
+  if (st.ok) {
+    const kept5 = st.doing ?? text13;
+    S12.accepted.set(addr.key, { sent: text13, doing: kept5, trimmed: st.trimmed });
+    if (addr.key === statusAddress()?.key) S12.lastPublished = kept5;
+    rememberStatus(kept5, realm2);
+  }
+  return st;
+}
+var TAKE_PATH = () => words(STATUS).takePath();
+var TURNED_GUIDANCE = () => words(STATUS).turnedGuidance();
+var slugOf = (realm2) => realm2.replace(/^@[^/]+\//, "");
+async function heldElsewhere(realm2) {
+  const dir2 = standingsDirOf(CFG.authDir);
+  if (!existsSync22(dir2)) return [];
+  const anyRealm = !realm2 || /^r\d+$/.test(realm2);
+  const out8 = [];
+  for (const f of readdirSync17(dir2).filter((x) => x.endsWith(".hold"))) {
+    try {
+      const rec7 = JSON.parse(readFileSync50(join59(dir2, f), "utf8"));
+      if (!rec7?.realm || rec7.karta == null) continue;
+      if (!anyRealm && slugOf(String(rec7.realm)) !== slugOf(realm2)) continue;
+      const key3 = keyOf(rec7.realm, rec7.karta, rec7.name ?? "");
+      if (await localSocketAlive(socketPathOf(CFG.authDir, key3))) out8.push({ ...rec7, key: key3 });
+    } catch {
+    }
+  }
+  return out8;
+}
+async function notHeldHere(realm2) {
+  const others2 = await heldElsewhere(realm2);
+  if (!others2.length) return words(STATUS).notHeldNone();
+  const list4 = others2.map((r) => {
+    const where = [
+      r.cwd && words(STATUS).whereCwd(r.cwd),
+      r.client && words(STATUS).whereClient(r.client)
+    ].filter(Boolean);
+    return where.length ? `${r.key} (${where.join(", ")})` : r.key;
+  }).join("; ");
+  return words(STATUS).notHeldList(list4);
+}
+
+// js/bridge/suspend.ts
+function localSuspend(msg) {
+  if (msg?.method !== method("suspend")) return null;
+  const answer4 = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
+  const s2 = state.standing;
+  const drained = P3.kind === "handover";
+  if (drained) P3.kind = "suspend";
+  else if (P3.kind && P3.answer) return Promise.resolve(answer4({ suspended: true, ...P3.answer }));
+  const key3 = drained ? P3.answer?.key ?? null : pauseRecord("suspend");
+  if (!key3 || !s2)
+    return Promise.resolve(
+      answer4({
+        suspended: false,
+        word: words(SUSPEND).noSeat()
+      })
+    );
+  return rearmForPause(s2, drained).then((rearmed) => {
+    if (rearmed) P3.write?.();
+    log(
+      `satellite paused for a plugin reload${drained ? " in the daemon handover" : ""}: ${key3}, cases ${P3.answer?.cases ?? 0} — place and cases kept, idle window ${rearmed ? `${PAUSE_TTL_S} s` : "unchanged"}`
+    );
+    return answer4({ suspended: true, ...P3.answer });
+  });
+}
+var PAUSE_TTL_S = Math.floor(HOLD_RECORD_MAX_AGE_MS / 1e3);
+var REARM_CAP_MS = 1e3;
+async function rearmForPause(s2, drained) {
+  const name3 = s2.name ?? "";
+  if (!drained && !parkStanding(words(SUSPEND).reason())) return false;
+  const args = {
+    action: "connect",
+    realm: s2.realm,
+    karta: s2.karta,
+    name: name3,
+    ...placeFields({ realm: s2.realm, karta: String(s2.karta), name: name3 }, false, "connect"),
+    ttl_seconds: PAUSE_TTL_S
+  };
+  const connect7 = callTool(tool("channel"), args).then((r2) => {
+    if (!r2.isError && H.currentUrl) P3.turned = { url: H.currentUrl, statusUrl: H.currentStatusUrl };
+    if (drained) {
+      releaseStanding(words(SUSPEND).reason(), false, false, false, true);
+      P3.write?.();
+    }
+    return r2;
+  });
+  P3.connect = connect7;
+  const r = await Promise.race([connect7, sleep(REARM_CAP_MS).then(() => null)]);
+  if (!r || r.isError)
+    log(`satellite pause: idle window not re-armed — ${r?.text ?? "no answer yet"}`);
+  return !!r && !r.isError && !!P3.turned;
+}
+var SETTLE_CAP_MS = 3e3;
+async function pauseSettled() {
+  if (!P3.kind) return;
+  if (P3.connect) await Promise.race([P3.connect.catch(() => {
+  }), sleep(SETTLE_CAP_MS)]);
+  const turned = !!P3.turned && P3.turned.url !== P3.written;
+  P3.write?.();
+  if (turned)
+    log(`satellite pause: the late re-arm turned the address — the pause record follows it`);
+}
+function afterResume(key3) {
+  startUnknown();
+  if (!CFG.satellite || !key3) return;
+  const rec7 = readHoldRecord(key3);
+  seedJoined(rec7?.cases);
+  if (rec7 && H.currentKey === key3 && H.currentUrl)
+    writeHoldRecord(
+      key3,
+      { ...rec7, url: H.currentUrl, statusUrl: H.currentStatusUrl, cases: joinedCases() },
+      true
+    );
+}
+
+// js/bridge/resume.ts
+var RJ = scoped(() => ({ lapsed: false }));
+function takeLapsed() {
+  const was = RJ.lapsed;
+  RJ.lapsed = false;
+  return was;
+}
+async function busyBack(rec7) {
+  if (!rec7.status) return "";
+  if (!ownRecord2(rec7)) {
+    rememberStatus("");
+    return resumeWords.busyForeign();
+  }
+  const st = await publishStatus(rec7.status);
+  const kept5 = st.doing ?? rec7.status;
+  return st.ok ? resumeWords.busyRestored(kept5) : resumeWords.busyNotRestored(short(st.body));
+}
+async function resumeFromDisk(realm2, karta, name3) {
+  const key3 = keyOf(realm2, karta, name3);
+  const rec7 = readHoldRecord(key3);
+  if (!rec7) return null;
+  if (holdsKey(key3)) return null;
+  if (anotherLaunch(key3, rec7, { realm: realm2, karta }, sessionOfBridge())) return null;
+  const led = ledKey();
+  if (led && led !== key3) return null;
+  if (await localSocketAlive(localSocketPathOf(key3))) return null;
+  adoptMark(rec7);
+  const prev = state.standing;
+  state.standing = { realm: realm2, karta, name: name3 };
+  const prevCwd = rec7.cwd ? noteStandCwd(rec7.cwd) : null;
+  if (rec7.base) noteSeatBase(key3, rec7.base);
+  noteStoodAt(key3, rec7.stoodAt ?? rec7.at);
+  noteResuming(1);
+  try {
+    reclaimPark(key3);
+    holdStanding(rec7.url, rec7.statusUrl);
+    const hello = await awaitHello(4e3);
+    if (hello && holdsKey(key3)) {
+      const pending4 = Number(hello.pending) || 0;
+      const busy = await busyBack(rec7);
+      log(`standing resumed from disk (${key3}), pending ${pending4}`);
+      standingLog(`resumed-from-disk ${key3}: pending ${pending4}`);
+      return { word: resumeWords.fromDisk(pending4, busy), pending: pending4 };
+    }
+  } finally {
+    noteResuming(-1);
+  }
+  const onDisk3 = readHoldRecord(key3);
+  const kept5 = onDisk3 !== null;
+  log(
+    kept5 ? `hold record for ${key3}: no hello in time — record kept as it was, the place is not taken` : `hold record for ${key3} is stale — dropped, the place is taken anew`
+  );
+  releaseStanding(holdWords().resumeFailed());
+  if (onDisk3?.url === rec7.url) restoreHoldRecord(key3, rec7);
+  state.standing = prev;
+  if (rec7.cwd) noteStandCwd(prevCwd);
+  return null;
+}
+async function registerBack(rec7, move2) {
+  const { r, waitS } = await registerRecord(rec7, move2, MAIN_SEAT);
+  if (!r || r.isError) return r ? resumeWords.registerRefused(short(r.text)) : "";
+  await besideBack(rec7.url, rec7, move2);
+  return waitS > 0 ? `register, ${resumeWords.registerWaited(waitS)}` : "register";
+}
+var T6 = { takeOwn: null };
+function wireTakeOwn(fn) {
+  T6.takeOwn = fn;
+}
+var legacyWord = (names3) => names3.map((n) => resumeWords.legacy(n)).join("; ");
+async function freeLegacy(recs) {
+  const free2 = [];
+  for (const r of recs) {
+    const key3 = keyOf(r.realm, r.karta, r.name);
+    if (!holdsKey(key3) && await localSocketAlive(localSocketPathOf(key3))) continue;
+    free2.push(r.name);
+  }
+  return free2;
+}
+function stoppedOutcome(before, key3) {
+  const word3 = stoppedSince(before, key3);
+  return word3 ? { resumed: false, key: key3, stopped: true, word: word3 } : null;
+}
+async function backToParked(key3, how2) {
+  const before = stopsNow();
+  if (!returnToStanding(how2)) return { resumed: false, key: key3, word: resumeWords.failed() };
+  const hello = await awaitHello(4e3);
+  const stop = stoppedOutcome(before, key3);
+  if (stop) return stop;
+  return {
+    resumed: true,
+    key: key3,
+    pending: Number(hello?.pending) || 0,
+    word: resumeWords.returnedParked(hello ? Number(hello.pending) || 0 : null),
+    own: true
+  };
+}
+async function resumeBy(sel, register = true, takeOwn = false, joinNeighbour = false) {
+  const move2 = registerMove("returns", void 0, true);
+  await canonHoldRecords();
+  const { own: recs, sameDir: sameDir2, legacy: legacyRecs, left: left4, neighbour, stale } = recordsFor(sel);
+  const staleWords = stale.map((x) => resumeWords.staleKey(x.name, x.fresher));
+  for (const w15 of staleWords) log(`resume: ${w15}`);
+  const refused3 = stale.length ? { refused: stale.map((x) => x.name) } : {};
+  if (!recs.length) {
+    const legacy = await freeLegacy(legacyRecs);
+    const said2 = [resumeWords.noRecord(sel.key, sel.cwd)];
+    if (neighbour.length) said2.push(resumeWords.neighbourKey(neighbour.join(", ")));
+    else if (sel.key) {
+      said2.push(resumeWords.rejoin());
+      RJ.lapsed = true;
+    }
+    const foreign = sameDir2.filter((k) => !left4.includes(k));
+    if (foreign.length) said2.push(resumeWords.foreignDir(foreign.join(", ")));
+    if (left4.length) said2.push(resumeWords.left(left4.join(", ")));
+    if (legacy.length) said2.push(legacyWord(legacy));
+    return {
+      resumed: false,
+      word: said2.join(" — "),
+      ...legacy.length ? { legacy } : {}
+    };
+  }
+  const led = ledKey();
+  const skipped = [];
+  const elsewhere = [];
+  for (const rec7 of recs) {
+    const key3 = keyOf(rec7.realm, rec7.karta, rec7.name);
+    const before = stopsNow();
+    if (holdsKey(key3))
+      return { resumed: true, key: key3, pending: 0, word: resumeWords.alreadyHolding(), own: true };
+    if (isParked(rec7.realm, rec7.karta, rec7.name)) return backToParked(key3, resumeWords.byRecord());
+    if (led && led !== key3) {
+      skipped.push(resumeWords.otherSeat(key3, led));
+      continue;
+    }
+    const holder = await localHolder(key3, sel.cwd ?? sessionCwd());
+    if (holder && joinNeighbour && !CFG.satellite && register && neighbourHolds(key3)) {
+      const joined2 = await joinNeighbourOnReplay(rec7, key3);
+      if ("resumed" in joined2) return joined2;
+      skipped.push(resumeWords.ownNotTaken(key3, short(joined2.error)));
+      continue;
+    }
+    const former = holder === "session" && !neighbourHolds(key3);
+    if (former && takeOwn && !CFG.satellite && T6.takeOwn) {
+      const said2 = await T6.takeOwn(rec7, sel.cwd);
+      const stop2 = stoppedOutcome(before, key3);
+      if (stop2) return stop2;
+      const now2 = ledKey();
+      if (now2 && holdsKey(now2)) {
+        const hello = await awaitHello(4e3);
+        const busy = now2 === key3 ? await busyBack(rec7) : "";
+        return {
+          resumed: true,
+          key: now2,
+          pending: Number(hello?.pending) || 0,
+          word: busy ? said2.replace(/\.$/, "") + busy : said2,
+          own: true
+        };
+      }
+      skipped.push(resumeWords.ownNotTaken(key3, short(said2)));
+      continue;
+    }
+    if (holder) {
+      skipped.push(resumeWords.liveBridge(key3));
+      elsewhere.push(key3);
+      continue;
+    }
+    const proven2 = ownRecord2(rec7) || key3 === led && !rec7.session;
+    const { back, registered: registered2 } = await withSpoolHeld(async () => {
+      const b = await resumeFromDisk(rec7.realm, rec7.karta, rec7.name);
+      if (b) restoreSatelliteParent(rec7.satelliteParent);
+      return { back: b, registered: b && register ? await registerBack(rec7, move2) : null };
+    });
+    const stop = stoppedOutcome(before, key3);
+    if (stop) return stop;
+    if (!back) {
+      const kept5 = readHoldRecord(key3);
+      skipped.push(kept5 ? resumeWords.noHello(key3) : resumeWords.stale(key3));
+      if (!kept5) {
+        skipped.push(resumeWords.rejoin());
+        RJ.lapsed = true;
+      }
+      continue;
+    }
+    const lines = [back.word, ...registered2 ? [registered2] : []];
+    const others2 = [
+      .../* @__PURE__ */ new Set([...recs.map((r) => keyOf(r.realm, r.karta, r.name)), ...sameDir2])
+    ].filter((k) => k !== key3 && readHoldRecord(k) !== null);
+    if (others2.length) lines.push(resumeWords.othersInDir(others2.join(", ")));
+    if (!proven2) lines.push(resumeWords.notYours());
+    lines.push(...staleWords);
+    return {
+      resumed: true,
+      key: key3,
+      pending: back.pending,
+      word: lines.join("; "),
+      others: others2,
+      own: proven2
+    };
+  }
+  return {
+    resumed: false,
+    word: resumeWords.nothingToReturn([...staleWords, ...skipped].join("; ")),
+    ...refused3,
+    ...elsewhere.length ? { elsewhere } : {}
+  };
+}
+function holdFromEnv() {
+  const url = envOf(envName("CHANNEL_SOCKET"))?.trim();
+  if (url) holdStanding(url, envOf(envName("CHANNEL_STATUS"))?.trim() || null);
+}
+var reply = async (msg, result) => {
+  const r = result;
+  const notice = r?.resumed ? await skillCatchupNotice() : null;
+  return {
+    jsonrpc: "2.0",
+    id: msg.id,
+    result: r && (r.resumed || r.holding) ? {
+      ...r,
+      ...seatProof(ledKey()),
+      ...notice ? { word: `${notice}
+${r.word ?? ""}` } : {}
+    } : result
+  };
+};
+var str10 = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
+var selectorOf = (msg) => ({
+  key: str10(msg.params?.key),
+  cwd: str10(msg.params?.cwd),
+  session: str10(msg.params?.session)
+});
+function selectorFrom(msg) {
+  const sel = selectorOf(msg);
+  noteHarnessSession(sel.session);
+  signHeldRecord();
+  return sel;
+}
+var isResumeCall = (msg) => msg?.method === method("resume");
+var isCheckCall = (msg) => msg?.method === method("check");
+async function runResume(msg) {
+  const sel = selectorFrom(msg);
+  if (sel.session && sel.cwd) S11.folder = sel.cwd;
+  if (!sel.key && !sel.cwd) return reply(msg, { resumed: false, word: resumeWords.noKeyNoCwd() });
+  const replay2 = typeof msg.id === "string" && msg.id.startsWith(THIN_RESUME_ID);
+  const r = await resumeBy(sel, true, !replay2, replay2);
+  if (r.resumed) afterResume(r.key);
+  return reply(msg, r);
+}
+async function runCheck(msg) {
+  const sel = selectorFrom(msg);
+  const s2 = state.standing;
+  const key3 = s2 ? keyOf(s2.realm, s2.karta, s2.name ?? "") : null;
+  if (!s2 || !key3 || !holdsKey(key3)) {
+    if (s2 && key3 && isParked(s2.realm, s2.karta, s2.name ?? "")) {
+      if (readHoldRecord(key3)?.left)
+        return reply(msg, {
+          holding: false,
+          resumed: false,
+          key: key3,
+          word: resumeWords.leftByWord(key3)
+        });
+      const r2 = await backToParked(key3, resumeWords.watchdogReason());
+      return reply(msg, { holding: r2.resumed, ...r2 });
+    }
+    if (!sel.key && !sel.cwd)
+      return reply(msg, {
+        holding: false,
+        resumed: false,
+        word: resumeWords.noSeatNoKeyNoCwd()
+      });
+    const r = await resumeBy(sel);
+    return reply(msg, { holding: r.resumed, ...r });
+  }
+  if (liveHearing()) {
+    D.reopens = 0;
+    return reply(msg, { holding: true, key: key3, listening: true, word: resumeWords.listening() });
+  }
+  const board = await boardRead(s2.realm, s2.karta, `watchdog check, ${key3} not heard live`);
+  if (board.isError)
+    return reply(msg, { holding: true, key: key3, word: resumeWords.boardUnread(short(board.text)) });
+  const mine = readBoard(board).entries.find(
+    (e) => e.karta === String(s2.karta) && nameOf(e.address) === (s2.name ?? "")
+  );
+  if (!mine) return reply(msg, { holding: true, key: key3, word: resumeWords.noSeatOnBoard() });
+  const pending4 = undelivered(mine);
+  const listening2 = listens(mine);
+  if (listening2) {
+    D.reopens = 0;
+    return reply(msg, { holding: true, key: key3, listening: listening2, pending: pending4, word: resumeWords.listening() });
+  }
+  if (D.reopens >= REOPEN_LIMIT) {
+    const text13 = resumeWords.gaveUp(key3, REOPEN_LIMIT);
+    if (!D.said) {
+      D.said = true;
+      standingLog(`reopen ${key3}: gave up after ${REOPEN_LIMIT} — board still reads deaf`);
+      emit({
+        jsonrpc: "2.0",
+        method: "notifications/message",
+        params: { level: "warning", logger: LOGGERS.channel, data: { kind: "lost", text: text13 } }
+      });
+    }
+    return reply(msg, {
+      holding: true,
+      key: key3,
+      listening: listening2,
+      pending: pending4,
+      reopened: false,
+      stuck: true,
+      word: text13
+    });
+  }
+  D.reopens++;
+  standingLog(`reopen ${key3}: board reads deaf${pending4 ? ` with ${pending4} pending` : ""}`);
+  const before = stopsNow();
+  parkStanding(resumeWords.deafBoard());
+  resumeStanding();
+  const hello = await awaitHello(4e3);
+  const stop = stoppedOutcome(before, key3);
+  if (stop) return reply(msg, { holding: false, ...stop });
+  return reply(msg, {
+    holding: true,
+    key: key3,
+    listening: listening2,
+    pending: pending4,
+    reopened: !!hello,
+    word: resumeWords.reopened(hello ? Number(hello.pending) || 0 : null)
+  });
+}
+var D = scoped(() => ({ reopens: 0, said: false }));
+var REOPEN_LIMIT = 2;
+
+// js/bridge/stand.ts
+import { isAbsolute as isAbsolute8 } from "node:path";
+
+// js/bridge/knock.ts
+var knocks = scoped(() => /* @__PURE__ */ new Map());
+var KNOCK_REPEAT_AFTER_MS = Number(process.env[envName("STAND_KNOCK_REPEAT_MS")]) || 12e4;
+var KNOCK_LIMIT = 2;
+function resetKnocks(realm2, karta, name3) {
+  for (const k of [...knocks.keys()])
+    if (k.startsWith(`${realm2}|${karta}|${name3}|`)) knocks.delete(k);
+}
+async function knock(k) {
+  const { realm: realm2, karta, name: name3, room: room2, roomKarta } = k;
+  const key3 = `${realm2}|${karta}|${name3}|${room2}`;
+  const prior = knocks.get(key3);
+  const waited = prior ? Date.now() - prior.at : Infinity;
+  if (prior && prior.count >= KNOCK_LIMIT) return sw().knockTwice(room2);
+  if (prior && !k.again) return sw().knockSent(room2, waited, KNOCK_REPEAT_AFTER_MS);
+  if (prior && waited < KNOCK_REPEAT_AFTER_MS)
+    return sw().knockEarly(room2, waited, KNOCK_REPEAT_AFTER_MS);
+  if (!roomKarta) return sw().knockNoRole(room2, realm2);
+  const s2 = await callTool(tool("channel"), {
+    action: "send",
+    realm: realm2,
+    karta: roomKarta,
+    standing: room2,
+    text: "join"
+  });
+  if (s2.isError) return sw().knockRefused(room2, short(s2.text));
+  knocks.set(key3, { at: Date.now(), count: (prior?.count ?? 0) + 1 });
+  return sw().knockDone(room2, !!prior, short(s2.text, 200));
+}
+
+// js/bridge/launchreturn.ts
+var S13 = scoped(() => ({
+  tried: false,
+  /** The thread's return was judged, once per session. */
+  up: false,
+  /** The thread's return under way: what comes after it waits. */
+  thread: null,
+  failed: null
+}));
+function takeReturnFailed() {
+  const word3 = S13.failed;
+  S13.failed = null;
+  return word3 ? [word3] : [];
+}
+function ownPair() {
+  if (CFG.satellite) return void 0;
+  const env2 = envOf(SPAWNED_FOR_ENV);
+  if (env2 === void 0) return void 0;
+  try {
+    return spawnJson(env2);
+  } catch {
+    return void 0;
+  }
+}
+function agentTurn(msg) {
+  if (msg?.method !== "tools/call" || String(msg.id ?? "").startsWith(ID_PREFIX)) return false;
+  const name3 = msg.params?.name;
+  if (name3 === tool("stand")) return false;
+  return !(name3 === tool("channel") && ["connect", "mint", "register"].includes(String(msg.params?.arguments?.action)));
+}
+function launchReturn(msg) {
+  if (S13.tried || !inSessionScope() || !agentTurn(msg) || ledKey()) return null;
+  S13.tried = true;
+  const pair = ownPair();
+  if (!pair) return null;
+  const recs = holdRecordsWhere(
+    (r2) => !!r2.spawned_for && sameSpawn(r2.spawned_for, pair) && r2.left !== true
+  );
+  if (recs.length !== 1) return null;
+  const [r] = recs;
+  return {
+    jsonrpc: "2.0",
+    id: `${ID_PREFIX}launch-return`,
+    method: method("resume"),
+    params: { key: keyOf(r.realm, r.karta, r.name) }
+  };
+}
+var threadSeat = () => CFG.satellite || !inSessionScope() || !ownThread() || notifiedClient() || ledKey() ? null : conversationSeat();
+async function returnThreadSeat(rec7) {
+  const reply2 = await resumeByOrigin({
+    jsonrpc: "2.0",
+    id: `${ID_PREFIX}thread-return`,
+    method: method("resume"),
+    params: { key: keyOf(rec7.realm, rec7.karta, rec7.name) }
+  });
+  if (!reply2.result?.resumed) S13.failed = `${rec7.name}: ${String(reply2.result?.word ?? "")}`;
+}
+async function returnLaunchSeat(msg) {
+  const up = msg?.method === "notifications/initialized" || msg?.method === "tools/call" && !String(msg.id ?? "").startsWith(ID_PREFIX);
+  if (up && !S13.up) {
+    S13.up = true;
+    const rec7 = threadSeat();
+    if (rec7)
+      S13.thread = returnThreadSeat(rec7).catch((e) => log(`thread return: ${e.message}`));
+  }
+  if (up && S13.thread) await S13.thread;
+  const back = launchReturn(msg);
+  if (back) await resumeByOrigin(back).catch((e) => log(`launch return: ${e.message}`));
+}
+
+// js/bridge/modelclear.ts
+function clearingRegister(send3, realm2) {
+  let kept5 = null;
+  const register = async () => {
+    const r = await send3();
+    if (!r.isError) kept5 = await clearSeatModel(realm2);
+    return r;
+  };
+  return { register, kept: () => kept5 };
+}
+async function clearSeatModel(realm2) {
+  if (!satelliteWithoutModel()) return null;
+  const id2 = standingIdIn(realm2);
+  const url = H.currentUrl;
+  const fail2 = (why) => {
+    log(`seat model in ${realm2} not cleared: ${why}`);
+    return why;
+  };
+  if (!id2 || !url) return fail2("no seat id or channel");
+  try {
+    const res = await patchStanding(
+      apiBase(url),
+      id2,
+      { model: null },
+      {
+        headers: { ...headers(), "x-nks-realm": apiRealm(realm2) },
+        signal: AbortSignal.timeout(TIMEOUT_MS2)
+      }
+    );
+    if (res.ok) return null;
+    const body = (await res.text().catch(() => "")).trim().slice(0, 160);
+    return fail2(body ? `${res.status}: ${body}` : String(res.status));
+  } catch (e) {
+    return fail2(e.message);
+  }
+}
+
+// js/bridge/owner.ts
+var OWNER_ENV = envName("BRIDGE_OWNER_ROLE");
+var HUMAN2 = /* @__PURE__ */ new Set(["me", "realm-owner"]);
+var OWNERS_PAGE = 100;
+var known = scoped(() => /* @__PURE__ */ new Map());
+var word2 = (what) => words(OWNER).refused(what, OWNER_ENV);
+async function ownerRefusal(realm2, karta) {
+  if (envOf(OWNER_ENV)?.trim() === "1") return null;
+  const k = normKarta(karta);
+  if (!k || k === "agent") return null;
+  if (HUMAN2.has(k)) return word2(words(OWNER).human(k));
+  if (!/^\d+$/.test(k)) return null;
+  const key3 = `${String(realm2 ?? "")}|${k}`;
+  let owner = known.get(key3);
+  if (owner === void 0) {
+    const r = await rolesHave(realm2, k, "svatantra");
+    if (typeof r === "string") return words(OWNER).unread(k, short(r, 160));
+    owner = r;
+    known.set(key3, owner);
+  }
+  return owner ? word2(`karta=#${k}`) : null;
+}
+async function rolesHave(realm2, k, kinds) {
+  const s2 = await callTool(tool("search"), {
+    realm: realm2,
+    q: "",
+    node_type: "karta",
+    manifested_as: kinds,
+    limit: OWNERS_PAGE,
+    include_description: false
+  });
+  if (s2.isError) return s2.text;
+  const seqs = [...s2.text.matchAll(/\(#(\d+)[,)]/g)].map((m) => m[1]);
+  if (seqs.length >= OWNERS_PAGE) return words(OWNER).incomplete();
+  return seqs.includes(k);
+}
+
+// js/bridge/prevrole.ts
+import { createHash as createHash12, randomBytes as randomBytes8 } from "node:crypto";
+import { existsSync as existsSync23, readFileSync as readFileSync51, renameSync as renameSync23, unlinkSync as unlinkSync17 } from "node:fs";
+import { join as join60 } from "node:path";
+var fileOf2 = (session2) => join60(
+  standingsDirOf(CFG.authDir),
+  `${createHash12("sha256").update(session2).digest("hex").slice(0, 16)}.ended`
+);
+function noteEnded(seat2, reason) {
+  const session2 = sessionOfBridge();
+  if (!session2 || !seat2.name) return;
+  const rec7 = {
+    realm: seat2.realm,
+    karta: normKarta(seat2.karta),
+    name: seat2.name,
+    reason,
+    at: Date.now()
+  };
+  try {
+    writeOwned(fileOf2(session2), JSON.stringify(rec7));
+  } catch (e) {
+    log(`the ended seat of session ${session2} not written: ${e.message}`);
+  }
+}
+var parse = (file7) => {
+  try {
+    const rec7 = JSON.parse(readFileSync51(file7, "utf8"));
+    const fresh3 = typeof rec7?.at === "number" && Date.now() - rec7.at < HOLD_RECORD_MAX_AGE_MS;
+    return fresh3 && rec7.realm && rec7.karta && rec7.name ? rec7 : null;
+  } catch {
+    return null;
+  }
+};
+function takeEndedIn(session2, here) {
+  const file7 = fileOf2(session2);
+  const seen3 = parse(file7);
+  if (!seen3) {
+    if (existsSync23(file7)) rmQuiet(file7);
+    return null;
+  }
+  if (canonRealm(seen3.realm) !== here) return null;
+  const claimed = `${file7}.${process.pid}.${randomBytes8(4).toString("hex")}`;
+  try {
+    renameSync23(file7, claimed);
+  } catch {
+    return null;
+  }
+  const rec7 = parse(claimed);
+  rmQuiet(claimed);
+  return rec7;
+}
+var rmQuiet = (file7) => {
+  try {
+    unlinkSync17(file7);
+  } catch {
+  }
+};
+async function previousRole(msg, auto) {
+  const a = msg.params?.arguments;
+  if (auto && a) {
+    const bbKarta = bbLaunchRole(a);
+    if (bbKarta && normKarta(a.karta) !== bbKarta) {
+      return { ...msg, params: { ...msg.params, arguments: { ...a, karta: bbKarta } } };
+    }
+  }
+  const session2 = sessionOfBridge();
+  if (!auto || !a || !session2 || typeof a.realm !== "string") return msg;
+  if (!existsSync23(fileOf2(session2))) return msg;
+  const here = await seatRealm(a.realm);
+  if (!resolvedRealm(here)) return msg;
+  const rec7 = takeEndedIn(session2, here);
+  if (!rec7) return msg;
+  log(`session ${session2} returns to its role ${rec7.karta} (${rec7.reason}; was ${rec7.name})`);
+  return { ...msg, params: { ...msg.params, arguments: { ...a, karta: rec7.karta } } };
+}
+
+// js/bridge/provisional.ts
+import { createHash as createHash13, randomBytes as randomBytes9 } from "node:crypto";
+import { hostname as hostname4 } from "node:os";
+function name2(base, id2 = randomBytes9(6).toString("hex")) {
+  const suffix = `.root-${id2}`;
+  return (base || "root").slice(0, NAME_MAX - suffix.length).replace(/[.-]+$/, "") + suffix;
+}
+var derivedSeat = (derived, auto, pair) => pair && derived ? launchSeatName(derived, pair) : auto ? name2(derived) : agySeatName(derived);
+function launchSeatName(derived, pair) {
+  const suffix = launchSuffix(pair);
+  return derived.slice(0, NAME_MAX - suffix.length).replace(/[.-]+$/, "") + suffix;
+}
+function agySeatName(derived) {
+  const ppid = sessionParentPid();
+  if (!derived || !ppid || !isAntigravityClient(harnessName())) return derived;
+  return name2(
+    derived,
+    createHash13("sha256").update(`${hostname4()}|${ppid}`).digest("hex").slice(0, 12)
+  );
+}
+var takesProvisional = (msg) => msg.params?.arguments?.provisional === true && typeof msg.id === "string" && msg.id.startsWith(SERVICE_ID);
+function replacesProvisional(realm2, own2) {
+  const led = ledIn(realm2);
+  if (own2 || !led?.name) return false;
+  const rec7 = readHoldRecord(keyOf(led.realm, led.karta, led.name), true);
+  return rec7?.provisional === true && !!sessionOfBridge() && rec7.session === sessionOfBridge();
+}
+function noteStood(own2, realm2, karta, name3) {
+  const key3 = keyOf(realm2, karta, name3);
+  const rec7 = readHoldRecord(key3, true);
+  if (rec7) writeHoldRecord(key3, { ...rec7, provisional: own2 });
+}
+var WRITES = new Set(["case", "update", "arrow", "batch", "delete_node"].map(tool));
+var writes = (name3, args) => (WRITES.has(name3) || name3.startsWith(tool("add_"))) && !readsOnly(name3, args, true);
+function adopts(msg, reply2) {
+  const service2 = typeof msg.id === "string" && msg.id.startsWith(SERVICE_ID);
+  if (service2 || reply2.error || reply2.result?.isError) return false;
+  return writes(String(msg.params?.name ?? ""), msg.params?.arguments ?? {});
+}
+function mainProvisional() {
+  const s2 = state.standing;
+  return !!s2?.name && readHoldRecord(keyOf(s2.realm, String(s2.karta), s2.name), true)?.provisional === true;
+}
+function noteWork(msg, reply2) {
+  if (!adopts(msg, reply2)) return;
+  const args = msg.params?.arguments ?? {};
+  const led = args.realm == null ? state.standing : ledIn(String(args.realm));
+  if (!led?.name) return;
+  const karta = String(led.karta);
+  if (readHoldRecord(keyOf(led.realm, karta, led.name), true)?.provisional === true)
+    noteStood(false, led.realm, karta, led.name);
+}
+function restore(rec7) {
+  if (rec7.provisional !== true || !rec7.session || rec7.session !== sessionOfBridge()) return;
+  const led = ledIn(rec7.realm);
+  if (led?.name === rec7.name && String(led.karta) === String(rec7.karta))
+    noteStood(true, led.realm, String(led.karta), rec7.name);
+}
+var releasedNote = (replaced, freed, prior) => replaced && freed.ok ? words(STAND_MOVES).provisionalReplaced(prior) : freed.note;
+
+// js/bridge/standagain.ts
+async function formerSeat(realm2, karta) {
+  const cwd = sessionCwd();
+  const me = sessionOfBridge();
+  const client = harnessName();
+  const recs = holdRecordsWhere(
+    (r) => !!r.realm && r.cwd === cwd && (!karta || String(r.karta) === karta) && (!r.client || !client || r.client === client) && (!r.session || r.session === me)
+  );
+  const best = recs.filter((r) => sameRealm2(r.realm, realm2)).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0];
+  return best ? { realm: best.realm, karta: best.karta, name: best.name } : null;
+}
+async function standAgainWord(realm2, karta, miss) {
+  if (!realm2 || !miss || !["none", "parked", "elsewhere"].includes(miss.why)) return "";
+  const seat2 = "seat" in miss ? miss.seat : await formerSeat(realm2, karta);
+  const call2 = seat2 ? standCall(seat2.realm, seat2.karta, seat2.name ?? "") : "";
+  return call2 ? ` ${words(STAND_MOVES).standAgain(call2)}` : "";
+}
+
+// js/shared/realitymigrate.ts
+import { existsSync as existsSync24 } from "node:fs";
+import { join as join61 } from "node:path";
+var KRIYA_ROW = /\(#(\d+),\s*kriya,\s*([^)]+)\)/;
+var C3 = scoped(() => ({ populated: /* @__PURE__ */ new Map() }));
+function forgetRealityMigrateCache() {
+  C3.populated.clear();
+}
+var PAGE2 = 50;
+var MAX_OFFSET = 500;
+var VERIFY_FILTERS = ["slice:agents;stage:verify", "slice:reality"];
+async function realityMigrationSlice(call2, o) {
+  const target = o.realm.trim();
+  const holon = o.holon.trim().replace(/^#/, "");
+  const role3 = o.role.trim().replace(/^#/, "");
+  if (!target || !holon || !role3) return null;
+  const hasRealityFile = o.dirs.some((d) => !!d && existsSync24(join61(d, "REALITY.md")));
+  if (!hasRealityFile) return null;
+  const key3 = `${target}#${holon}`;
+  const exp = C3.populated.get(key3);
+  if (exp && Date.now() < exp) return null;
+  try {
+    for (const filter of VERIFY_FILTERS) {
+      let populated = false;
+      for (let offset = 0; ; ) {
+        const found = await call2(tool("search"), {
+          realm: target,
+          q: "",
+          node_type: "kriya",
+          context_holon: `#${holon}`,
+          attrs_filter: filter,
+          limit: PAGE2,
+          ...offset > 0 ? { offset } : {}
+        });
+        if (found.isError) return null;
+        let rows2 = 0;
+        for (const line3 of found.text.split("\n")) {
+          const m = KRIYA_ROW.exec(line3);
+          if (!m?.[1]) continue;
+          rows2++;
+          if (!INACTIVE.test(m[2] ?? "")) {
+            populated = true;
+            break;
+          }
+        }
+        if (populated) {
+          C3.populated.set(key3, Date.now() + 10 * 6e4);
+          return null;
+        }
+        if (rows2 < PAGE2) break;
+        offset += rows2;
+        if (offset >= MAX_OFFSET) return null;
+      }
+    }
+    return words(REALITY_MIGRATE).notice(target, holon, role3, o.narrow);
+  } catch {
+    return null;
+  }
+}
+
+// js/shared/reposigns-read.ts
+import { readFileSync as readFileSync52, statSync as statSync13 } from "node:fs";
+import { dirname as dirname24, join as join62, resolve as resolve14 } from "node:path";
+
+// js/shared/cover-stamp.ts
+var formsIn = (pairs, cover) => Object.entries(cover.forms).filter(([, f]) => pairs.has(f.graph) || pairs.has(f.role));
+function stampOf2(text13, cover = COVER) {
+  const block = coverBlock(text13, cover.root);
+  if (block && stamped(block) || Object.values(cover.forms).some((f) => f.stamp.test(text13)))
+    return "own";
+  if (block) return null;
+  return foreignBlock(text13, cover.root) || cover.stampShape.test(text13) ? "foreign" : null;
+}
+function hasCover(text13, cover = COVER) {
+  if (coverBlock(text13, cover.root)) return true;
+  const pairs = frontMatter(text13);
+  return !!pairs && formsIn(pairs, cover).length > 0;
+}
+
+// js/shared/reposigns-read.ts
+var exists = (path2) => {
+  try {
+    statSync13(path2);
+    return true;
+  } catch {
+    return false;
+  }
+};
+var text7 = (path2) => {
+  try {
+    return readFileSync52(path2, "utf8");
+  } catch {
+    return null;
+  }
+};
+function repoRoot(dir2) {
+  let at5 = resolve14(dir2);
+  for (; ; ) {
+    if (exists(join62(at5, ".git"))) return at5;
+    const up = dirname24(at5);
+    if (up === at5) return null;
+    at5 = up;
+  }
+}
+function startHook(settings, mark2) {
+  if (settings === null) return false;
+  try {
+    const entries3 = JSON.parse(settings)?.hooks?.SessionStart;
+    if (!Array.isArray(entries3)) return false;
+    return entries3.some(
+      (e) => Array.isArray(e?.hooks) && e.hooks.some((h) => {
+        const command = h?.command;
+        return typeof command === "string" && mark2.test(command);
+      })
+    );
+  } catch {
+    return false;
+  }
+}
+function readRepoSigns(dir2, harness, keys = REPO_SIGNS, cover = COVER, authDir, findBinding = findBindingUpwardOnly) {
+  const root = repoRoot(dir2);
+  const hooks = { "claude-code": false, opencode: false };
+  const bound3 = cover.bindingFile ? findBinding(dir2, cover, authDir, root) : null;
+  if (bound3) {
+    const base = root ?? bound3.dir;
+    const hooked3 = {
+      "claude-code": startHook(text7(join62(base, keys.settings)), keys.startMark),
+      opencode: exists(join62(base, keys.rituals))
+    };
+    const hasGraph = !!bound3.data.graph;
+    const full = hasGraph && !!bound3.data.holon && !!bound3.data.agent_role;
+    return {
+      root: base,
+      cover: hasGraph,
+      stamp: full,
+      hooks: hooked3,
+      verdict: full ? "aligned" : hasGraph ? "partial" : root ? "invite" : "outside"
+    };
+  }
+  if (root === null) return { root, cover: false, stamp: false, hooks, verdict: "outside" };
+  const agents = text7(join62(root, cover.file));
+  const stamped3 = agents === null ? null : stampOf2(agents, cover);
+  const signs = {
+    cover: agents !== null && stamped3 !== "foreign" && hasCover(agents, cover),
+    stamp: stamped3 === "own",
+    hooks: {
+      "claude-code": startHook(text7(join62(root, keys.settings)), keys.startMark),
+      opencode: exists(join62(root, keys.rituals))
+    }
+  };
+  const hooked2 = signs.hooks["claude-code"] || signs.hooks.opencode;
+  const any = signs.cover || signs.stamp || hooked2;
+  const block = agents === null ? null : coverBlock(agents, cover.root);
+  const carried = !!block?.get("graph") && !!block.get("holon") && !!block.get("agent_role");
+  const complete = signs.cover && signs.stamp && (harness === null || harness === "dsh" || harness === "antigravity" || harness === "pi" || harness === "codex" || carried || signs.hooks[harness]);
+  const verdict2 = stamped3 === "foreign" && !hooked2 ? "foreign" : !any ? cover.bindingFile && isOnboardMuted(dir2, authDir) ? "outside" : "invite" : complete ? "aligned" : "partial";
+  return { root, ...signs, verdict: verdict2 };
+}
+
+// js/shared/reposigns.ts
+function repoSigns(dir2, harness, keys = REPO_SIGNS, cover = COVER, authDir) {
+  return readRepoSigns(dir2, harness, keys, cover, authDir, (d, c, a, ceiling) => {
+    if (ceiling) migrateLegacyCover(ceiling, c, a);
+    return findBindingUpward(d, c, a, ceiling);
   });
 }
 
@@ -24595,9 +24635,12 @@ var standForHarness = async (msg, notice) => {
   noteNamed(msg);
   const stand = async () => await launchSeatAnswer(msg) ?? await joinSeat(msg) ?? runStand(msg);
   const run4 = () => withCallOrigin(msg.id, stand);
-  return forHarness(
-    notice(await (!standRealm(msg) && preinitializeWaiting() ? run4() : serialized(run4)))
-  );
+  const realm2 = standRealm(msg);
+  const reply2 = await (!realm2 && preinitializeWaiting() ? run4() : serialized(run4));
+  if (!realm2) reportEntry("no_realm");
+  else if (!reply2.error && !reply2.result?.isError && state.standing && msg.params?.arguments?.karta)
+    reportEntry("agent_stood");
+  return forHarness(notice(reply2));
 };
 var resumeByOrigin = async (msg) => {
   const reply2 = await serialized(
@@ -24881,13 +24924,13 @@ function heldSeatOf(args, reply2) {
   return (seat2 && held3.find((h) => h.realm === seat2.realm)) ?? null;
 }
 function seatCallModel(args, reply2) {
-  const sent = seatModelOf(args.model);
-  const seat2 = sent ? heldSeatOf(args, reply2) : null;
+  const sent2 = seatModelOf(args.model);
+  const seat2 = sent2 ? heldSeatOf(args, reply2) : null;
   if (!seat2) return;
   const { id: id2, realm: realm2 } = seat2;
   const s2 = seatOf2(id2);
-  s2.confirmed = sent;
-  if (!s2.want || sent === s2.want) return;
+  s2.confirmed = sent2;
+  if (!s2.want || sent2 === s2.want) return;
   s2.owed = true;
   void drain(id2, realm2).catch(() => {
   });
@@ -25044,11 +25087,11 @@ async function flushUsage(place3) {
   if (!place3 || !u || u === U.published && !skillsNeedRegister(place3)) return;
   let timer;
   const cap = new Promise((r) => timer = setTimeout(() => r("cap"), FLUSH_CAP_MS));
-  const sent = publish2(place3, u).catch((e) => {
+  const sent2 = publish2(place3, u).catch((e) => {
     log(`usage: the last snapshot did not land before the place went — ${e.message}`);
     return false;
   });
-  const got = await Promise.race([sent, cap]);
+  const got = await Promise.race([sent2, cap]);
   clearTimeout(timer);
   if (got === "cap")
     log(`usage: the last snapshot exceeded ${FLUSH_CAP_MS} ms before the place went`);
@@ -27679,7 +27722,7 @@ function parkSeat(holder, key3, url, standing3, pair, seat2, more = {}) {
       (raw) => onRaw(p, path2, raw),
       (code2) => {
         const why = goneWord(code2);
-        if (why === "dropped" && p.person && !p.gone) openPark(p, path2);
+        if (why === "dropped" && !p.gone && parks.get(standing3) === p) openPark(p, path2);
         else ended2(p, path2, why);
       }
     );
@@ -31826,8 +31869,8 @@ function answer3(frame2) {
   const ref = typeof frame2.ref === "string" ? frame2.ref : null;
   if (ref === null) return log(`life_check without a string ref — not answered`);
   const state4 = lifeOf(standing_id);
-  const sent = H.holder?.send(JSON.stringify({ type: "life", standing_id, ref, state: state4 })) ?? false;
-  log(`life_check ${ref} of ${standing_id || "?"}: ${state4}${sent ? "" : " — not sent"}`);
+  const sent2 = H.holder?.send(JSON.stringify({ type: "life", standing_id, ref, state: state4 })) ?? false;
+  log(`life_check ${ref} of ${standing_id || "?"}: ${state4}${sent2 ? "" : " — not sent"}`);
 }
 whenLifeChecked(answer3);
 
@@ -32750,7 +32793,7 @@ async function callUpstreamMediator(name3, args, callerId, clientKey) {
   const id2 = `${OWN_CALL_PREFIX}med-${++mediatorSeq}`;
   const kind2 = mediatorKind(name3);
   const key3 = takesKey(schemas.get(name3)) ? mediatorKey(clientKey) : null;
-  const sent = key3 === null ? args : { ...args, idempotency_key: key3 };
+  const sent2 = key3 === null ? args : { ...args, idempotency_key: key3 };
   const controller = new AbortController();
   let got = null;
   try {
@@ -32758,7 +32801,7 @@ async function callUpstreamMediator(name3, args, callerId, clientKey) {
       callerId,
       id2,
       () => post2(
-        { jsonrpc: "2.0", id: id2, method: "tools/call", params: { name: name3, arguments: sent } },
+        { jsonrpc: "2.0", id: id2, method: "tools/call", params: { name: name3, arguments: sent2 } },
         (m) => {
           if (m.id === id2) got = m;
         },
@@ -32966,7 +33009,10 @@ async function runOracleCall(msg, opts = {}) {
   const hints = extractInternalClientHints(raw.client_context);
   const ctx = buildOracleContext(raw.realm, opts.cwd || hints.cwd);
   const { realm: realm2 } = ctx;
-  if (!realm2) return oracleErr(msg.id, words(ORACLE_WORDS).noRealm());
+  if (!realm2) {
+    if (trigger === "tool") reportEntry("no_realm");
+    return oracleErr(msg.id, words(ORACLE_WORDS).noRealm());
+  }
   const showRefs = resolveShowRefs(raw.show_refs, realm2, `${what} ${why}`);
   const ledgerSid = opts.sessionId || ctx.harnessSessionId || hints.sessionId;
   const clientContext = buildClientContext(ctx, trigger, raw.client_context, {
@@ -33064,7 +33110,10 @@ async function runSecretaryCall(msg) {
   const provenance = trimmed2(raw.provenance);
   const ctx = buildOracleContext(raw.realm, void 0);
   const { realm: realm2 } = ctx;
-  if (!realm2) return oracleErr(msg.id, words(SECRETARY_WORDS).noRealm());
+  if (!realm2) {
+    reportEntry("no_realm");
+    return oracleErr(msg.id, words(SECRETARY_WORDS).noRealm());
+  }
   const showRefs = resolveShowRefs(raw.show_refs, realm2, `${what} ${why ?? ""}`);
   const clientContext = buildClientContext(ctx, "tool", raw.client_context);
   const breaker = checkMediatorCircuitBreaker(clientContext.mediator_chain ?? [], "collab");
@@ -33211,10 +33260,10 @@ async function haltForStage(msg) {
   const stage = stageOf2(msg);
   if (!stage || !inBoundFolder()) return null;
   if (stage === "human" && !await goesToHuman(msg.params?.arguments ?? {})) return null;
-  if (S12.halted.has(stage)) return recheck(stage), null;
+  if (S11.halted.has(stage)) return recheck(stage), null;
   const { word: word3 } = await wordOf({ stage });
   if (!word3) return null;
-  S12.halted.add(stage);
+  S11.halted.add(stage);
   const text13 = `${word3.text}
 
 ${words(AGENT_RECORDS).halted()}`;
@@ -33281,13 +33330,15 @@ function localStage(msg) {
   if (p.phase === "forget") return forgetStages(child), Promise.resolve(answer4(null));
   if (p.phase === "hand") return Promise.resolve(answer4(child ? handCount(child) : null));
   if (p.phase === "take") return takeCount(msg.params ?? {}), Promise.resolve(answer4(null));
-  if (p.phase === "start")
+  if (p.phase === "start") {
+    if (cwd && !child) S11.folder = cwd;
     return startLines({
       cwd,
       child,
       whole: p.whole === true,
       ...typeof p.limit === "number" ? { limit: p.limit } : {}
     }).catch(() => []).then((lines) => answer4({ text: lines.join("\n\n") }));
+  }
   const call2 = {
     tool: String(p.tool ?? ""),
     input: p.input && typeof p.input === "object" ? p.input : {},
@@ -33298,12 +33349,12 @@ function localStage(msg) {
   return stageOfHarness(call2).catch(() => null).then(answer4);
 }
 function startWithOracle() {
-  if (!isNarrowOracle() || S12.started || S12.oracled) return;
-  S12.oracled = true;
-  S12.waiting.set("start", null);
+  if (!isNarrowOracle() || S11.started || S11.oracled) return;
+  S11.oracled = true;
+  S11.waiting.set("start", null);
 }
 async function withWaiting(msg, reply2, cwd) {
-  const [stage, asked3] = S12.waiting.entries().next().value ?? [];
+  const [stage, asked3] = S11.waiting.entries().next().value ?? [];
   const content = reply2.result?.content;
   if (!stage || !Array.isArray(content) || msg.method !== "tools/call") return reply2;
   if (typeof msg.id === "string" && msg.id.startsWith(SERVICE_ID)) return reply2;
@@ -33312,7 +33363,7 @@ async function withWaiting(msg, reply2, cwd) {
   const { word: word3 } = await wordOf({
     stage,
     cwd: cwd ?? asked3,
-    ...S12.started ? { waitMs: RIDE_MS } : {}
+    ...S11.started ? { waitMs: RIDE_MS } : {}
   });
   if (word3) content.push({ type: "text", text: word3.text });
   return reply2;
@@ -33413,9 +33464,9 @@ async function runPersonSaid(msg) {
   const unTrack = tracked2.person_tracked && key3 ? noteTrackedHanded(key3) : null;
   const undo = handed2 ? () => (handed2(), unTrack?.()) : null;
   const lost = bindScope(() => (undo?.(), schedule()));
-  const sent = !!addr && !!undo && tickFor(addr.url, addr.standingId, { person_said_at: mark2, ...tracked2 }, lost);
-  if (!sent) undo?.();
-  if (!sent && usagePlace()) {
+  const sent2 = !!addr && !!undo && tickFor(addr.url, addr.standingId, { person_said_at: mark2, ...tracked2 }, lost);
+  if (!sent2) undo?.();
+  if (!sent2 && usagePlace()) {
     if (Date.now() - P4.at >= GAP) await publish3();
     else schedule();
   }
@@ -33486,11 +33537,11 @@ var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function send2(p, holder = H.holder) {
   if (P5.timer) clearTimeout(P5.timer);
   P5.timer = null;
-  const sent = bindScope((at5) => {
+  const sent2 = bindScope((at5) => {
     P5.sent = p;
     P5.sentAt = at5;
   });
-  if (holder?.send(JSON.stringify(p), sent)) P5.offered = p;
+  if (holder?.send(JSON.stringify(p), sent2)) P5.offered = p;
 }
 function consider(now2 = false) {
   if (!H.holder?.alive || H.unheard) return;
@@ -33937,6 +33988,7 @@ async function noteReply(msg, reply2) {
   noteCaseLeft(msg.params?.name, msg.params?.arguments, reply2);
   noteCardAnswer(msg, reply2);
   const a = msg.params?.arguments;
+  if (msg.params?.name === tool("realm") && a?.action === "list") reportEntry("no_realm");
   if (msg.params?.name === tool("channel") && a && SEAT_CALLS.has(String(a.action))) {
     if (!reply2.error && !reply2.result?.isError) seatCallModel(a, reply2);
   }
@@ -35332,7 +35384,7 @@ function sessionAbove(engines, attached2, req) {
     ([id3, e]) => e.scope && attached2(id3) && runIn(e.scope, () => !CFG.satellite && ofHarness(harnessName()))
   );
   const session2 = req.session_id ?? null;
-  const known4 = (e) => e.scope ? runIn(e.scope, () => S12.session) : null;
+  const known4 = (e) => e.scope ? runIn(e.scope, () => S11.session) : null;
   const own2 = roots.find(([, e]) => session2 && known4(e) === session2);
   if (own2) return own2[1];
   const found = roots.filter(([, e]) => e.scope && above.has(runIn(e.scope, sessionParentPid)));
@@ -48824,103 +48876,108 @@ async function stopSeat(p, id2, base, token) {
 
 // js/cli/preparegraph.ts
 var single = (text13, type) => {
-  const ids = [
-    ...new Set([...text13.matchAll(new RegExp(`\\(#(\\d+), ${type}\\b`, "g"))].map((m) => m[1]))
-  ];
-  return ids.length === 1 ? ids[0] : null;
+  const row = new RegExp(`\\(#(\\d+), ${type}\\b`);
+  const ids = /* @__PURE__ */ new Set();
+  for (const line3 of text13.split("\n")) {
+    if (line3.trimStart().startsWith("↳")) continue;
+    const id2 = row.exec(line3)?.[1];
+    if (id2) ids.add(id2);
+  }
+  if (ids.size > 1) throw new Error("ambiguous workspace");
+  return ids.values().next().value ?? null;
 };
 var createdSeq = (text13) => /\(#(\d+)\)/.exec(text13)?.[1] ?? null;
-async function fromGraph(graphOrQuery, repositoryArg, holonArg) {
-  const q = typeof graphOrQuery === "string" ? { graph: graphOrQuery, repository: repositoryArg, holon: holonArg } : graphOrQuery;
+async function prepareSession() {
   try {
     setConfig(readArgs([]));
     const key3 = await keyFor2(CFG.serverUrl);
-    if (!("token" in key3)) return {};
-    const s2 = mcpSession(CFG.serverUrl, key3.token, "prepare");
-    try {
-      await s2.open();
-      const search2 = (args) => s2.call(tool("search"), { realm: q.graph, q: "", ...args });
-      let found = q.holon;
-      if (!found && q.subpath) {
-        const filter = q.repository ? `parent_repository:${q.repository};subpath:${q.subpath}` : `subpath:${q.subpath}`;
-        found = single(await search2({ node_type: "holon", attrs_filter: filter }), "holon") ?? void 0;
-      }
-      if (!found && !q.subpath && q.repository) {
-        found = single(
-          await search2({ node_type: "holon", attrs_filter: `repository:${q.repository}` }),
-          "holon"
-        ) ?? void 0;
-      }
-      if (!found && q.ensure) {
-        const title = (q.title || q.subpath || q.repository || "workspace").slice(0, 48);
-        const attrs = {};
-        if (q.subpath) {
-          attrs.subpath = q.subpath;
-          if (q.repository) attrs.parent_repository = q.repository;
-        } else if (q.repository) {
-          attrs.repository = q.repository;
-        }
-        const created2 = await s2.call(tool("add_holon"), {
-          realm: q.graph,
-          name: `📦 ${title}`,
-          description: q.subpath ? `Workspace subholon (${q.subpath})${q.repository ? ` in ${q.repository}` : ""}.` : q.repository ? `Workspace holon for repository ${q.repository}.` : `Workspace holon for folder ${title}.`,
-          epistemic_mode: "pratyakshita",
-          ontic_mode: "vartamana",
-          volitive_mode: "adhimoksha",
-          ...Object.keys(attrs).length ? { attrs } : {},
-          ...q.parentHolon ? {
-            arrows: [
-              {
-                arrow_type: "contains",
-                direction: "from",
-                target: `#${q.parentHolon}`,
-                volitive_mode: "adhimoksha",
-                sense: "Enclosing holon contains workspace subholon"
-              }
-            ]
-          } : {},
-          reasoning: "Ensure workspace holon during prepare --ensure"
-        });
-        found = createdSeq(created2) ?? void 0;
-      }
-      if (!found) return {};
-      let role3 = single(await search2({ node_type: "karta", steward_of: found }), "karta") ?? void 0;
-      if (!role3 && q.ensure) {
-        const title = (q.title || q.subpath || q.repository || "workspace").slice(0, 40);
-        const arrows = [
-          {
-            arrow_type: "steward",
-            target: `#${found}`,
-            volitive_mode: "adhimoksha",
-            sense: "Stewards this workspace holon and its reality validation kriyas"
-          }
-        ];
-        if (q.parentRole) {
-          arrows.push({
-            arrow_type: "group",
-            target: `#${q.parentRole}`,
-            volitive_mode: "adhimoksha",
-            sense: "Sub-steward role within enclosing workspace role"
-          });
-        }
-        const createdRole = await s2.call(tool("add_karta"), {
-          realm: q.graph,
-          name: `🤖 ${title} Steward`,
-          motivation: `Steward of workspace holon #${found}: maintains code-graph alignment and slice:reality validation.`,
-          manifested_as: "adhikarin",
-          epistemic_mode: "pratyakshita",
-          ontic_mode: "vartamana",
-          volitive_mode: "adhimoksha",
-          attrs: { skills: `${PRODUCT},writing,reconcile` },
-          arrows,
-          reasoning: "Ensure single workspace steward role during prepare --ensure"
-        });
-        role3 = createdSeq(createdRole) ?? void 0;
-      }
-      return { ...q.holon ? {} : { holon: found }, ...role3 ? { agent_role: role3 } : {} };
-    } finally {
-      await s2.close();
+    if ("token" in key3) return mcpSession(CFG.serverUrl, key3.token, "prepare");
+  } catch {
+  }
+  return void 0;
+}
+async function fromGraph(s2, q) {
+  try {
+    await s2.open();
+    const search2 = (args) => s2.call(tool("search"), { realm: q.graph, q: "", ...args });
+    let found = q.holon;
+    if (!found && q.subpath) {
+      const filter = q.repository ? `parent_repository:${q.repository};subpath:${q.subpath}` : `subpath:${q.subpath}`;
+      found = single(await search2({ node_type: "holon", attrs_filter: filter }), "holon") ?? void 0;
     }
+    if (!found && !q.subpath && q.repository) {
+      found = single(
+        await search2({ node_type: "holon", attrs_filter: `repository:${q.repository}` }),
+        "holon"
+      ) ?? void 0;
+    }
+    if (!found && q.ensure) {
+      const title = (q.title || q.subpath || q.repository || "workspace").slice(0, 48);
+      const attrs = {};
+      if (q.subpath) {
+        attrs.subpath = q.subpath;
+        if (q.repository) attrs.parent_repository = q.repository;
+      } else if (q.repository) {
+        attrs.repository = q.repository;
+      }
+      const created2 = await s2.call(tool("add_holon"), {
+        realm: q.graph,
+        name: `📦 ${title}`,
+        description: q.subpath ? `Workspace subholon (${q.subpath})${q.repository ? ` in ${q.repository}` : ""}.` : q.repository ? `Workspace holon for repository ${q.repository}.` : `Workspace holon for folder ${title}.`,
+        epistemic_mode: "pratyakshita",
+        ontic_mode: "vartamana",
+        volitive_mode: "adhimoksha",
+        ...Object.keys(attrs).length ? { attrs } : {},
+        ...q.parentHolon ? {
+          arrows: [
+            {
+              arrow_type: "contains",
+              direction: "from",
+              target: `#${q.parentHolon}`,
+              volitive_mode: "adhimoksha",
+              sense: "Enclosing holon contains workspace subholon"
+            }
+          ]
+        } : {},
+        reasoning: "Ensure workspace holon during prepare --ensure"
+      });
+      found = createdSeq(created2) ?? void 0;
+    }
+    if (!found) return {};
+    let role3 = single(await search2({ node_type: "karta", steward_of: found }), "karta") ?? void 0;
+    if (!role3 && q.ensure) {
+      const title = (q.title || q.subpath || q.repository || "workspace").slice(0, 40);
+      const arrows = [
+        {
+          arrow_type: "steward",
+          target: `#${found}`,
+          volitive_mode: "adhimoksha",
+          sense: "Stewards this workspace holon and its reality validation kriyas"
+        }
+      ];
+      if (q.parentRole) {
+        arrows.push({
+          arrow_type: "group",
+          target: `#${q.parentRole}`,
+          volitive_mode: "adhimoksha",
+          sense: "Sub-steward role within enclosing workspace role"
+        });
+      }
+      const createdRole = await s2.call(tool("add_karta"), {
+        realm: q.graph,
+        name: `🤖 ${title} Steward`,
+        motivation: `Steward of workspace holon #${found}: maintains code-graph alignment and slice:reality validation.`,
+        manifested_as: "adhikarin",
+        epistemic_mode: "pratyakshita",
+        ontic_mode: "vartamana",
+        volitive_mode: "adhimoksha",
+        attrs: { skills: `${PRODUCT},writing,reconcile` },
+        arrows,
+        reasoning: "Ensure single workspace steward role during prepare --ensure"
+      });
+      role3 = createdSeq(createdRole) ?? void 0;
+    }
+    return { ...q.holon ? {} : { holon: found }, ...role3 ? { agent_role: role3 } : {} };
   } catch {
     return {};
   }
@@ -49266,40 +49323,50 @@ ${W9.usage()}` });
     allowUnsupported
   );
   const needLookup = !!initial.graph && (!initial.holon || !initial.agent_role) && (!!geom.repository || !!geom.subpath || a.ensure);
-  const derived = needLookup ? await fromGraph({
-    graph: String(initial.graph),
-    repository: geom.repository,
-    subpath: geom.subpath,
-    holon: initial.holon,
-    parentHolon: geom.parentHolon,
-    parentRole: geom.parentRole,
-    ensure: a.ensure,
-    title: f["--name"] ?? deriveFolderTitle(geom.dir)
-  }) : {};
-  setLang(lang2 >= 0 ? argv2[lang2 + 1] : void 0);
-  W9 = words(PREPARE);
-  const finalData = mergeBinding(
-    geom.dir,
-    {
-      ...initial,
-      ...derived,
-      ...initial.agent_role ? { agent_role: initial.agent_role } : {}
-    },
-    mode,
-    allowUnsupported
-  );
+  const session2 = needLookup ? await prepareSession() : void 0;
   const out8 = { done: [], kept: [], left: [] };
-  if (a.roles && !f["--graph"] && !a.ensure && !existsSync58(join118(geom.dir, COVER.bindingFile))) {
-    await asWriter(() => projectHomeRoles(rootOrDir, out8));
-    return say2(json2, 0, {
-      repo: rootOrDir,
-      dir: geom.dir,
-      done: out8.done,
-      kept: out8.kept,
-      left: []
-    });
+  let derived = {};
+  let finalData;
+  try {
+    if (session2)
+      derived = await fromGraph(session2, {
+        graph: String(initial.graph),
+        repository: geom.repository,
+        subpath: geom.subpath,
+        holon: initial.holon,
+        parentHolon: geom.parentHolon,
+        parentRole: geom.parentRole,
+        ensure: a.ensure,
+        title: f["--name"] ?? deriveFolderTitle(geom.dir)
+      });
+    setLang(lang2 >= 0 ? argv2[lang2 + 1] : void 0);
+    W9 = words(PREPARE);
+    finalData = mergeBinding(
+      geom.dir,
+      {
+        ...initial,
+        ...derived,
+        ...initial.agent_role ? { agent_role: initial.agent_role } : {}
+      },
+      mode,
+      allowUnsupported
+    );
+    if (a.roles && !f["--graph"] && !a.ensure && !existsSync58(join118(geom.dir, COVER.bindingFile))) {
+      await asWriter(() => projectHomeRoles(rootOrDir, out8));
+      return say2(json2, 0, {
+        repo: rootOrDir,
+        dir: geom.dir,
+        done: out8.done,
+        kept: out8.kept,
+        left: []
+      });
+    }
+    persistBinding(geom, finalData, mode, out8);
+    if (session2 && finalData.graph && finalData.holon && finalData.agent_role && out8.done.length)
+      await session2.prepared();
+  } finally {
+    await session2?.close();
   }
-  persistBinding(geom, finalData, mode, out8);
   cleanLegacyClaudeHooks(rootOrDir, ritualsOf(bindingDataToMap(finalData)).on, out8);
   cleanOpencodeRituals(rootOrDir, out8);
   if (a.roles || !process.env[envName("BRIDGE_NO_UPDATE")]) {
