@@ -408,7 +408,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2].map(mediated);
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.47.1";
+var VERSION = "8.48.0";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {
@@ -3014,9 +3014,14 @@ function bridgeRuntime() {
   return { bin: process.execPath, env: process.env };
 }
 
+// js/shared/orchestra-folder.ts
+var ORCHESTRA_WORKTREE_RE = new RegExp(
+  String.raw`(?:^|[/\\])(?:\.worktrees[/\\]orchestra-[^/\\]+|${RUNTIME_PREFIX}-[a-f0-9-]{36})(?:[/\\]|$)`,
+  "i"
+);
+
 // js/shared/memory-hook-spawn.ts
 var defaultAuthDir4 = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join16(homedir6(), HOME_DIR);
-var ORCHESTRA_WORKTREE_RE = /(?:^|[/\\])\.worktrees[/\\]orchestra-[^/\\]+(?:[/\\]|$)/i;
 var STAND_TOOL2 = tool("stand");
 function readBytesAt(path, start, len) {
   const buf = Buffer.alloc(len);
