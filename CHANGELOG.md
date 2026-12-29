@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.49.0](https://github.com/iskron-ai/skills/compare/v8.48.1...v8.49.0) (2026-12-29)
+
+
+### Features
+
+* **oracle:** три вопроса на входе Оракула — intention, text, provenance ([#1232](https://github.com/iskron-ai/skills/issues/1232)) ([66f3095](https://github.com/iskron-ai/skills/commit/66f3095f0864222531b5b34ae73850bbc89da306))
+
 ## [8.48.1](https://github.com/iskron-ai/skills/compare/v8.48.0...v8.48.1) (2026-12-29)
 
 
