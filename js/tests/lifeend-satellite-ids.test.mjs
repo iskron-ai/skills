@@ -46,7 +46,14 @@ test("#11232: the second `.sub-1` satellite's refused end names its seat by its 
       assert.deepEqual(r2.result?.failed, [NAME], JSON.stringify(r2));
       assert.deepEqual(
         r2.result?.seats,
-        [{ realm: "@nks/nks-dev", karta: "931", name: NAME, id: secondId }],
+        [
+          {
+            realm: "@nks/nks-dev",
+            karta: "931",
+            name: NAME,
+            id: fake.state.addresses.seatKey(secondId),
+          },
+        ],
         JSON.stringify(r2),
       );
     },

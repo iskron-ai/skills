@@ -360,7 +360,7 @@ test("superseded by another connection: the bridge touches the old seat's line n
     );
     try {
       const from = conn.frames.length;
-      other.send({ type: "subscribe", secret: secretOf(fake, chan), ref: "theirs" });
+      other.subscribe(secretOf(fake, chan), "theirs");
       await waitFor("A told its seat is taken", () => told(a, "evicted").length);
       a.bye();
       await sleep(1500);

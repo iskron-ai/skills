@@ -73,7 +73,9 @@ export function attachMux(fake, opts = {}) {
   /** Кадр соединению: канал — номером; подписка — та, что держит канал здесь, если не названа. */
   const send = (conn, obj) => {
     if (conn.closed) return false;
-    const sub = conn.subs.get(obj.channel_id)?.sub;
+    // Проверка жизни отпущенного канала называет последнюю его подписку (#15406).
+    const past = obj.type === "life_check" ? mux.lastSub.get(obj.channel_id) : undefined;
+    const sub = conn.subs.get(obj.channel_id)?.sub ?? past;
     const label = obj.sub === undefined && sub !== undefined ? { sub } : {};
     return conn.socket.write(wsFrame(0x1, book.frame(obj, undefined, label)));
   };
@@ -417,6 +419,10 @@ export function attachMux(fake, opts = {}) {
       noteAsk(st, obj); // an ask opens its key, closing the older ask on it (fake-asks.mjs)
       if (obj.type === "message") return mux.inject(channelFor(obj), obj);
       for (const c of live()) send(c, obj);
+    },
+    /** Проводной кадр как есть, номера его — пробы, — во все живые соединения. */
+    raw(wire) {
+      for (const c of live()) c.socket.write(wsFrame(0x1, JSON.stringify(wire)));
     },
     /** Придержанные квитанции канала — в дело: кредит пополняется. */
     unstall(chan) {

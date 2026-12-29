@@ -158,7 +158,11 @@ test("a lead subagent's end goes as one end event by its own token, subagent_end
       const r = await s.request("iskron/end", { event: "subagent_ended" });
       assert.equal(r.result?.ended, true, JSON.stringify(r));
       // The plugin names the child by them in the parent's child_ended (childended.ts).
-      assert.deepEqual(r.result.ids, [id], `the end answers its seat's id: ${JSON.stringify(r)}`);
+      assert.deepEqual(
+        r.result.ids,
+        [fake.state.addresses.seatKey(id)],
+        `the end answers its seat's id: ${JSON.stringify(r)}`,
+      );
       assert.deepEqual(
         fake.state.endEvents,
         [{ event: "subagent_ended", session_id: "ses-child" }],

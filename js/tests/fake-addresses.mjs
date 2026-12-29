@@ -97,6 +97,9 @@ let unnamed = 0;
 /** How the bridge names the delivery a probe called `id`: "r5/c1/f1001" (deliveryKey). */
 export const frameKey = (id, { realm = "r5", channel = 1 } = {}) =>
   `${realm}/c${channel}/f${frames(realm).of(String(id))}`;
+/** Whether a text names the delivery a probe called `id` — by its address in this graph, any channel. */
+export const names = (text, id, realm = "r5") =>
+  new RegExp(`${realm}/c\\d+/f${frames(realm).of(String(id))}(?!\\d)`).test(text);
 /** The probe's own name of a delivery the bridge names by its address; anything else is itself. */
 export const nameOf = (key) => {
   const m = /^(r\d+)\/c\d+\/f(\d+)$/.exec(String(key ?? ""));

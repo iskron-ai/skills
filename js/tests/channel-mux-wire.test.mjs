@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { names } from "./fake-addresses.mjs";
 import {
   busyOf,
   channelOf,
@@ -14,7 +15,7 @@ import {
   waitFor,
   withMux,
 } from "./mux-kit.mjs";
-import { ask } from "./room-frames.mjs";
+import { ask, delivery, inRoom } from "./room-frames.mjs";
 
 const REALM = "nks-dev";
 const ok = (r, what) => assert.ok(r.result && !r.result.isError, `${what}: ${textOf(r)}`);
@@ -73,7 +74,7 @@ for (const by of ["in_reply_to", "key-and-in_reply_to"])
       await sleep(300);
       // Notifications into the session only — the journal line naming the dropped repeat is no turn.
       const turn = a.frames.filter(
-        (f) => f.t === "rpc" && JSON.stringify(f).includes("card-41-repeat"),
+        (f) => f.t === "rpc" && names(JSON.stringify(f), "card-41-repeat"),
       );
       assert.equal(turn.length, 0, "the answered card's repeat entered the turn");
     });
@@ -85,6 +86,10 @@ test("an answer in one graph does not drop the same-numbered card's repeat in an
   await withMux(async ({ fake, mux, session }) => {
     const a = await session();
     ok(await a.stand({ realm: REALM, karta: 931, name: "answered-realm" }), "stands");
+    // A delivery's graph is its seat's and its case's (#15406): the other graph's card comes to
+    // the session's seat beside there, on the same channel.
+    const beside = { realm: "@nks/drugoy", karta: 48, name: "answered-beside" };
+    ok(await a.stand(beside), "stands beside");
     const channel_id = channelOf(fake, "answered-realm");
     await muxCarrying(fake, mux, [channel_id]);
     const original = { ...ask(41), channel_id, id: "card-r-41" };
@@ -96,15 +101,17 @@ test("an answer in one graph does not drop the same-numbered card's repeat in an
     });
     ok(answered, "the answer");
     const other = {
-      ...original,
-      id: "card-r-41-other-graph",
-      room: { ...original.room, id: "r-other", realm: "@nks/drugoy" },
+      ...inRoom(original, 7, "r7", "card-r-41-other-graph"),
+      to_standing: "@tester:answered-beside",
+      channel_id,
       repeat: true,
       repeat_n: 1,
     };
     mux.push(other);
     await waitFor("the other graph's repeat in the turn", () =>
-      a.frames.some((f) => f.t === "rpc" && JSON.stringify(f).includes("card-r-41-other-graph")),
+      a.frames.some(
+        (f) => f.t === "rpc" && names(JSON.stringify(f), "card-r-41-other-graph", "r7"),
+      ),
     );
   });
 });
@@ -149,7 +156,8 @@ test("a frame without channel_id: a line in the journal, the connection lives", 
     ok(await a.stand({ realm: REALM, karta: 931, name: "bare-a" }), "A stands");
     const ca = channelOf(fake, "bare-a");
     const conn = await muxCarrying(fake, mux, [ca]);
-    mux.push({ type: "message", id: "bare-1", body: "кадр без канала", seq: 1 });
+    const { channel_seq: _unnamed, ...bare } = delivery("bare-1");
+    mux.raw({ type: "message", ...bare, body: "кадр без канала", sub: 1, seq: 1 });
     await waitFor("the journal line of the frame without a channel", () =>
       /dispatcher: a message frame without a channel/.test(journal()),
     );
