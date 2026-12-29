@@ -171,6 +171,9 @@ try {
   const c = await S2.call("iskron_stand", { realm, karta: `#${k1}`, name: n2, model: "stand-run" });
   const held = [a, b, c].filter(Boolean);
   check(held.every((x) => !x.error), `old release: ${held.length} seats held`, held.map((x) => x.text.split("\n")[0].slice(0, 70)).join(" | "));
+  // A socket held without a hello is deaf: the old release does not speak the server's format.
+  const deaf = [a, c].map((x) => x.text.split("\n").find((l) => /^hello /.test(l)) ?? "no hello line").filter((l) => !/^hello получен/.test(l));
+  check(!deaf.length, "old release: the main seats hear (hello)", deaf.join(" | "));
   check(/v7\.9\.0|through the machine's bridge daemon/.test(S1.stderr()), "old release: the sessions go through the machine daemon", (S1.stderr().match(/through the machine's bridge daemon[^\n]*/) || [""])[0]);
   const heldBefore = standingsLog().split("\n").filter((l) => / held /.test(l)).length;
 
@@ -190,7 +193,8 @@ try {
   const log = standingsLog().split("\n");
   for (const n of [n1, n2]) {
     const own = log.filter((l) => l.includes(`${n}--`));
-    check(own.some((l) => /handed over|resumed-from-disk/.test(l)), `${n}: resumed by the successor (standings.log)`, own.filter((l) => /handed|resumed/.test(l)).join(" | "));
+    // The old daemon's «handed over» alone is no return: the successor's own line must follow it.
+    check(own.some((l) => /resumed-from-disk/.test(l) && Date.parse(l.slice(0, 24)) > tUp), `${n}: resumed by the successor (standings.log)`, own.filter((l) => /handed|resumed/.test(l)).join(" | "));
     check(!own.some((l) => / stopped | released /.test(l) && Date.parse(l.slice(0, 24)) > tUp), `${n}: not released or stopped by the update`);
   }
   // The seat beside in another graph: the successor returns it with the main seat by its holding
@@ -227,7 +231,7 @@ try {
   const who = await S1.call("iskron_me", { action: "whoami" });
   check(!who.error, "s1: a graph call after the update", who.text.split("\n")[0]);
   const st = await S2.call("iskron_stand", { realm, karta: `#${k1}`, status: "after the update" });
-  check(!st.error && !/рядом|beside/i.test(st.text), "s2: busy line on its own seat after the update, no seat beside", st.text.split("\n")[0]);
+  check(!st.error && st.text.split("\n")[0].includes(n2) && !/рядом|beside/i.test(st.text), "s2: busy line on its own seat after the update, no seat beside", st.text.split("\n")[0]);
   const before = S1.notes.length;
   const sent = await person.send(realm, k1, seatAddress(await list(realm, k1), n1), "stand-run: after the update");
   let heard = false;
