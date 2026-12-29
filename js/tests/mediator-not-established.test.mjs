@@ -98,10 +98,10 @@ async function rig(t, onOracle, keyless = false) {
     clientInfo: { name: "probe", version: "1" },
   });
   await call(2, "tools/list", {});
-  const ask = (id, extra = {}) =>
+  const ask = (id, extra = {}, pair = { what: "subject", why: "reason" }) =>
     call(id, "tools/call", {
       name: ORACLE,
-      arguments: { realm: "r5", what: "subject", why: "reason", provenance: "source", ...extra },
+      arguments: { realm: "r5", ...pair, provenance: "source", ...extra },
     });
   /** Down while the call is refused, back on the same port after `ms`. */
   const away = async (ms) => {
@@ -148,21 +148,32 @@ test("a mediator call cancelled after it left answers at once as not_established
   assert.equal(r.oracle.length, 1, "not sent again");
 });
 
-test("a call without a key gets one upstream, the same on the resend after 404", async (t) => {
+// Both public forms must preserve the same retry contract (graph @nks/nks-dev, #15557).
+async function checkResend(t, pair) {
   const r = await rig(t, async (_msg, res, n) => {
     if (n > 1) return false;
     res.statusCode = 404;
     res.end();
     return true;
   });
-  const reply = await within(r.ask(3), 10000, "404 resend");
+  const reply = await within(r.ask(3, {}, pair), 10000, "404 resend");
   assert.equal(reply.result?.content?.[0]?.text, "answer");
   assert.equal(r.oracle.length, 2, "resent after the 404");
+  for (const { params } of r.oracle) {
+    assert.equal(params.arguments.what, "subject");
+    assert.equal(params.arguments.why, "reason");
+    assert.equal("intention" in params.arguments || "text" in params.arguments, false);
+  }
   const [a, b] = r.oracle.map((m) => m.params.arguments.idempotency_key);
   assert.equal(typeof a, "string");
   assert.ok(a.length > 0, "a key is stamped");
   assert.equal(b, a, "the resend carries the same key");
-});
+}
+
+test("a call without a key gets one upstream, the same on the resend after 404", (t) =>
+  checkResend(t, { what: "subject", why: "reason" }));
+test("intention and text keep their key and wire form on the resend after 404", (t) =>
+  checkResend(t, { intention: "reason", text: "subject" }));
 
 test("the client's own key goes upstream and a wrong echo is logged", async (t) => {
   const r = await rig(t, async (msg, res) => {
