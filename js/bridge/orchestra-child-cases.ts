@@ -106,10 +106,14 @@ export const childCursors = ({ dormant: d }: Run) => ({
   ...(d?.children_since ? { children_since: d.children_since } : {}),
 });
 
+/** The clocks of this machine (the sleep) and of the server (the entry) may differ so much. */
+const SKEW_MS = 60_000;
+
 /** Where the reading of a case with no cursor begins: past what was written by `since`, short of a
- * word whose body has not come. An entry of no known moment is not passed. */
+ * word whose body has not come. An entry of no known moment, or too near the sleep to tell, is not
+ * passed: a word heard twice is better than one lost. */
 export function passedBy(entries: CaseEntry[], since: string | undefined): number | null {
-  const until = Date.parse(since ?? "");
+  const until = Date.parse(since ?? "") - SKEW_MS;
   let passed: number | null = null;
   for (const e of entries) {
     if (e.at === null || !(e.at <= until) || e.body_pending) break;
