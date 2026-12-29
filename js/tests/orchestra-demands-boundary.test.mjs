@@ -9,11 +9,11 @@ const empty = { body: { items: [] } };
 
 test("demands: canonical request recognizes the short spelling of its held boundary", async () => {
   const order = {
-    id: "stop-one",
-    seq: 1,
+    order_seq: 1,
     karta_seq: 1,
-    standing_id: "seat-one",
-    realm: "@probe/one",
+    standing_seq: 2,
+    holder_gen: 1,
+    realm: "r5",
     state: "issued",
   };
   const f = await fixture(
@@ -31,7 +31,8 @@ test("demands: canonical request recognizes the short spelling of its held bound
     const data = JSON.parse(r.out);
     assert.equal(data.complete, true);
     assert.deepEqual(data.scope.realms, ["@probe/one"]);
-    assert.equal(data.stop[0].order_id, "stop-one");
+    assert.equal(data.stop[0].order_seq, 1);
+    assert.equal(data.stop[0].standing_seq, 2);
     assert.ok(f.calls.some((c) => c.path.includes("invites")));
     assert.ok(f.calls.every((c) => c.method === "GET"));
   } finally {

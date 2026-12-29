@@ -69,20 +69,24 @@ test("demands: redirects are not followed, even with a valid bearer", async () =
 });
 
 test("demands: a malformed invite makes its realm incomplete without discarding another realm", async () => {
-  const invite = { room_id: "one", entry_id: 1, karta_seq: 2, payload: {} };
-  const f = await fixture((path) => {
-    if (path.includes("%40probe%2Fone")) return { body: { items: [invite] } };
-    if (path.includes("invites")) return { body: { items: [{ ...invite, entry_id: "bad" }] } };
-    return empty;
-  });
+  const invite = { realm: "r5", room_seq: 1, entry_id: 1, karta_seq: 2, payload: {} };
+  const f = await fixture(
+    (path) => {
+      if (path.includes("/r5/")) return { body: { items: [invite] } };
+      if (path.includes("invites"))
+        return { body: { items: [{ ...invite, realm: "r6", entry_id: "bad" }] } };
+      return empty;
+    },
+    ["r5", "r6"],
+  );
   try {
-    const r = await f.read("@probe/one", "@probe/two");
+    const r = await f.read("r5", "r6");
     assert.equal(r.code, 1);
     const data = JSON.parse(r.out);
     assert.equal(data.complete, false);
     assert.equal(data.start.length, 1);
     assert.equal(data.start[0].repository, null);
-    assert.equal(data.errors[0].realm, "@probe/two");
+    assert.equal(data.errors[0].realm, "r6");
   } finally {
     await f.close();
   }
