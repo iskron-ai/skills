@@ -456,7 +456,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.48.0";
+var VERSION = "8.48.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
