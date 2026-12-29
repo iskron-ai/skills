@@ -37,7 +37,7 @@ test("Codex without BB_THREAD_ID parks by its confirmed launch pair", async () =
         karta: 931,
         harness: "codex",
         state: "raised",
-        standing_id: c.seatId(),
+        standing_id: c.fake.state.addresses.seatKey(c.seatId()),
         at,
         bb: { thread: "thr_main", provider: "codex", project: "p", dispatched_at: at },
       },

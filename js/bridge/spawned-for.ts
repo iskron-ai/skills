@@ -15,7 +15,7 @@ import { CFG } from "./config.ts";
 import { H } from "./holdstate.ts";
 import { LIVE, readRuns, writeRuns } from "./orchestra-runs.ts";
 import { sameTreePath } from "./orchestra-tree-path.ts";
-import { canonRealm, sameRealm, shortRealm } from "./realms.ts";
+import { canonRealm, sameRealm, shortRealm, unknownRealm } from "./realms.ts";
 import { log } from "./streams.ts";
 
 /** Parse a launch pair, translating a known @owner/slug to its wire rN. */
@@ -39,7 +39,14 @@ export function hasLaunchSource(a: Record<string, unknown>): boolean {
 export function needsLaunchShort(a: Record<string, unknown>): boolean {
   const raw = a.spawned_for;
   const hasExplicit = raw !== undefined && raw !== null && !isEmptySpawnPlaceholder(raw);
-  return hasExplicit || hasLaunchSource(a);
+  return hasExplicit || hasLaunchSource(a) || bbRunGraphUnknown(a);
+}
+
+/** A live BB run is this session's, and whether the asked graph is the run's rN cannot be told
+ * yet: a cold session knows no aliases (#15405). The graph list answers it. */
+export function bbRunGraphUnknown(a: Record<string, unknown>): boolean {
+  const r = liveBbRun(a);
+  return r !== undefined && unknownRealm(a.realm, r.realm);
 }
 
 const S = scoped(() => ({
@@ -97,6 +104,12 @@ function realmMatchesRun(askRealm: unknown, runRealm: string): boolean {
 }
 
 function matchLiveBbRun(a: Record<string, unknown>) {
+  const r = liveBbRun(a);
+  return r && realmMatchesRun(a.realm, r.realm) ? r : undefined;
+}
+
+/** The one live BB run of this thread or folder, whatever graph is asked. */
+function liveBbRun(a: Record<string, unknown>) {
   if (CFG.satellite) return undefined;
   const thr = ownThread();
   const askedCwd = typeof a.cwd === "string" && a.cwd.trim() ? a.cwd.trim() : "";
@@ -114,11 +127,7 @@ function matchLiveBbRun(a: Record<string, unknown>) {
       LIVE.includes(r.state) &&
       ((thr && r.bb.thread === thr) || (cwd && sameTreePath(cwd, r.worktree))),
   );
-  if (candidates.length === 1) {
-    const r = candidates[0];
-    return realmMatchesRun(a.realm, r.realm) ? r : undefined;
-  }
-  return undefined;
+  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 /** Worktree path of the live BB run matching `basis`, when the caller omitted `cwd` (#14982). */

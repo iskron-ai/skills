@@ -15,11 +15,8 @@ const shorts = scoped(() => new Map<string, string>()); // @owner/slug → rN
 const R = scoped(() => ({ listing: null as Promise<boolean> | null })); // one list read in flight for all waiters
 
 const CANON_RE = /@[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/;
-const CANON_EXACT_RE = /^@[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const SHORT_RE = /^r[1-9]\d*$/;
 const trimmed = (r: unknown): string => String(r ?? "").trim();
-
-export const isCanonRealm = (r: unknown): boolean => CANON_EXACT_RE.test(trimmed(r));
 
 /** The wire short id rN when known for this graph; otherwise null. */
 export function shortRealm(r: unknown): string | null {
