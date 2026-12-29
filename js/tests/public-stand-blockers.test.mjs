@@ -69,7 +69,7 @@ async function startPublicServer({ connectIncludesRealm = true } = {}) {
     registers: [],
     realmLists: 0,
     wsConnections: 0,
-    seats: new Map(), // name -> { realm, standing_seq, channel_seq, holder_gen, karta_seq, standing, spawned_for }
+    seats: new Map(), // name -> seat[] (primary + beside seats on the channel)
     seq: 10,
     sockets: new Set(),
   };
@@ -191,7 +191,7 @@ async function startPublicServer({ connectIncludesRealm = true } = {}) {
                 karta_seq: Number(String(a.karta).replace(/^#/, "")),
                 standing: `@owner:${a.name}`,
               };
-              state.seats.set(a.name, seat);
+              state.seats.set(a.name, [seat]);
               const { port } = server.address();
               const wsUrl = `ws://127.0.0.1:${port}/api/places/v1/channel/ws/tok-${a.name}`;
               const scSeat = connectIncludesRealm ? seat : { ...seat, realm: undefined };
@@ -204,29 +204,31 @@ async function startPublicServer({ connectIncludesRealm = true } = {}) {
             }
             if (a.action === "register") {
               const targetRealm = realmShortOf(a.realm);
-              const existing = state.seats.get(a.name);
+              const list = state.seats.get(a.name);
+              const existing = list?.[0];
               if (!existing) {
                 return reply({
                   isError: true,
                   content: [{ type: "text", text: "seat not found" }],
                 });
               }
-              const seat =
-                targetRealm === existing.realm
-                  ? existing
-                  : {
-                      realm: targetRealm,
-                      standing_seq: ++state.seq,
-                      channel_seq: existing.channel_seq,
-                      holder_gen: 1,
-                      karta_seq: Number(String(a.karta).replace(/^#/, "")),
-                      standing: existing.standing,
-                    };
+              let seat = list.find((s) => s.realm === targetRealm);
+              if (!seat) {
+                seat = {
+                  realm: targetRealm,
+                  standing_seq: ++state.seq,
+                  channel_seq: existing.channel_seq,
+                  holder_gen: existing.holder_gen,
+                  karta_seq: Number(String(a.karta).replace(/^#/, "")),
+                  standing: existing.standing,
+                };
+                list.push(seat);
+              }
               if (a.spawned_for) {
                 seat.spawned_for = { room: a.spawned_for.room, invite: a.spawned_for.invite };
               }
               state.registers.push(a);
-              const seatsOut = seat === existing ? [existing] : [existing, seat];
+              const seatsOut = list;
               return reply({
                 content: [{ type: "text", text: `Зарегистрировано ${seat.standing}` }],
                 structuredContent: {
@@ -278,28 +280,45 @@ async function startPublicServer({ connectIncludesRealm = true } = {}) {
         if (msg.type === "subscribe") {
           const raw = String(msg.secret ?? msg.token ?? req.url ?? "");
           const seatName = raw.replace(/^.*tok-/, "");
-          const seat = state.seats.get(seatName);
-          if (!seat) continue;
+          const seatList = state.seats.get(seatName);
+          if (!seatList?.length) continue;
+          const resume = msg.resume
+            ? {
+                client_key: msg.resume.client_key,
+                replayed: false,
+                standings: seatList.map((s) => {
+                  const previous_holder_gen = s.holder_gen;
+                  s.holder_gen += 1;
+                  return {
+                    realm: s.realm,
+                    standing_seq: s.standing_seq,
+                    channel_seq: s.channel_seq,
+                    previous_holder_gen,
+                    holder_gen: s.holder_gen,
+                    spawned_for: s.spawned_for ?? null,
+                  };
+                }),
+              }
+            : undefined;
           const hello = {
             type: "hello",
             public_addresses: PUB_VER,
-            channel_seq: seat.channel_seq,
+            channel_seq: seatList[0].channel_seq,
             sub: Number(msg.ref) || 1,
             ref: Number(msg.ref) || 1,
             pending: 0,
             ping_interval_seconds: 30,
-            standings: [
-              {
-                realm: seat.realm,
-                standing_seq: seat.standing_seq,
-                channel_seq: seat.channel_seq,
-                holder_gen: seat.holder_gen,
-                karta_seq: seat.karta_seq,
-                standing: seat.standing,
-                pending: 0,
-                ...(seat.spawned_for ? { spawned_for: seat.spawned_for } : {}),
-              },
-            ],
+            standings: seatList.map((s) => ({
+              realm: s.realm,
+              standing_seq: s.standing_seq,
+              channel_seq: s.channel_seq,
+              holder_gen: s.holder_gen,
+              karta_seq: s.karta_seq,
+              standing: s.standing,
+              pending: 0,
+              ...(s.spawned_for ? { spawned_for: s.spawned_for } : {}),
+            })),
+            ...(resume ? { resume } : {}),
           };
           socket.write(wsFrame(0x1, JSON.stringify(hello)));
         }
