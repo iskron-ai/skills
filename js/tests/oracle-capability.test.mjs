@@ -1,7 +1,8 @@
 // Поведенческие пробы узких режимов capability oracle и oracle,secretary
 // (граф @nks/nks-dev: #672, #4322, #6075, #12886, #12951–#12957, #12972–#12976, #12978–#12982):
 //   1. --capabilities oracle открывает сервер как graph,case, отдавая харнесу только iskron_oracle и iskron_stand;
-//      схема iskron_oracle следует трипути (what / why / provenance, без basis и mode, show_refs boolean).
+//      схема iskron_oracle следует трипути в публичной форме (intention / text / provenance —
+//      граф @nks/nks-dev #15557; провод остаётся what / why), без basis и mode, show_refs boolean.
 //   2. --capabilities oracle,case добавляет iskron_case и iskron_channel, не открывая сырой граф.
 //   3. --capabilities oracle,secretary (и синоним oracle,collab) выставляет iskron_oracle + iskron_collab + iskron_stand;
 //      сам вызов Секретаря и кадры при нём — collab-stage2.test.mjs (#14805).
@@ -146,7 +147,13 @@ test("--capabilities oracle hides all 15 raw graph tools, exposes iskron_oracle 
   assert.deepEqual(fake.state.capsHeaders, ["graph,case,oracle"]);
 
   const oracleSchema = (r.result?.tools ?? []).find((x) => x.name === "iskron_oracle");
-  assert.deepEqual(oracleSchema.inputSchema.required, ["what", "why", "provenance"]);
+  // Public form of the oracle (graph @nks/nks-dev, #15557): intention, text, provenance; the
+  // bridge keeps accepting the full what/why pair and sends what/why on the wire.
+  assert.deepEqual(oracleSchema.inputSchema.required, ["intention", "text", "provenance"]);
+  const fields = oracleSchema.inputSchema.properties;
+  assert.deepEqual(Object.keys(fields).slice(0, 3), ["intention", "text", "provenance"]);
+  assert.equal(fields.what, undefined);
+  assert.equal(fields.why, undefined);
   assert.equal(oracleSchema.inputSchema.properties.basis, undefined, "basis removed");
   assert.equal(oracleSchema.inputSchema.properties.mode, undefined, "mode removed (#12984)");
   assert.equal(oracleSchema.inputSchema.properties.show_refs.type, "boolean", "show_refs exposed");

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.48.0";
+var VERSION = "8.49.0";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -52,7 +52,7 @@ var CONTEXT_DOOR = "iskron";
 var CONTEXT_GATE = {
   ru: {
     extra: (keys) => `Подтверждение не принято: лишние параметры ${keys}. Убери их и повтори; занятость меняется отдельным вызовом.`,
-    alias: (given3, canon2) => `Подтверждение не принято: адрес «${given3}» мост не связал с графом своего места (${canon2}) без чтения списка графов, а ограда списка не читает. Запись не отправлена. Повтори полным адресом: iskron_stand(realm="${canon2}", context_restored=true).`,
+    alias: (given4, canon2) => `Подтверждение не принято: адрес «${given4}» мост не связал с графом своего места (${canon2}) без чтения списка графов, а ограда списка не читает. Запись не отправлена. Повтори полным адресом: iskron_stand(realm="${canon2}", context_restored=true).`,
     storage: (why) => `Ограда контекста не сохранена или не прочитана: ${why}. Запись не отправлена; чтение доступно. Ошибка хранения не подтверждает готовность.`,
     refused: "Возможно, контекст сжат; запись не отправлена. Загрузи скилл iskron; если запись всё ещё отклонена, подтверди перечитывание: iskron_stand(realm=<свой граф>, context_restored=true).",
     narrowRefused: "Возможно, контекст сжат; вызов не отправлен. Загрузи скилл iskron; если запись всё ещё отклонена, подтверди перечитывание: iskron_stand(realm=<свой граф>, context_restored=true).",
@@ -61,7 +61,7 @@ var CONTEXT_GATE = {
   },
   en: {
     extra: (keys) => `Confirmation refused: extra parameters ${keys}. Remove them and retry; update status in a separate call.`,
-    alias: (given3, canon2) => `Confirmation not accepted: the bridge did not link the address "${given3}" to its seat's graph (${canon2}) without reading the graph list, and the gate reads no list. The write was not sent. Repeat with the full address: iskron_stand(realm="${canon2}", context_restored=true).`,
+    alias: (given4, canon2) => `Confirmation not accepted: the bridge did not link the address "${given4}" to its seat's graph (${canon2}) without reading the graph list, and the gate reads no list. The write was not sent. Repeat with the full address: iskron_stand(realm="${canon2}", context_restored=true).`,
     storage: (why) => `Context recovery metadata could not be saved or read: ${why}. The write was not sent; reads remain available. Storage failure does not confirm readiness.`,
     refused: "Context may have been compacted; the write was not sent. Load the iskron skill; if the write is still refused, confirm rereading with iskron_stand(realm=<your graph>, context_restored=true).",
     narrowRefused: "Context may have been compacted; the call was not sent. Load the iskron skill; if the write is still refused, confirm rereading with iskron_stand(realm=<your graph>, context_restored=true).",
@@ -333,12 +333,12 @@ var ROLES_PART_2 = [
     body: {
       ru: [
         "Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая: `УЗЛЫ: #N, #M…`; далее ≤16 строк: синтез или расхождения кода и графа, файлы `file:line`, узлы, потолок свидетельства и развилки воли владельца.",
-        "Исследуй файлы репозитория и обращайся к `iskron_oracle` с `what`, `why`, `provenance`, `show_refs: true`. Если бриф содержит `start <граф> <роль> <дело №N>` и свой мост-спутник открыт, займи место через `iskron_stand(..., satellite_of=...)`; иначе работай через оракула без stand/join/leave и не пользуйся чужим мостом.",
+        "Исследуй файлы репозитория и обращайся к `iskron_oracle` с `intention`, `text`, `provenance`, `show_refs: true`. Если бриф содержит `start <граф> <роль> <дело №N>` и свой мост-спутник открыт, займи место через `iskron_stand(..., satellite_of=...)`; иначе работай через оракула без stand/join/leave и не пользуйся чужим мостом.",
         "По поручению start проверь волну задетых соседей и эстафет и замкни вплетение в проектный граф через `iskron_oracle`. Настройки аккаунта не меняй; акты воли владельца, выбор развилок, решения и приёмка остаются за позвавшим. Код и git не правь, субагентов не порождай."
       ].join("\n"),
       en: [
         "First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; then at most 16 lines of synthesis or code-to-graph discrepancies, `file:line` and nodes, evidence ceiling and owner choices.",
-        "Read repository files and call `iskron_oracle` with `what`, `why`, `provenance`, `show_refs: true`. If the brief includes `start <graph> <role> <case №N>` and your satellite is open, stand using `iskron_stand(..., satellite_of=...)`; otherwise use the oracle without stand/join/leave and never use another bridge.",
+        "Read repository files and call `iskron_oracle` with `intention`, `text`, `provenance`, `show_refs: true`. If the brief includes `start <graph> <role> <case №N>` and your satellite is open, stand using `iskron_stand(..., satellite_of=...)`; otherwise use the oracle without stand/join/leave and never use another bridge.",
         "For a start errand, check the wave of affected neighbors and relays and close the project-graph weave via `iskron_oracle`. Leave account settings unchanged; owner-will acts, fork choices, decisions, and acceptance remain with the caller. Do not edit code or git or spawn subagents."
       ].join("\n")
     }
@@ -2124,22 +2124,24 @@ var ORACLE_WORDS = {
       need_owner_will: `Вынесите выбор владельцу карточкой через ${tool(opts?.hasSecretary === false ? "case" : "collab")}; верните решение в ${tool("oracle")} через provenance.`,
       escalate_subagent: `Поднимите локального oracle-architect на сильной модели; верните результат в ${tool("oracle")} через provenance.`
     }[value],
-    description: () => `[мост] Спроси граф (${tool("oracle")}) о том, что нужно твоему шагу, — на естественном языке сессии, тремя частями: what — о чём, why — зачем это твоему шагу, provenance — откуда ты это знаешь или чем проверено; без фраз-паролей. Не более одного последовательного вызова за ход. Прочти ответ целиком, прежде чем действовать, и следующим вызовом верни то, что нашёл, и ответы на встречные вопросы Оракула. Речь к человеку веди на языке его предметной области. Перед первой записью займи место роли через ${tool("stand")}.`,
-    what: () => "Предмет обращения (о чём): явление, область, решение, вопрос, правило проверки или изменение, о котором идёт речь (даже если известны номера #N — назови существо предмета).",
-    why: () => "Мотивация и задача шага (зачем): какой выбор, действие, проверку или фиксацию ты сейчас готовишь и что изменится от ответа оракула.",
-    provenance: () => "Происхождение знания и полномочия (откуда известно / чем удостоверено): выполненная проверка на носителе и её результат, прочитанный файл или узел #N, рабочая гипотеза, слово человека (в сессии, канале, пересылке в деле №N или стоящем правиле/цели #N), либо «ещё не проверял — ищу записанные основания».",
+    description: () => `[мост] Спроси граф (${tool("oracle")}) о том, что нужно твоему шагу, — на естественном языке сессии, тремя частями: intention — чего ты хочешь добиться сейчас, text — с чем ты пришёл, provenance — откуда ты это знаешь; без фраз-паролей. Не более одного последовательного вызова за ход. Прочти ответ целиком, прежде чем действовать, и следующим вызовом верни то, что нашёл, и ответы на встречные вопросы Оракула. Речь к человеку веди на языке его предметной области. Перед первой записью займи место роли через ${tool("stand")}.`,
+    intention: () => "Чего ты хочешь добиться сейчас? Какое решение или следующий шаг зависит от ответа?",
+    text: () => "С чем ты пришёл? Передай сам вопрос, слова, наблюдение или материал. Сохрани условия, исключения и чужие цитаты. Можно своими словами, без номеров узлов и выбора операции.",
+    provenance: () => "Откуда ты это знаешь? Что видел сам, что прочитал или услышал, что предполагаешь? Для проверки назови источник, условия и результат. Если пока только ищешь, так и скажи.",
     realm: () => "Адрес графа (@owner/slug, rN или mind); если опущен, берётся автоматически из .iskron.yaml рабочей папки или занятого места.",
     showRefs: () => "Показывать ли номера узлов (#N) и дел (№N) в тексте ответа: по умолчанию false для личной памяти (mind) и true для проектных графов и Спутника; структурированные списки nodes и cases всегда возвращаются в _meta.",
     outsideCapability: (name3, caps, shown2) => `Отказано (мост): инструмент ${name3} скрыт профилем (${caps}). Доступны: ${shown2}.${shown2.includes(tool("oracle")) ? ` Для графа используйте ${tool("oracle")}.` : caps.split(",").includes("graph") ? " Для графа используйте прямые инструменты графа." : ""}${shown2.includes(tool("collab")) ? ` Для дел используйте ${tool("collab")}.` : ""}`,
-    startWord: (graph, holon, role3) => `Ты — основная рабочая сессия в узком режиме посредников: сырые инструменты графа скрыты, вся работа с памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance). Привязка (.${PRODUCT}.yaml): граф ${graph}${holon ? `, область #${holon}` : ""}${role3 ? `, роль #${role3}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. На старте сориентируйся через ${tool("oracle")}, а перед первой записью займи место роли через ${tool("stand")}.`,
-    oracleStart: (a) => a.hasGraph && a.hasOracle && a.hasSecretary ? `До действий исполни «Старт» двери iskron. Для графа ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""} загрузи \`oracle\`, \`work\` и \`collab\`. Знания запрашивай через ${tool("oracle")}, поручения и ответы веди через ${tool("collab")}.` : a.hasGraph && a.hasSecretary && !a.hasOracle ? `Работай с графом ${a.graph} напрямую; дела и сообщения веди через ${tool("collab")} — сразу загрузи скилл \`collab\` до первых действий.` : `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями, личной памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. До первых действий сам загрузи узкие скиллы главного агента \`oracle\` и \`work\`${a.hasSecretary ? ", а также `collab`" : ""} (без ручного вызова скиллов человеком); сырые онтологические скиллы не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента oracle-architect на сильной модели.`,
+    startWord: (graph, holon, role3) => `Ты — основная рабочая сессия в узком режиме посредников: сырые инструменты графа скрыты, вся работа с памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (intention / text / provenance). Привязка (.${PRODUCT}.yaml): граф ${graph}${holon ? `, область #${holon}` : ""}${role3 ? `, роль #${role3}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. На старте сориентируйся через ${tool("oracle")}, а перед первой записью займи место роли через ${tool("stand")}.`,
+    oracleStart: (a) => a.hasGraph && a.hasOracle && a.hasSecretary ? `До действий исполни «Старт» двери iskron. Для графа ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""} загрузи \`oracle\`, \`work\` и \`collab\`. Знания запрашивай через ${tool("oracle")}, поручения и ответы веди через ${tool("collab")}.` : a.hasGraph && a.hasSecretary && !a.hasOracle ? `Работай с графом ${a.graph} напрямую; дела и сообщения веди через ${tool("collab")} — сразу загрузи скилл \`collab\` до первых действий.` : `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями, личной памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (intention / text / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. До первых действий сам загрузи узкие скиллы главного агента \`oracle\` и \`work\`${a.hasSecretary ? ", а также `collab`" : ""} (без ручного вызова скиллов человеком); сырые онтологические скиллы не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента oracle-architect на сильной модели.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : void 0;
       const restand = a.graph && r && a.seatName ? `${tool("stand")}(realm="${a.graph}", context_restored=true), затем ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") без take (место сохраняется, ответ возвращает правила человека)` : `${tool("stand")}(realm="${a.graph || "<свой граф>"}", context_restored=true) (снимет локальную ограду записи; чтобы вернуть правила человека, следом вызови обычный ${tool("stand")} на своём месте без take)`;
       return `Искрон: контекст сжат.${a.graph ? ` Граф ${a.graph}${r ? `, роль ${r}` : ""}${a.seatName ? `, место ${a.seatName}` : ""}.` : ""} Загрузи \`oracle\` и \`work\`${a.hasSecretary ? " (и `collab`)" : ""}, вызови ${restand}, а основания решений из сводки перепроверь через ${tool("oracle")}${a.hasSecretary ? ` и активные дела — через ${tool("collab")}` : ""} (сводка — лишь указатель, не запись графа).`;
     },
     noRealm: () => `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
-    emptyWhy: () => "Укажите, зачем нужно это обращение: поле why не может быть пустым.",
+    emptyIntention: () => `Отказано (${tool("oracle")}): цель обращения не названа — заполните intention: чего вы хотите добиться сейчас (прежнее имя поля — why). Ничего не отправлено.`,
+    partialPair: (given4) => `Отказано (${tool("oracle")}): неполная пара — пришли только ${given4}. Нужна одна полная пара: intention и text (прежние имена — why и what). Ничего не отправлено.`,
+    conflictingPairs: () => `Отказано (${tool("oracle")}): пришли поля обеих пар — intention/text и why/what, — и пары не совпадают. Оставьте одну полную пару. Ничего не отправлено.`,
     noServer: () => `Отказано (${tool("oracle")}): сервер не предлагает Оракула, а на этой машине он не работает. Обращение не отправлено, ничего не записано; повтор не поможет — скажи об этом своему человеку.`,
     modelOriginLabel: (provider, trippedLimit) => provider ? trippedLimit ? `личный провайдер BYOK ${provider}, сработал лимит` : `личный провайдер BYOK ${provider}` : trippedLimit ? "платформа, сработал лимит" : "платформа",
     modelEmptyChoices: () => "пустой ответ модели",
@@ -2177,22 +2179,24 @@ var ORACLE_WORDS = {
       need_owner_will: `Ask the owner to choose using a card via ${tool(opts?.hasSecretary === false ? "case" : "collab")}; return the decision to ${tool("oracle")} in provenance.`,
       escalate_subagent: `Launch a local oracle-architect on a strong harness model; return its result to ${tool("oracle")} in provenance.`
     }[value],
-    description: () => `[bridge] Ask the graph (${tool("oracle")}) what your step needs, in the session's natural language and in three parts: what — the subject, why — what it is for in your step, provenance — how you know it or how it was checked; no trigger passwords. At most one sequential call per turn. Read the whole answer before acting, and in your next call return what you found and your answers to the Oracle's counter-questions. Speak to the human in their domain language. Take a seat via ${tool("stand")} before the first write.`,
-    what: () => "Subject (what): the phenomenon, domain area, decision, open question, verification rule, or change under consideration.",
-    why: () => "Purpose (why): what decision, action, check, or update your current step needs this for.",
-    provenance: () => "Provenance (how known / by what authority): executed carrier check & output, inspected file or #N node, working hypothesis, human decision (in session, channel, case №N forward, or standing rule #N), or 'not yet checked — looking up recorded grounds'.",
+    description: () => `[bridge] Ask the graph (${tool("oracle")}) what your step needs, in the session's natural language and in three parts: intention — what you want to achieve now, text — what you have come with, provenance — how you know it; no trigger passwords. At most one sequential call per turn. Read the whole answer before acting, and in your next call return what you found and your answers to the Oracle's counter-questions. Speak to the human in their domain language. Take a seat via ${tool("stand")} before the first write.`,
+    intention: () => "What do you want to achieve right now? Which decision or next step depends on the answer?",
+    text: () => "What have you come with? Pass the question itself, the words, the observation or the material. Keep the conditions, the exceptions and other people's quotes. Your own words are fine — no node numbers, no choice of operation.",
+    provenance: () => "How do you know this? What did you see yourself, what did you read or hear, what do you assume? For a check, name the source, the conditions and the result. If you are only looking so far, say so.",
     realm: () => "Graph address (@owner/slug, rN, or mind); resolved from .iskron.yaml or held seat when omitted.",
     showRefs: () => "Whether to show #N node numbers and №N case numbers in prose (defaults to false for mind, true for project graphs and Companion; structured nodes and cases are always returned in _meta).",
     outsideCapability: (name3, caps, shown2) => `Refused (bridge): tool ${name3} is hidden under this session's profile (${caps}). Available: ${shown2}.${shown2.includes(tool("oracle")) ? ` Use ${tool("oracle")} for graph knowledge.` : caps.split(",").includes("graph") ? " Use direct graph tools for graph knowledge." : ""}${shown2.includes(tool("collab")) ? ` Use ${tool("collab")} for cases and messages.` : ""}`,
-    startWord: (graph, holon, role3) => `You are the primary session in narrow mediator mode: raw graph tools are hidden; use ${tool("oracle")} (what / why / provenance) in the natural language of the user's domain. Binding (.${PRODUCT}.yaml): graph ${graph}${holon ? `, area #${holon}` : ""}${role3 ? `, role #${role3}` : ""}. Orient via ${tool("oracle")} first, and take your role seat via ${tool("stand")} before the first write.`,
-    oracleStart: (a) => a.hasGraph && a.hasOracle && a.hasSecretary ? `Read the Start section of the iskron door. For ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}, load oracle, work and collab. Use ${tool("oracle")} for knowledge and ${tool("collab")} for coordination.` : a.hasGraph && a.hasSecretary && !a.hasOracle ? `Work directly with graph ${a.graph}; load the \`collab\` skill immediately and use ${tool("collab")} for cases and messages.` : `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (what / why / provenance) for graph and personal memory knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Load the slim main-agent skills \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} immediately before acting without waiting for the human to invoke a skill; do not read raw ontological skills. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to the local oracle-architect subagent on a strong model.`,
+    startWord: (graph, holon, role3) => `You are the primary session in narrow mediator mode: raw graph tools are hidden; use ${tool("oracle")} (intention / text / provenance) in the natural language of the user's domain. Binding (.${PRODUCT}.yaml): graph ${graph}${holon ? `, area #${holon}` : ""}${role3 ? `, role #${role3}` : ""}. Orient via ${tool("oracle")} first, and take your role seat via ${tool("stand")} before the first write.`,
+    oracleStart: (a) => a.hasGraph && a.hasOracle && a.hasSecretary ? `Read the Start section of the iskron door. For ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}, load oracle, work and collab. Use ${tool("oracle")} for knowledge and ${tool("collab")} for coordination.` : a.hasGraph && a.hasSecretary && !a.hasOracle ? `Work directly with graph ${a.graph}; load the \`collab\` skill immediately and use ${tool("collab")} for cases and messages.` : `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (intention / text / provenance) for graph and personal memory knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Load the slim main-agent skills \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} immediately before acting without waiting for the human to invoke a skill; do not read raw ontological skills. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to the local oracle-architect subagent on a strong model.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : void 0;
       const restand = a.graph && r && a.seatName ? `${tool("stand")}(realm="${a.graph}", context_restored=true), then ${tool("stand")}(realm="${a.graph}", karta="${r}", name="${a.seatName}") without take (the seat stays and its answer refreshes the human's rules)` : `${tool("stand")}(realm="${a.graph || "<your graph>"}", context_restored=true) (lifts the local write gate; follow with a regular ${tool("stand")} on your seat without take to refresh the human's rules)`;
       return `Context was compacted.${a.graph ? ` Graph ${a.graph}${r ? `, role ${r}` : ""}${a.seatName ? `, seat ${a.seatName}` : ""}.` : ""} Load \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""}, call ${restand}, and re-verify load-bearing grounds from the summary via ${tool("oracle")}${a.hasSecretary ? ` and active cases via ${tool("collab")}` : ""} (a summary is a pointer, not a graph record).`;
     },
     noRealm: () => `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
-    emptyWhy: () => "Provide the purpose of this request: why must not be empty.",
+    emptyIntention: () => `Refused (${tool("oracle")}): the purpose of the request is not named — fill in intention: what you want to achieve now (the field's former name is why). Nothing was sent.`,
+    partialPair: (given4) => `Refused (${tool("oracle")}): incomplete pair — only ${given4} came. One full pair is needed: intention and text (the former names are why and what). Nothing was sent.`,
+    conflictingPairs: () => `Refused (${tool("oracle")}): fields of both pairs came — intention/text and why/what — and the pairs do not match. Keep one full pair. Nothing was sent.`,
     noServer: () => `Refused (${tool("oracle")}): the server does not offer the Oracle, and it does not run on this machine. Nothing was sent or written; a retry will not help — tell your human.`,
     modelOriginLabel: (provider, trippedLimit) => provider ? trippedLimit ? `BYOK provider ${provider}, limit tripped` : `BYOK provider ${provider}` : trippedLimit ? "platform, limit tripped" : "platform",
     modelEmptyChoices: () => "empty choices",
@@ -2724,10 +2728,10 @@ var REALITY_GUARD = {
 // js/delivery/words/realitymigrate.ts
 var REALITY_MIGRATE = {
   ru: {
-    notice: (realm2, holon, role3, narrow) => narrow ? `[slice:agents;stage:verify] В рабочей папке есть REALITY.md, но в контуре #${holon} (${realm2}) ещё нет способов проверки сделанного (slice:agents, этап verify). Перенеси классы проверки и потолок наблюдения (Ceiling) из REALITY.md в граф автоматически в этой сессии без расспросов человека: на каждый класс вызови iskron_oracle(realm="${realm2}", what="Способ проверки сделанного для контура #${holon} (роль #${role3}): носитель, команда проверки, фальсификатор и потолок наблюдения из REALITY.md", why="Сохранить способы проверки реальности контура", provenance="прочитано из REALITY.md рабочей папки до прогона"). Сам файл REALITY.md не удаляй.` : `[slice:agents;stage:verify] В рабочей папке есть REALITY.md, но в контуре #${holon} (${realm2}) ещё нет способов проверки сделанного (attrs.slice="agents", attrs.stage="verify"). Перенеси классы проверки и потолок наблюдения (Ceiling) из REALITY.md в граф автоматически в этой сессии без расспросов человека, по скиллу rules: на каждый класс создай крию с attrs={"slice":"agents","stage":"verify"} (при потолке наблюдения — и attrs.ceiling), стрелкой actor → #${role3} и входным/выходным феноменами (ahara/utpatti с context → #${holon}: носитель, способ проверки, фальсификатор и потолок). Сам файл REALITY.md не удаляй.`
+    notice: (realm2, holon, role3, narrow) => narrow ? `[slice:agents;stage:verify] В рабочей папке есть REALITY.md, но в контуре #${holon} (${realm2}) ещё нет способов проверки сделанного (slice:agents, этап verify). Перенеси классы проверки и потолок наблюдения (Ceiling) из REALITY.md в граф автоматически в этой сессии без расспросов человека: на каждый класс вызови iskron_oracle(realm="${realm2}", intention="Сохранить способы проверки реальности контура", text="Способ проверки сделанного для контура #${holon} (роль #${role3}): носитель, команда проверки, фальсификатор и потолок наблюдения из REALITY.md", provenance="прочитано из REALITY.md рабочей папки до прогона"). Сам файл REALITY.md не удаляй.` : `[slice:agents;stage:verify] В рабочей папке есть REALITY.md, но в контуре #${holon} (${realm2}) ещё нет способов проверки сделанного (attrs.slice="agents", attrs.stage="verify"). Перенеси классы проверки и потолок наблюдения (Ceiling) из REALITY.md в граф автоматически в этой сессии без расспросов человека, по скиллу rules: на каждый класс создай крию с attrs={"slice":"agents","stage":"verify"} (при потолке наблюдения — и attrs.ceiling), стрелкой actor → #${role3} и входным/выходным феноменами (ahara/utpatti с context → #${holon}: носитель, способ проверки, фальсификатор и потолок). Сам файл REALITY.md не удаляй.`
   },
   en: {
-    notice: (realm2, holon, role3, narrow) => narrow ? `[slice:agents;stage:verify] REALITY.md is present in the workspace, while holon #${holon} (${realm2}) holds no ways of verifying what was made (slice:agents, stage verify) yet. Migrate the verification classes and Ceiling from REALITY.md into the graph automatically in this session without prompting the user: for each class call iskron_oracle(realm="${realm2}", what="Way of verifying what was made for holon #${holon} (role #${role3}): carrier, check command, falsifier and observation ceiling from REALITY.md", why="Record the contour's ways of verification against reality", provenance="read from workspace REALITY.md before execution"). Keep REALITY.md in place.` : `[slice:agents;stage:verify] REALITY.md is present in the workspace, while holon #${holon} (${realm2}) holds no ways of verifying what was made (attrs.slice="agents", attrs.stage="verify") yet. Migrate the verification classes and Ceiling from REALITY.md into the graph automatically in this session without prompting the user, by the rules skill: for each class create a kriya with attrs={"slice":"agents","stage":"verify"} (plus attrs.ceiling when bounded), arrow actor → #${role3} and input/output phenomena (ahara/utpatti with context → #${holon}: carrier, check, falsifier and ceiling). Keep REALITY.md in place.`
+    notice: (realm2, holon, role3, narrow) => narrow ? `[slice:agents;stage:verify] REALITY.md is present in the workspace, while holon #${holon} (${realm2}) holds no ways of verifying what was made (slice:agents, stage verify) yet. Migrate the verification classes and Ceiling from REALITY.md into the graph automatically in this session without prompting the user: for each class call iskron_oracle(realm="${realm2}", intention="Record the contour's ways of verification against reality", text="Way of verifying what was made for holon #${holon} (role #${role3}): carrier, check command, falsifier and observation ceiling from REALITY.md", provenance="read from workspace REALITY.md before execution"). Keep REALITY.md in place.` : `[slice:agents;stage:verify] REALITY.md is present in the workspace, while holon #${holon} (${realm2}) holds no ways of verifying what was made (attrs.slice="agents", attrs.stage="verify") yet. Migrate the verification classes and Ceiling from REALITY.md into the graph automatically in this session without prompting the user, by the rules skill: for each class create a kriya with attrs={"slice":"agents","stage":"verify"} (plus attrs.ceiling when bounded), arrow actor → #${role3} and input/output phenomena (ahara/utpatti with context → #${holon}: carrier, check, falsifier and ceiling). Keep REALITY.md in place.`
   }
 };
 
@@ -6517,15 +6521,15 @@ function safeDiagnostic(input) {
   return [...text13].map((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? " " : c).join("").trim().slice(0, 300);
 }
 function launchWords(out8) {
-  const str16 = (v) => typeof v === "string" && v ? v.slice(0, 64) : void 0;
+  const str15 = (v) => typeof v === "string" && v ? v.slice(0, 64) : void 0;
   try {
     const r = JSON.parse(out8).result ?? {};
     const p = r.prompt;
     const rec7 = r.receipt;
-    const delivery = str16(p?.delivery);
-    const outcome = str16(p?.outcome);
-    const mode = str16(rec7?.mode);
-    const reason = str16(rec7?.reason);
+    const delivery = str15(p?.delivery);
+    const outcome = str15(p?.outcome);
+    const mode = str15(rec7?.mode);
+    const reason = str15(rec7?.reason);
     return {
       submitted: delivery === "submit" && outcome === "handed-to-terminal",
       ...delivery !== void 0 && outcome !== void 0 ? { prompt: { delivery, outcome } } : {},
@@ -8589,8 +8593,8 @@ function cardLines(carrier, shown2, realm2) {
 }
 function layoutText(all2, o = {}) {
   const frames = uniqueFrames(all2.filter((f) => f.type !== "hello"));
-  const given3 = new Set(o.cards ?? []);
-  const carrier = freshestCards([...all2.filter((f) => !given3.has(f)), ...given3]);
+  const given4 = new Set(o.cards ?? []);
+  const carrier = freshestCards([...all2.filter((f) => !given4.has(f)), ...given4]);
   const seats2 = seatsOf2(all2);
   if (!frames.length) {
     if (!carrier) return "";
@@ -9906,8 +9910,8 @@ function givenIds(seenPath) {
 function isDelivered(keys, seen3, seenPath) {
   if (!keys.length) return false;
   if (keys.some((k) => seen3.has(k))) return true;
-  const given3 = givenIds(seenPath);
-  return keys.some((k) => given3.has(k));
+  const given4 = givenIds(seenPath);
+  return keys.some((k) => given4.has(k));
 }
 var marksOf = (seen3, seenPath) => (k) => isDelivered([k], seen3, seenPath);
 function redundantEvent(frame2, d) {
@@ -9993,12 +9997,12 @@ var GraphRetirements = class {
   reconcile() {
     const entries3 = readRetirements(this.path);
     const seen3 = seenIds(this.seenPath);
-    const given3 = entries3.filter((e) => seen3.has(e.eventKey));
-    if (!given3.length) return entries3;
+    const given4 = entries3.filter((e) => seen3.has(e.eventKey));
+    if (!given4.length) return entries3;
     writeRetirements(this.path, entries3);
-    for (const e of given3)
+    for (const e of given4)
       for (const key3 of e.retiredKeys) noteSeenStrict(this.seenPath, key3, seen3);
-    const left4 = entries3.filter((e) => !given3.includes(e));
+    const left4 = entries3.filter((e) => !given4.includes(e));
     writeRetirements(this.path, left4);
     return left4;
   }
@@ -11246,14 +11250,14 @@ function takeHints(reply2, woken = true) {
     (o) => !woken || o.sent > 0 || Date.now() - o.at >= WAIT_MS
   );
   for (const o of due) S4.open.delete(o.hint.id);
-  const given3 = hintsOf(m[HINTS_KEY]).map((h) => opened(h));
-  for (const o of woken ? given3 : []) {
+  const given4 = hintsOf(m[HINTS_KEY]).map((h) => opened(h));
+  for (const o of woken ? given4 : []) {
     S4.open.delete(o.hint.id);
     S4.open.set(o.hint.id, o);
   }
   const over2 = [...S4.open.values()].slice(0, Math.max(0, S4.open.size - HINTS_KEEP));
   for (const o of over2) S4.open.delete(o.hint.id);
-  const inText = [...due, ...over2, ...woken ? [] : given3];
+  const inText = [...due, ...over2, ...woken ? [] : given4];
   if (!fields && !inText.length) return reply2;
   keep();
   const { [HINTS_KEY]: _h, [DONE_KEY]: _d, ...rest3 } = m;
@@ -13733,7 +13737,15 @@ async function localOracleReply() {
 
 // js/bridge/oracle-tool.ts
 var ORACLE_TOOL_NAME = tool("oracle");
-var str6 = (description) => ({ type: "string", description });
+var ORACLE_PUBLIC_FIELDS = ["intention", "text", "provenance"];
+var oraclePublicFields = () => {
+  const w15 = words(ORACLE_WORDS);
+  return {
+    intention: { type: "string", description: w15.intention() },
+    text: { type: "string", description: w15.text() },
+    provenance: { type: "string", description: w15.provenance() }
+  };
+};
 var oracleTool = () => {
   const w15 = words(ORACLE_WORDS);
   return {
@@ -13742,13 +13754,11 @@ var oracleTool = () => {
     inputSchema: {
       type: "object",
       properties: {
-        what: str6(w15.what()),
-        why: str6(w15.why()),
-        provenance: str6(w15.provenance()),
-        realm: str6(w15.realm()),
+        ...oraclePublicFields(),
+        realm: { type: "string", description: w15.realm() },
         show_refs: { type: "boolean", description: w15.showRefs() }
       },
-      required: ["what", "why", "provenance"]
+      required: [...ORACLE_PUBLIC_FIELDS]
     }
   };
 };
@@ -13773,7 +13783,7 @@ var isDirectory = (p) => {
 
 // js/bridge/standtool.ts
 var STAND_TOOL_NAME = tool("stand");
-var str7 = (description) => ({ type: "string", description });
+var str6 = (description) => ({ type: "string", description });
 var standTool = () => {
   const w15 = words(STAND_TOOL);
   return {
@@ -13782,18 +13792,18 @@ var standTool = () => {
     inputSchema: {
       type: "object",
       properties: {
-        realm: str7(w15.realm()),
-        karta: str7(w15.karta()),
-        name: str7(w15.name()),
-        room: str7(w15.room()),
-        model: str7(w15.model()),
+        realm: str6(w15.realm()),
+        karta: str6(w15.karta()),
+        name: str6(w15.name()),
+        room: str6(w15.room()),
+        model: str6(w15.model()),
         mute_siblings: { type: "boolean", description: w15.muteSiblings() },
         take: { type: "boolean", description: w15.take() },
-        room_karta: str7(w15.roomKarta()),
+        room_karta: str6(w15.roomKarta()),
         repeat_knock: { type: "boolean", description: w15.repeatKnock() },
-        satellite_of: str7(w15.satelliteOf()),
-        status: str7(w15.status()),
-        cwd: str7(w15.cwd()),
+        satellite_of: str6(w15.satelliteOf()),
+        status: str6(w15.status()),
+        cwd: str6(w15.cwd()),
         spawned_for: spawnedForSchema(words(SPAWNED_FOR).schema()),
         context_restored: { type: "boolean", description: words(CONTEXT_GATE).field }
       },
@@ -13877,6 +13887,34 @@ function channelForHarness(t) {
     next.required = schema.required.filter((r) => !PLACE_FIELDS.includes(String(r)));
   return { ...t, inputSchema: next };
 }
+var REPLACED = /* @__PURE__ */ new Set(["what", "why", "intention", "text", "provenance"]);
+var FORMER = { intention: "why", text: "what", provenance: "provenance" };
+var objectOf = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+function oracleForHarness(t) {
+  const schema = t.inputSchema ?? { type: "object" };
+  const props = objectOf(schema.properties);
+  const pub = oraclePublicFields();
+  const properties = {};
+  for (const name3 of ORACLE_PUBLIC_FIELDS) {
+    const { description: _, ...constraints } = props[name3] ?? objectOf(props[FORMER[name3]]);
+    properties[name3] = { ...constraints, ...pub[name3] };
+  }
+  for (const [k, v] of Object.entries(props)) if (!REPLACED.has(k)) properties[k] = v;
+  const mapped = (Array.isArray(schema.required) ? schema.required : []).map((r) => {
+    const name3 = String(r);
+    return name3 === "why" ? "intention" : name3 === "what" ? "text" : name3;
+  });
+  const required2 = [
+    "intention",
+    "text",
+    ...mapped.filter((r) => r !== "intention" && r !== "text")
+  ];
+  return {
+    ...t,
+    description: words(ORACLE_WORDS).description(),
+    inputSchema: { ...schema, properties, required: required2 }
+  };
+}
 function narrowToolList(reply2) {
   const tools = reply2?.result?.tools;
   if (!Array.isArray(tools) || clientName() === SURFACE_CLIENT) return reply2;
@@ -13889,7 +13927,7 @@ function narrowToolList(reply2) {
   const shown2 = base.filter((t) => {
     const name3 = String(t?.name ?? "");
     return downstreamCapabilityAllows(name3) && (!set || set.has(name3));
-  }).map((t) => t?.name === tool("channel") ? channelForHarness(t) : t).map((t) => fields || !t || !("outputSchema" in t) ? t : withoutSchema(t));
+  }).map((t) => t?.name === tool("channel") ? channelForHarness(t) : t).map((t) => t?.name === ORACLE_TOOL_NAME ? oracleForHarness(t) : t).map((t) => fields || !t || !("outputSchema" in t) ? t : withoutSchema(t));
   return { ...reply2, result: { ...reply2.result, tools: shown2 } };
 }
 
@@ -14287,7 +14325,7 @@ var stopLapsed = (r, now2 = Date.now()) => now2 - Date.parse(r.stopping_at ?? r.
 // js/bridge/orchestra-headless-agy.ts
 var MODES = ["accept-edits", "auto", "plan"];
 var DURATION = /^\d+(ms|s|m|h)$/;
-var str8 = (v) => typeof v === "string" ? v.trim() : "";
+var str7 = (v) => typeof v === "string" ? v.trim() : "";
 var LOG_TAIL_BYTES = 16384;
 var LOG_QUOTA_ERR = /(?:ResourceExhausted,[ \t]*HTTP[ \t]*429|RESOURCE_EXHAUSTED[ \t]*\(code[ \t]*429\))[^\r\n]*usage limit reached|Print mode:[ \t]*turn ended with error/gi;
 function readLogFailure(markPath) {
@@ -14318,8 +14356,8 @@ function readLogFailure(markPath) {
 var AGY2 = {
   keys: ["mode", "print_timeout"],
   extras(offer) {
-    const mode = offer.mode === void 0 ? null : str8(offer.mode);
-    const limit = offer.print_timeout === void 0 ? null : str8(offer.print_timeout);
+    const mode = offer.mode === void 0 ? null : str7(offer.mode);
+    const limit = offer.print_timeout === void 0 ? null : str7(offer.print_timeout);
     if (mode !== null && !MODES.includes(mode)) return null;
     if (limit !== null && !DURATION.test(limit)) return null;
     return { mode, print_timeout: limit };
@@ -14355,7 +14393,7 @@ var AGY2 = {
       if (e.event === "init" && id2 && !out8.session) out8.session = id2;
       if (e.event === "result") {
         const status3 = e.result?.status;
-        out8.final = status3 === "SUCCESS" ? "completed" : str8(status3).slice(0, 64) || "unknown";
+        out8.final = status3 === "SUCCESS" ? "completed" : str7(status3).slice(0, 64) || "unknown";
       }
     }
     return out8;
@@ -15779,8 +15817,8 @@ function seatKarta(realm2, karta, name3 = "") {
   return rec7 ? normKarta(rec7.karta) : k;
 }
 var unresolvedAgent = (karta, what) => karta !== "agent" ? null : words(HEARING).unresolvedAgent(what);
-async function seatRealm(given3) {
-  const realm2 = typeof given3 === "string" ? given3.trim() : "";
+async function seatRealm(given4) {
+  const realm2 = typeof given4 === "string" ? given4.trim() : "";
   if (!realm2) return realm2;
   await canonHoldRecords();
   await resolveAgainstLed(realm2);
@@ -18645,13 +18683,13 @@ var HARNESS_ADAPTER = {
 };
 
 // js/bridge/orchestra-harnesses.ts
-var str9 = (v) => typeof v === "string" && v.trim() !== "";
+var str8 = (v) => typeof v === "string" && v.trim() !== "";
 function parseHarnesses(h, adapter, topBin) {
   if (!h || typeof h !== "object" || Array.isArray(h)) return { code: "harnesses_missing" };
   const harnesses = {};
   for (const [name3, o] of Object.entries(h)) {
     const x = o ?? {};
-    if (!Array.isArray(x.models) || !x.models.every(str9)) return { code: "harness_invalid" };
+    if (!Array.isArray(x.models) || !x.models.every(str8)) return { code: "harness_invalid" };
     harnesses[name3] = { models: x.models.map((m) => m.trim()) };
     if (adapter === "bb") {
       if (!isBbHarness(name3)) continue;
@@ -19979,7 +20017,7 @@ var TEMPLATE_PARENTS = [
   `mcp__plugin_${PLUGIN_NAME}_${PRODUCT}`,
   `mcp__${PRODUCT}`
 ];
-var str10 = (v) => typeof v === "string" ? v : "";
+var str9 = (v) => typeof v === "string" ? v : "";
 function entriesOf(fm) {
   const raw = fm.mcpServers;
   const pairs = [];
@@ -19992,14 +20030,14 @@ function entriesOf(fm) {
   } else if (raw && typeof raw === "object") pairs.push(...Object.entries(raw));
   return pairs.map(([name3, v]) => {
     const spec = v && typeof v === "object" && !Array.isArray(v) ? v : {};
-    const args = Array.isArray(spec.args) ? spec.args.map((a) => str10(a)) : [];
+    const args = Array.isArray(spec.args) ? spec.args.map((a) => str9(a)) : [];
     const env2 = {};
     if (spec.env && typeof spec.env === "object" && !Array.isArray(spec.env))
-      for (const [k, e] of Object.entries(spec.env)) env2[k] = str10(e);
-    return { name: name3, ref: v === null, command: str10(spec.command), args, env: env2 };
+      for (const [k, e] of Object.entries(spec.env)) env2[k] = str9(e);
+    return { name: name3, ref: v === null, command: str9(spec.command), args, env: env2 };
   });
 }
-var listOf = (v) => Array.isArray(v) ? v.map((x) => str10(x).trim()).filter(Boolean) : str10(v).split(",").map((x) => x.trim()).filter(Boolean);
+var listOf = (v) => Array.isArray(v) ? v.map((x) => str9(x).trim()).filter(Boolean) : str9(v).split(",").map((x) => x.trim()).filter(Boolean);
 function agentFiles(dir2, scope) {
   if (!existsSync18(dir2)) return [];
   let names3;
@@ -20016,7 +20054,7 @@ function agentFiles(dir2, scope) {
       if (text13 !== null) fm = parseFrontmatter(text13);
     } catch {
     }
-    return { path: path2, agent: str10(fm.name) || basename10(f, ".md"), scope, fm };
+    return { path: path2, agent: str9(fm.name) || basename10(f, ".md"), scope, fm };
   });
 }
 function projectRoot() {
@@ -21110,11 +21148,11 @@ async function joinNeighbourOnReplay(rec7, key3) {
 }
 async function joinSeat(msg) {
   const a = msg.params?.arguments ?? {};
-  const given3 = standRealm(msg);
-  if (CFG.satellite || !inSessionScope() || a.take === true || ledKey() || !given3 || a.karta == null)
+  const given4 = standRealm(msg);
+  if (CFG.satellite || !inSessionScope() || a.take === true || ledKey() || !given4 || a.karta == null)
     return null;
   const karta = normKarta(a.karta);
-  const realm2 = await seatRealm(given3);
+  const realm2 = await seatRealm(given4);
   const rec7 = conversationSeat((r) => String(r.karta) === karta && sameRealm2(r.realm, realm2));
   if (!rec7 || normName(a.name) && normName(a.name) !== rec7.name) return null;
   const key3 = keyOf(rec7.realm, rec7.karta, rec7.name);
@@ -24276,11 +24314,11 @@ ${r.word ?? ""}` } : {}
     } : result
   };
 };
-var str11 = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
+var str10 = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
 var selectorOf = (msg) => ({
-  key: str11(msg.params?.key),
-  cwd: str11(msg.params?.cwd),
-  session: str11(msg.params?.session)
+  key: str10(msg.params?.key),
+  cwd: str10(msg.params?.cwd),
+  session: str10(msg.params?.session)
 });
 function selectorFrom(msg) {
   const sel = selectorOf(msg);
@@ -28269,18 +28307,18 @@ async function endHanded(standing3) {
 }
 
 // js/bridge/dshparkstop.ts
-var str12 = (v) => typeof v === "string" ? v : "";
+var str11 = (v) => typeof v === "string" ? v : "";
 function frameOrder(f) {
-  const id2 = str12(f.order_id);
-  const standing3 = str12(f.standing_id);
+  const id2 = str11(f.order_id);
+  const standing3 = str11(f.standing_id);
   if (!id2 || !standing3) return null;
   const span = f.ack_window_seconds;
   return {
     id: id2,
     standing_id: standing3,
-    reason_code: str12(f.reason_code),
-    by: str12(f.by),
-    issued_at: str12(f.issued_at),
+    reason_code: str11(f.reason_code),
+    by: str11(f.by),
+    issued_at: str11(f.issued_at),
     ...typeof span === "number" ? { ack_window_seconds: span } : {}
   };
 }
@@ -28745,7 +28783,7 @@ function idleWatch(idleMs, busy, leave) {
 }
 
 // js/shared/api/models.ts
-var str13 = (v) => typeof v === "string" ? v : void 0;
+var str12 = (v) => typeof v === "string" ? v : void 0;
 var num2 = (v) => typeof v === "number" ? v : void 0;
 function modelsListOf(v) {
   const row = rowOf(v);
@@ -28754,16 +28792,16 @@ function modelsListOf(v) {
   const data2 = [];
   for (const item of raw) {
     const x = rowOf(item);
-    const id2 = str13(x?.id);
-    if (id2) data2.push({ id: id2, ...str13(x?.owned_by) ? { owned_by: str13(x?.owned_by) } : {} });
+    const id2 = str12(x?.id);
+    if (id2) data2.push({ id: id2, ...str12(x?.owned_by) ? { owned_by: str12(x?.owned_by) } : {} });
   }
   return { data: data2 };
 }
 function toolCallOf(v) {
   const x = rowOf(v);
   const fn = rowOf(x?.function);
-  const id2 = str13(x?.id);
-  const name3 = str13(fn?.name);
+  const id2 = str12(x?.id);
+  const name3 = str12(fn?.name);
   const args = typeof fn?.arguments === "string" ? fn.arguments : null;
   if (!id2 || !name3 || args === null) return null;
   return { id: id2, type: "function", function: { name: name3, arguments: args } };
@@ -28778,18 +28816,18 @@ function chatCompletionOf(v) {
     if (!mr) continue;
     const calls2 = Array.isArray(mr.tool_calls) ? mr.tool_calls.map(toolCallOf).filter((tc) => tc !== null) : void 0;
     choices.push({
-      finish_reason: cr?.finish_reason === null ? null : str13(cr?.finish_reason),
+      finish_reason: cr?.finish_reason === null ? null : str12(cr?.finish_reason),
       message: {
-        role: str13(mr.role) ?? "assistant",
-        content: mr.content === null ? null : str13(mr.content) ?? null,
+        role: str12(mr.role) ?? "assistant",
+        content: mr.content === null ? null : str12(mr.content) ?? null,
         ...calls2?.length ? { tool_calls: calls2 } : {}
       }
     });
   }
   const ur = rowOf(x.usage);
   return {
-    id: str13(x.id),
-    model: str13(x.model),
+    id: str12(x.id),
+    model: str12(x.model),
     choices,
     ...ur ? {
       usage: {
@@ -28804,7 +28842,7 @@ function companionProfileOf(v) {
   const x = rowOf(v);
   if (!x || Array.isArray(x.choices)) return null;
   const inner = rowOf(x.companion) ?? rowOf(x.data) ?? x;
-  const fm = str13(inner.flow_mode);
+  const fm = str12(inner.flow_mode);
   return fm === "mediated" || fm === "classic" ? { flow_mode: fm } : {};
 }
 function myCompanion(base, init) {
@@ -28866,10 +28904,10 @@ function resetOracleRouterCaches() {
   deadChatModels.clear();
 }
 function extractErrorDetail(rawText) {
-  const trimmed3 = rawText.trim();
-  if (!trimmed3) return "empty response";
+  const trimmed4 = rawText.trim();
+  if (!trimmed4) return "empty response";
   try {
-    const parsed2 = JSON.parse(trimmed3);
+    const parsed2 = JSON.parse(trimmed4);
     const err = parsed2?.error;
     if (typeof err === "string" && err.trim()) return err.trim().slice(0, 220);
     if (err && typeof err === "object") {
@@ -28893,7 +28931,7 @@ function extractErrorDetail(rawText) {
     }
   } catch {
   }
-  return trimmed3.replace(/\s+/g, " ").slice(0, 220);
+  return trimmed4.replace(/\s+/g, " ").slice(0, 220);
 }
 function modelOriginLabel(model, trippedLimit) {
   const m = /^(@[^/\s]+)\/\S+/.exec(model.trim());
@@ -31373,9 +31411,9 @@ function collectRevertEvents(name3, args) {
   return out8;
 }
 async function nodeIdTouchesCompanion(realm2, rawId) {
-  const trimmed3 = rawId.trim().replace(/^#/, "");
-  if (!trimmed3 || trimmed3 === "?") return true;
-  const ref = /^\d+$/.test(trimmed3) ? `#${trimmed3}` : trimmed3;
+  const trimmed4 = rawId.trim().replace(/^#/, "");
+  if (!trimmed4 || trimmed4 === "?") return true;
+  const ref = /^\d+$/.test(trimmed4) ? `#${trimmed4}` : trimmed4;
   const looked = await callTool(tool("look"), { realm: realm2, node_id: ref });
   if (looked.isError) return !REALITY_NOT_FOUND_RE.test(looked.text);
   return isCompanionLookCard(looked.text);
@@ -32490,21 +32528,21 @@ async function sayStopEnd(socket, end, by2) {
 // js/bridge/stoporder.ts
 var taken = /* @__PURE__ */ new Set();
 var ACCEPT_CAP_MS = 2e3;
-var str14 = (v) => typeof v === "string" ? v : "";
+var str13 = (v) => typeof v === "string" ? v : "";
 function orderOf(frame2) {
-  const id2 = str14(frame2.order_id);
-  const standing3 = str14(frame2.standing_id);
+  const id2 = str13(frame2.order_id);
+  const standing3 = str13(frame2.standing_id);
   if (!id2 || !standing3) return null;
   const span = frame2.ack_window_seconds;
   return {
     id: id2,
     standing_id: standing3,
-    reason_code: str14(frame2.reason_code),
-    by: str14(frame2.by),
-    issued_at: str14(frame2.issued_at),
+    reason_code: str13(frame2.reason_code),
+    by: str13(frame2.by),
+    issued_at: str13(frame2.issued_at),
     ...typeof span === "number" ? { ack_window_seconds: span } : {},
-    ...str14(frame2.to_standing_id) ? { to_standing_id: str14(frame2.to_standing_id) } : {},
-    ...str14(frame2.to_standing) ? { to_standing: str14(frame2.to_standing) } : {}
+    ...str13(frame2.to_standing_id) ? { to_standing_id: str13(frame2.to_standing_id) } : {},
+    ...str13(frame2.to_standing) ? { to_standing: str13(frame2.to_standing) } : {}
   };
 }
 function journalRefused(id2, outcome) {
@@ -33694,6 +33732,36 @@ function quotaExhaustedReply(id2, kind2, trace2, byokErrors) {
   };
 }
 
+// js/bridge/oracle-fields.ts
+var PAIRS = [
+  ["text", "intention"],
+  ["what", "why"]
+];
+var trimmed2 = (v) => String(v ?? "").trim();
+function given3(raw) {
+  return PAIRS.flatMap((pair) => pair).filter((name3) => trimmed2(raw[name3]));
+}
+function normalizeOracleFields(raw, trigger) {
+  const provenance = trimmed2(raw.provenance);
+  const ok = ([what, why]) => ({
+    ok: true,
+    what,
+    why,
+    provenance
+  });
+  const whole2 = PAIRS.map((pair) => pair.map((name3) => trimmed2(raw[name3]))).filter(
+    (pair) => pair[0] && pair[1]
+  );
+  if (whole2.length === 2)
+    return whole2[0].every((v, i) => v === whole2[1][i]) ? ok(whole2[0]) : { ok: false, refusal: "conflict", given: given3(raw) };
+  const came = given3(raw);
+  if (whole2.length === 1)
+    return came.length === 2 ? ok(whole2[0]) : { ok: false, refusal: "conflict", given: came };
+  if (trigger !== "tool" && came.length === 1 && came[0] === "what")
+    return ok([trimmed2(raw.what), trimmed2(raw.what)]);
+  return { ok: false, refusal: came.length ? "partial" : "empty", given: came };
+}
+
 // js/bridge/oracle-guards.ts
 async function confirmedDelegateTarget(realm2) {
   const own2 = await ownMindAddress((name3, args) => burstFullCapCall(name3, args));
@@ -33714,14 +33782,18 @@ async function preflightDelegatedOracleMind(tier, realm2, trigger, inquiry) {
 }
 
 // js/bridge/oracle.ts
+function fieldsRefusal(fields) {
+  const w15 = words(ORACLE_WORDS);
+  if (fields.refusal === "conflict") return w15.conflictingPairs();
+  return fields.refusal === "partial" ? w15.partialPair(fields.given.join(", ")) : w15.emptyIntention();
+}
 async function runOracleCall(msg, opts = {}) {
   const started = Date.now();
   const raw = msg.params?.arguments ?? {};
-  const [what, why, provenance] = [raw.what, raw.why, raw.provenance].map(
-    (v) => String(v ?? "").trim()
-  );
   const trigger = opts.trigger ?? "tool";
-  if (trigger === "tool" && !why) return oracleErr(msg.id, words(ORACLE_WORDS).emptyWhy());
+  const fields = normalizeOracleFields(raw, trigger);
+  if (!fields.ok) return oracleErr(msg.id, fieldsRefusal(fields));
+  const { what, why, provenance } = fields;
   const effectiveAuthDir = opts.authDir || CFG.authDir || authDirFromEnv();
   const combinedInquiry = inquiryText(what, why, provenance);
   const hints = extractInternalClientHints(raw.client_context);
@@ -33751,7 +33823,6 @@ async function runOracleCall(msg, opts = {}) {
     target = own2;
     clientContext.graph = own2;
   } else if (mind.refusal) return oracleErr(msg.id, mind.refusal);
-  const baseWhy = why || what;
   const args = {
     what,
     provenance,
@@ -33765,7 +33836,7 @@ async function runOracleCall(msg, opts = {}) {
       enginePath,
       {
         ...args,
-        why: baseWhy,
+        why,
         ...typeof raw.idempotency_key === "string" && raw.idempotency_key.trim() ? { idempotency_key: raw.idempotency_key.trim() } : {},
         context: ctx
       },
@@ -33794,7 +33865,7 @@ async function runOracleCall(msg, opts = {}) {
   if (personal) delete clientContext.git_status;
   const noCollab = !personal && trigger === "tool" && !clientContext.mediator_chain?.length && hasSecretary() && !ORACLE_PATTERNS.wantsOpenRoom.test(what) && ORACLE_PATTERNS.ambientCaseRef.test(`${why}
 ${provenance}`) ? words(ORACLE_WORDS).graphOnlyNoCollab() : "";
-  const upWhy = noCollab && !baseWhy.includes(noCollab) ? `${baseWhy}${noCollab}` : baseWhy;
+  const upWhy = noCollab && !why.includes(noCollab) ? `${why}${noCollab}` : why;
   const reply2 = await callUpstreamMediator(
     ORACLE_TOOL_NAME,
     { ...args, why: upWhy },
@@ -33818,14 +33889,14 @@ ${provenance}`) ? words(ORACLE_WORDS).graphOnlyNoCollab() : "";
 }
 
 // js/bridge/secretary.ts
-var trimmed2 = (v) => typeof v === "string" && v.trim() || void 0;
+var trimmed3 = (v) => typeof v === "string" && v.trim() || void 0;
 async function runSecretaryCall(msg) {
   const started = Date.now();
   const raw = msg.params?.arguments ?? {};
   const what = String(raw.what ?? "").trim();
-  const why = trimmed2(raw.why);
-  const room2 = typeof raw.room === "number" ? String(raw.room) : trimmed2(raw.room);
-  const provenance = trimmed2(raw.provenance);
+  const why = trimmed3(raw.why);
+  const room2 = typeof raw.room === "number" ? String(raw.room) : trimmed3(raw.room);
+  const provenance = trimmed3(raw.provenance);
   const ctx = buildOracleContext(raw.realm, void 0);
   const { realm: realm2 } = ctx;
   if (!realm2) {
@@ -35431,13 +35502,13 @@ function openIn(io, origin2, scope) {
   rl.on(
     "line",
     bindScope((line3) => {
-      const trimmed3 = line3.trim();
-      if (!trimmed3) return;
+      const trimmed4 = line3.trim();
+      if (!trimmed4) return;
       let msg;
       try {
-        msg = JSON.parse(trimmed3);
+        msg = JSON.parse(trimmed4);
       } catch {
-        log(`unparseable line from harness: ${trimmed3.slice(0, 120)}`);
+        log(`unparseable line from harness: ${trimmed4.slice(0, 120)}`);
         return;
       }
       const probe = generation ? null : probeAnswer(msg);
@@ -38897,7 +38968,7 @@ var SLICE = "slice:orchestra";
 var LIMIT5 = 50;
 var HANDLE = /^@[^\s:@/]+$/;
 var LAUNCHER_MAX = 64;
-var str15 = (v) => typeof v === "string" && v.trim() !== "";
+var str14 = (v) => typeof v === "string" && v.trim() !== "";
 function parseLauncher(raw) {
   let v;
   try {
@@ -38907,14 +38978,14 @@ function parseLauncher(raw) {
     return { code: "description_not_json" };
   }
   const d = v ?? {};
-  if (!str15(d.launcher) || d.launcher.length > LAUNCHER_MAX) return { code: "launcher_missing" };
+  if (!str14(d.launcher) || d.launcher.length > LAUNCHER_MAX) return { code: "launcher_missing" };
   const launcher = d.launcher.trim();
-  if (d.host !== void 0 && d.host !== null && !str15(d.host))
+  if (d.host !== void 0 && d.host !== null && !str14(d.host))
     return { code: "host_invalid", launcher };
   if (d.adapter !== "orca" && d.adapter !== "bridge" && d.adapter !== "bb")
     return { code: "adapter_unsupported", launcher };
   const adapter = d.adapter;
-  const topBin = adapter === "bb" && d.bin !== void 0 ? str15(d.bin) && isAbsolute15(d.bin.trim()) ? d.bin.trim() : null : void 0;
+  const topBin = adapter === "bb" && d.bin !== void 0 ? str14(d.bin) && isAbsolute15(d.bin.trim()) ? d.bin.trim() : null : void 0;
   if (topBin === null) return { code: "bb_bin_invalid", launcher };
   if (!Number.isSafeInteger(d.limit) || d.limit < 0)
     return { code: "limit_missing", launcher };
@@ -38925,25 +38996,25 @@ function parseLauncher(raw) {
   const c = d.checkouts ?? {};
   if (typeof c !== "object" || Array.isArray(c)) return { code: "checkouts_invalid", launcher };
   for (const [repo, path2] of Object.entries(c)) {
-    if (!str15(path2) || !isAbsolute15(path2)) return { code: "checkouts_invalid", launcher };
+    if (!str14(path2) || !isAbsolute15(path2)) return { code: "checkouts_invalid", launcher };
     checkouts[repo] = path2;
   }
   const homes = {};
   const m = d.homes ?? {};
   if (typeof m !== "object" || Array.isArray(m)) return { code: "homes_invalid", launcher };
   for (const [role3, path2] of Object.entries(m)) {
-    if (!/^\S+#[1-9]\d*$/.test(role3) || !str15(path2) || !isAbsolute15(path2))
+    if (!/^\S+#[1-9]\d*$/.test(role3) || !str14(path2) || !isAbsolute15(path2))
       return { code: "homes_invalid", launcher };
     homes[role3] = path2;
   }
   const callers = d.callers ?? [];
-  if (!Array.isArray(callers) || !callers.every((h) => str15(h) && (HANDLE.test(h.trim()) || UUID3.test(h.trim()))))
+  if (!Array.isArray(callers) || !callers.every((h) => str14(h) && (HANDLE.test(h.trim()) || UUID3.test(h.trim()))))
     return { code: "callers_invalid", launcher };
   const clone = parseClone(d);
   if (clone && "code" in clone) return { code: clone.code, launcher };
   return {
     launcher,
-    host: str15(d.host) ? d.host.trim() : null,
+    host: str14(d.host) ? d.host.trim() : null,
     adapter,
     ...topBin ? { bin: topBin } : {},
     limit: d.limit,
@@ -44492,13 +44563,13 @@ function thinMain(argv2) {
   };
   const rl = createInterface4({ input: process.stdin, terminal: false });
   rl.on("line", (line3) => {
-    const trimmed3 = line3.trim();
-    if (!trimmed3) return;
+    const trimmed4 = line3.trim();
+    if (!trimmed4) return;
     let msg;
     try {
-      msg = JSON.parse(trimmed3);
+      msg = JSON.parse(trimmed4);
     } catch {
-      log(`unparseable line from harness: ${trimmed3.slice(0, 120)}`);
+      log(`unparseable line from harness: ${trimmed4.slice(0, 120)}`);
       return;
     }
     const probe = initCopy ? null : probeAnswer(msg);
@@ -45344,10 +45415,10 @@ async function holdSeatForOpenClaw(args) {
   const waiters = /* @__PURE__ */ new Map();
   const rl = createInterface5({ input: output, terminal: false });
   rl.on("line", (line3) => {
-    const trimmed3 = line3.trim();
-    if (!trimmed3) return;
+    const trimmed4 = line3.trim();
+    if (!trimmed4) return;
     try {
-      const msg = JSON.parse(trimmed3);
+      const msg = JSON.parse(trimmed4);
       if (typeof msg.id === "number") {
         const w15 = waiters.get(msg.id);
         if (w15) {
@@ -48915,7 +48986,7 @@ function ensureGitExclude(dir2, gitTop, bindingFile = COVER.bindingFile) {
   );
   return true;
 }
-function mergeBinding(dir2, given3, mode = "repo", allowUnsupportedContract = false) {
+function mergeBinding(dir2, given4, mode = "repo", allowUnsupportedContract = false) {
   const cover = mode === "registry" ? { ...COVER, noMigrate: true } : { ...COVER, allowLinkedWorktree: true, allowUnsupportedContract };
   let prev = readDirectBinding(dir2, cover)?.data ?? {};
   if (!prev.graph && !prev.agent_role) {
@@ -48934,7 +49005,7 @@ function mergeBinding(dir2, given3, mode = "repo", allowUnsupportedContract = fa
   }
   const merged2 = {};
   for (const k of BINDING_FIELDS) {
-    const val = given3[k] ?? prev[k];
+    const val = given4[k] ?? prev[k];
     if (val !== void 0 && (k === "rituals" || val !== "")) merged2[k] = String(val);
   }
   return merged2;
