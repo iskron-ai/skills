@@ -3,17 +3,19 @@
 // never a lost launch. A title is for the person and recognizes no launch.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { bindParents, noteAsk } from "../bridge/orchestra-bb-parents.ts";
 import { ORCHESTRA } from "../delivery/index.ts";
 import { firstLineSpawn } from "../shared/spawned-for.ts";
 import { bb, CALL } from "./bb-raise-kit.mjs";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { invite, REALM, RN, ROOM } from "./dsh-kit.mjs";
 import { bridgeClient } from "./fake-bridge-client.mjs";
-import { bornOf, killAndWait } from "./teardown-kit.mjs";
+import { bornOf, killAndWait, removeDir } from "./teardown-kit.mjs";
 
 const ROLE = "📜 Iskron Skills Dev";
 const OPENING = "Доставка каталога скиллов в RU-дом";
@@ -174,6 +176,22 @@ test("bb tree: the platform's call after a seat's end takes the earlier run's pa
   assert.deepEqual(placed(again), ["thr_a", "off"]);
   assert.equal(again.title, first.title);
   assert.equal(again.title, `${ROLE} · ${OPENING}`);
+});
+
+test("bb tree: an invite into the case of the same number in another graph is no word on this call", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-bbg-"));
+  t.after(() => removeDir(dir));
+  const caller = "@tester:a";
+  const ask = (realm) => noteAsk(dir, [caller], "thr_a", ROOM, [931], realm);
+  const parentOf = (invite) => {
+    const row = { realm: RN, room: ROOM, invite, karta: 931, author: caller, at: now() };
+    bindParents(dir, [row], {}, [], [RN]);
+    return row.bb_parent;
+  };
+  ask("r6");
+  assert.equal(parentOf(1), undefined);
+  ask(RN);
+  assert.equal(parentOf(2), "thr_a");
 });
 
 test("bb tree: a caller outside bb, or on another machine — a root thread without the flags", async (t) => {

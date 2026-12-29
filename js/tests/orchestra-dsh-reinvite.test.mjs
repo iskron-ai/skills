@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 
+import { foldTape } from "../bridge/orchestra-quench.ts";
 import { invite, leadingDsh, ROOM } from "./dsh-kit.mjs";
 
 const SEAT = "r5/s801";
@@ -214,6 +215,26 @@ test("dsh: the continuation registers on the ownerless invite its seat left, not
   const row = o.run(201);
   assert.equal(row.standing_id, NEXT_SEAT, "the continuation's seat is the call's");
   assert.equal(o.run(204), undefined, "no second row for the call's share");
+});
+
+test("the tape: the first seat of the continuation's pair takes the row, no other seat after it", () => {
+  const key = `r5|${ROOM}|1`;
+  const run = { realm: "r5", room: ROOM, invite: 1, karta: 931, harness: "dsh", state: "launched" };
+  const hears = (seat, invite) => {
+    const standing_seq = Number(seat.split("/s")[1]);
+    const standing = { realm: "r5", standing_seq, channel_seq: 1, holder_gen: 1, standing: "@t:a" };
+    const [room, seq] = [Number(ROOM), Number(ROOM)];
+    const spawned_for = { room, invite };
+    foldTape("r5", [{ standing, room: { realm: "r5", seq }, spawned_for }], { [key]: run });
+    return run.standing_id;
+  };
+  assert.equal(hears(SEAT, 1), SEAT);
+  assert.equal(hears(OTHER_SEAT, 1), SEAT, "another seat on the same pair");
+  run.pair = 4;
+  assert.equal(hears(OTHER_SEAT, 1), SEAT, "another seat on the pair left behind");
+  assert.equal(hears(NEXT_SEAT, 4), NEXT_SEAT);
+  assert.equal(hears(OTHER_SEAT, 4), NEXT_SEAT, "another seat on the continuation's pair");
+  assert.equal(hears(SEAT, 1), NEXT_SEAT, "a late signal of the ended seat");
 });
 
 test("dsh: a continuation whose pair another seat took (409 spawned_for_claimed) ends, not sleeps", async (t) => {

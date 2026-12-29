@@ -147,9 +147,14 @@ export async function foreignStops(
           held ??= since;
           continue;
         }
-        if (seatRun && seatRun.holder_gen !== v.holder_gen) continue;
         if (seatRun && nameOwnOrder(seatRun, id, v) && stopping.delete(`o:${was}`))
           stopping.set(`o:${seatRun.order_id}`, seatRun);
+        // The seat's present holder is the run's, known to the row or not yet (#15447). An order
+        // for a former one is no word on this run — unless the run laid it itself.
+        const gen = Number(v.holder_gen);
+        if (seatRun && gen < (seatRun.holder_gen ?? 0)) {
+          if (seatRun.order_id !== id && !seatRun.orders?.includes(id)) continue;
+        } else if (seatRun) seatRun.holder_gen = gen;
         if (id && seatRun && !seatRun.orders?.includes(id)) {
           seatRun.foreign_stop ??= { id, state, at: new Date().toISOString() };
           if (seatRun.dsh && seatRun.state === "stopping" && seatRun.tree?.exit) {

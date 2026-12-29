@@ -15,7 +15,7 @@ import {
   noteClaimSeat,
 } from "./claimseat.ts";
 import { structuredOf } from "./fields.ts";
-import { isCanonRealm, resolveShortRealm, shortRealm } from "./realms.ts";
+import { resolveShortRealm, shortRealm } from "./realms.ts";
 import { refusalOf } from "./refusal.ts";
 import { secretaryRetry } from "./secretary-seat.ts";
 import {
@@ -55,7 +55,8 @@ export function launchAdmission(msg: JsonRpcMessage): JsonRpcMessage | null {
     return null;
   try {
     if (a.spawned_for === null || isEmptySpawnPlaceholder(a.spawned_for)) delete a.spawned_for;
-    if (isCanonRealm(a.realm) && !shortRealm(a.realm)) {
+    // A name whose rN is not known yet is resolved on the call's own path, then judged there.
+    if (typeof a.realm === "string" && a.realm.trim() && !shortRealm(a.realm)) {
       if (a.spawned_for !== undefined) parseSpawn(a.spawned_for, "r1");
       validateLaunchEnv();
       if (!stand && a.action !== "register" && (a.spawned_for !== undefined || hasLaunchSource(a)))
