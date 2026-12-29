@@ -19,6 +19,7 @@ import { CHANNEL, envName } from "../delivery/index.ts";
 import {
   DEAD_WS_REFUSALS,
   deadTokenAdvice,
+  frameIn,
   type HelloStanding,
   type ResumeRequest,
   type ResumeSeat,
@@ -272,16 +273,9 @@ export function holdSocket(o: HoldOptions): Holder {
     sock.addEventListener("message", (e: MessageEvent) => {
       if (stopped || ws !== sock) return;
       lastLife = heardAt = Date.now();
-      let frame: Frame | null = null;
-      if (typeof e.data === "string") {
-        try {
-          frame = JSON.parse(e.data) as Frame;
-        } catch {
-          /* not JSON — below */
-        }
-      }
+      const frame = frameIn(e.data) as Frame | null;
       // A frame without an address reaches no seat (graph @nks/nks-dev, node #15405): said, not lost.
-      if (!frame || typeof frame !== "object") {
+      if (!frame) {
         if (!handing) o.onNote?.("unreadable_frame");
         return;
       }

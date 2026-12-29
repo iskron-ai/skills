@@ -24,6 +24,17 @@ export async function serviceUp(socketUrl: string): Promise<{ version?: string }
     .catch(() => null);
 }
 
+/** The object a socket message carries; binary, not JSON or not an object — null. */
+export function frameIn(data: unknown): object | null {
+  if (typeof data !== "string") return null;
+  try {
+    const frame: unknown = JSON.parse(data);
+    return frame && typeof frame === "object" ? frame : null;
+  } catch {
+    return null;
+  }
+}
+
 export function deadTokenAdvice(code: number): string {
   return words(CHANNEL).deadTokenAdvice(code);
 }
