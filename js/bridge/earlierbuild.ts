@@ -9,12 +9,13 @@
 import { tool } from "../delivery/index.ts";
 import { seatFields } from "../shared/public-address.ts";
 import { registerBack } from "./besideback.ts";
-import { listens, nameOf, readBoard } from "./board.ts";
+import { type Board, type BoardEntry, listens, nameOf, readBoard } from "./board.ts";
 import { boardRead } from "./boardread.ts";
 import { callTool, short } from "./call.ts";
 import { joinedCases, seedJoined } from "./caseexit.ts";
 import { CFG } from "./config.ts";
 import { ResumeRefusedError } from "./disk-resume.ts";
+import { doubted, secondReading } from "./freeproof.ts";
 import {
   awaitHello,
   holdsKey,
@@ -113,15 +114,21 @@ export async function returnEarlier(
   const byStand = resumeWords.legacy(name);
   if (!own || forAnotherLaunch(rec)) return { not: byStand };
   // A satellite's caller may stand under any role: the whole graph's board names its number.
-  const board = await boardRead(
-    realm,
-    CFG.satellite ? null : karta,
-    `return of ${key} by an earlier build's record`,
-  );
-  const { entries, recognized } = readBoard(board);
-  if (board.isError || !recognized)
-    return { not: `${resumeWords.boardUnread(short(board.text))}; ${byStand}` };
-  const at = entries.filter((e) => e.karta === normKarta(karta) && nameOf(e.address) === name);
+  let said = "";
+  const read = async (): Promise<Board | null> => {
+    const why = `return of ${key} by an earlier build's record`;
+    const b = await boardRead(realm, CFG.satellite ? null : karta, why);
+    said = b.text;
+    const bd = readBoard(b);
+    return b.isError || !bd.recognized ? null : bd;
+  };
+  const mine = (e: BoardEntry): boolean =>
+    e.karta === normKarta(karta) && nameOf(e.address) === name;
+  let bd = await read();
+  if (bd?.entries.some((e) => mine(e) && doubted(e))) bd = await secondReading(bd, key, read);
+  if (!bd) return { not: `${resumeWords.boardUnread(short(said))}; ${byStand}` };
+  const { entries } = bd;
+  const at = entries.filter(mine);
   if (at.some(listens)) return { not: resumeWords.liveBridge(key), live: true };
   // Not on the board: ended, or folded out of it — a new seat of that name is the agent's own move.
   if (at.length !== 1) return { not: resumeWords.stale(key) };

@@ -258,6 +258,22 @@ test("a living holder is not displaced: the return leaves the seat, the stand go
   assert.match(textOf(s), /@?main-e\.2/, "beside, as for any stranger");
 });
 
+// Another copy of the api reads a live holder not listening for its first seconds (#15607).
+test("the board reads a living holder not listening once: the return reads it again and leaves the seat", async (t) => {
+  const kit = await left(t, two);
+  if (!kit) return;
+  const b = await kit.fresh({ ISKRON_BRIDGE_FREE_RECHECK_MS: "1000" });
+  const lists = () =>
+    kit.fake.state.calls.filter((c) => c.name === "iskron_channel" && c.arguments.action === "list")
+      .length;
+  const back = b.call("iskron/resume", { cwd: kit.cwd, session: "ses-e" });
+  await until(() => lists() > 0, "the first reading");
+  await kit.fake.control({ places: [{ karta: "931", name: "main-e", listening: true }] });
+  const r = await back;
+  assert.equal(r.result?.resumed, false, JSON.stringify(r));
+  assert.equal(counts(kit.fake), kit.before, "no connect");
+});
+
 test("a record of another server is refused in words, nothing sent", async (t) => {
   const kit = await left(t, two);
   if (!kit) return;

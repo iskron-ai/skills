@@ -15,9 +15,8 @@ import { tool } from "../delivery/index.ts";
 import { scoped, sessionCwd } from "../shared/scope.ts";
 import { wirePair } from "../shared/spawned-for.ts";
 import { besideFormer } from "./besideback.ts";
-import { alive, type BoardEntry, listens, nameOf, readBoard } from "./board.ts";
+import { alive, type BoardEntry, nameOf, readBoard } from "./board.ts";
 import {
-  type AskedHearing,
   besideRefusal,
   callTool as call,
   leadsOtherPlace,
@@ -31,7 +30,6 @@ import { ofEarlierBuild } from "./earlierbuild.ts";
 import {
   askedHearing,
   boardHearing,
-  ledHere,
   ofSeat,
   seatKarta,
   seatRealm,
@@ -49,7 +47,7 @@ import {
   standingIdIn,
   wasEvicted,
 } from "./hold.ts";
-import { keyOf, noteSeatBase, readHoldRecord } from "./holdrecord.ts";
+import { keyOf, readHoldRecord } from "./holdrecord.ts";
 import { stoppedDuring, stoppedSince, stopsNow, withSpoolHeld } from "./holdstate.ts";
 import { knock, resetKnocks } from "./knock.ts";
 import { takeReturnFailed } from "./launchreturn.ts";
@@ -75,15 +73,16 @@ import * as provisional from "./provisional.ts";
 import { registerMove, seatOfPlace, throughRateLimitAnswer } from "./ratelimit.ts";
 import { otherRealm, resolveShortRealm, shortRealm } from "./realms.ts";
 import { registerByCall } from "./registergate.ts";
-import { resumeFromDiskOrRefusal, takeLapsed } from "./resume.ts";
+import { takeLapsed } from "./resume.ts";
 import { resumeWords } from "./resumewords.ts";
 import { SATELLITE_TTL_S, satelliteGate, satelliteListenWord, ttlRefused } from "./satellite.ts";
-import { baseOf, nameKept, type Resumed, seatFor, theirsByRecord } from "./separate.ts";
+import { baseOf, nameKept } from "./separate.ts";
 import { rememberBasis, runWorktreeForBasis } from "./spawned-for.ts";
 import { standAgainWord } from "./standagain.ts";
 import { standAnswer } from "./standanswer.ts";
 import { isDirectory } from "./standcwd.ts";
 import { besideHoldsMain, ledIn, refusedWord, releasePrior } from "./standmoves.ts";
+import { chooseSeat } from "./standseat.ts";
 import { standTail } from "./standtail.ts";
 import { connectInMove, heldAddress, registerRefused, stopGuard } from "./standundo.ts";
 import { boardHeaders, guardStand, needRealmKarta, standRealm, sw } from "./standwords.ts";
@@ -209,7 +208,7 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   if (led && a.take !== true && !replaces) {
     // Another session listens on the asked seat — no bare take=true advice: own name after a silent probe, another's on the human's word (#6706, #6976).
     // An unread board gives no take=true advice either: the bridge does not know who listens.
-    const hearing = await askedHearing(realm, karta, name, cwd, true); // bounded at the gate
+    const hearing = await askedHearing(realm, karta, name, cwd, true, true); // bounded at the gate
     lines.push(otherPlaceWord(led, keyOf(realm, karta, name), name === ledName(), hearing));
     return done(true);
   }
@@ -244,46 +243,44 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   // Fields or server prose (board.ts, #4514). Controlling moves — rotation and knock —
   // only on a recognized unambiguous form; otherwise an honest refusal.
   const bd = readBoard(board);
-  const { entries, recognized, declared } = bd;
-  let own = entries.filter((e) => ofSeat(e, karta, name));
+  const { recognized, declared } = bd;
+  const own = bd.entries.filter((e) => ofSeat(e, karta, name));
   // The header count disagrees with the parsed lines — who listens is unknown (hearing.ts):
   // no blind rotation; an explicit take=true is the doer's word.
-  const unread = declared != null && declared !== entries.length;
-  const hearing = (n: string): AskedHearing => boardHearing(bd, karta, n);
-  if (!recognized || own.length > 1 || (hearing(name) === "unknown" && a.take !== true)) {
+  const unread = declared != null && declared !== bd.entries.length;
+  const unknown = boardHearing(bd, karta, name) === "unknown";
+  if (!recognized || own.length > 1 || (unknown && a.take !== true)) {
     lines.push(
       !recognized
         ? sw().boardUnknown(short(board.text, 160), ...boardHeaders())
         : own.length > 1
           ? sw().boardAmbiguous(own.length, name, karta)
-          : sw().boardCount(declared ?? 0, entries.length),
+          : sw().boardCount(declared ?? 0, bd.entries.length),
     );
     return done(true);
   }
   // A former bridge of this session holds the name — ours, taken back; another session —
   // stand beside on name.N with hearing; never sign with someone else's seat (#6706).
-  let ownSession = false;
-  let byRecord: Resumed | null = null; // own seat returned by the hold record (seatFor)
   // Base of a seat beside: an explicit seat-beside name — its base, not base.N.N; a derived one is its own base (#6706).
   const root = !base ? "" : asked || kept ? baseOf(realm, karta, base) : base;
-  // A seat of another graph stands by register, which takes no hearing: the seat is chosen the same way.
-  if (base && (a.take !== true || beside) && name === base) {
-    const seat = await seatFor(realm, karta, base, hearing, beside, cwd, root);
-    const choice = seat.choice;
-    byRecord = seat.resumed;
-    if ("refusal" in choice) return (lines.push(choice.refusal), done(true));
-    name = choice.name;
-    ownSession = choice.own;
-    own = entries.filter((e) => ofSeat(e, karta, name));
-    if (own.length > 1) {
-      lines.push(sw().boardAmbiguous(own.length, name, karta));
-      return done(true);
-    }
-    if (choice.note) nameNotes.push(choice.note);
-  }
-  // Before connect: this choice's base into the record and the base file (#6706).
-  if (base) noteSeatBase(keyOf(realm, karta, name), root);
-  const take = a.take === true || ownSession;
+  const taking = a.take === true;
+  const ask = {
+    realm,
+    karta,
+    name,
+    base,
+    root,
+    taking,
+    beside,
+    satellite: !!sat,
+    cwd,
+    stopsBefore,
+  };
+  const chosen = await chooseSeat(ask, bd);
+  if ("refusal" in chosen) return (lines.push(chosen.refusal), done(true));
+  ({ name } = chosen);
+  const { entries, mine, ownSession, take, reopening, listensElsewhere, fresh, resumed } = chosen;
+  if (chosen.note) nameNotes.push(chosen.note);
   // Seats of the former name standard (host.repo.branch) of the same host and repo are
   // orphans after the move to host.repo.model: cases hold their address, nobody listens. The former name is
   // told by a third part equal to a local branch — otherwise it is a neighbour on another
@@ -304,27 +301,11 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
     return branches.has(third) && alive(e);
   });
   for (const e of legacy) nameNotes.push(sw().legacy(e.address, realm, karta));
-  if (unread) lines.push(sw().boardCountFound(declared ?? 0, entries.length));
-  const mine = own[0];
+  if (unread) lines.push(sw().boardCountFound(declared ?? 0, bd.entries.length));
 
   // 2. Held socket — register; former own session — connect; another session stands beside (#6706).
   let how: string;
   let heardHere: boolean;
-  // Own seat whose socket the bridge is reopening itself: the board still reads it listening — it is us.
-  const reopening = !sat && !holdsStanding(realm, karta, name) && ledHere(realm, karta, name);
-  const listensElsewhere =
-    !!mine && listens(mine) && !holdsStanding(realm, karta, name) && !reopening;
-  // Return from disk by record when fresh and not listening elsewhere (#5061, #6706, #15447).
-  const fresh =
-    !sat &&
-    !take &&
-    !reopening &&
-    !holdsStanding(realm, karta, name) &&
-    !isParked(realm, karta, name) &&
-    !theirsByRecord(keyOf(realm, karta, name));
-  const resumed =
-    byRecord ??
-    (fresh && !listensElsewhere ? await resumeFromDiskOrRefusal(realm, karta, name) : null);
   if (resumed && "refusal" in resumed) return (lines.push(resumed.refusal), done(true));
   // Its record, the earlier build's too (earlierbuild.ts): the seats beside it come back with it (#7602).
   const rec = resumed || fresh ? readHoldRecord(keyOf(realm, karta, name)) : null;
