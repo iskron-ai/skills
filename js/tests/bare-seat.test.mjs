@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { nameOf, parseBoard, readBoard } from "../bridge/board.ts";
+import { listens, nameOf, parseBoard, readBoard } from "../bridge/board.ts";
 import { revokeTarget } from "../bridge/leftseats.ts";
 import { frameToText } from "../shared/frame-text.ts";
 import { parseLaunch } from "../shared/launch.ts";
@@ -76,6 +76,25 @@ test("board fields: a seat without the standing key (or with an empty one) is an
     [null, null, `${BARE}.opus`],
   );
   assert.equal(nameOf(null), null);
+});
+
+// The receiver row as LAB gave it (MCP 0.184.2, api 0.254.0): it hears by no socket and names no
+// `listening`; the seats beside it on the board keep their fields and numbers.
+test("board fields: a person's receiver without `listening` does not turn the board to prose", () => {
+  const row = { realm: "r2663", pending: 0, state: "active", satellite_of: null };
+  const receiver = { ...row, standing_seq: 3867, karta_seq: 2, delivery: "receiver" };
+  const socket = { ...row, standing_seq: 3869, karta_seq: 4, delivery: "socket", listening: true };
+  const read = (...seats) => readBoard({ text: "", structured: { action: "list", seats } });
+  const board = read({ ...receiver, standing: "@a" }, { ...socket, standing: "@a:probe" });
+  assert.deepEqual(
+    board.entries.map((e) => [e.id, listens(e)]),
+    [
+      ["r2663/s3867", false],
+      ["r2663/s3869", true],
+    ],
+  );
+  const { listening: _, ...mute } = socket;
+  assert.deepEqual(read(mute).entries, [], "a socket seat must say whether it listens");
 });
 
 test("the launch line's «from» tail takes a bare seat as well as @handle:name", () => {
