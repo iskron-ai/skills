@@ -10,10 +10,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { clockNotice, legacyClockBatch } from "./clock-notices.mjs";
+import { frameKey } from "./fake-addresses.mjs";
 import { BATCH_MS, delay, plugin, SANDBOX, until } from "./opencode-kit.mjs";
 import {
   ack,
   addressed,
+  again,
   answer,
   ask,
   closing,
@@ -25,7 +27,7 @@ import {
 } from "./room-frames.mjs";
 
 const FAKE_BRIDGE = join(dirname(fileURLToPath(import.meta.url)), "fake-bridge.mjs");
-const LABEL = '№7 (realm="nks-dev") «Стенд»';
+const LABEL = '№7 (realm="r5") «Стенд»';
 const event = (kind, extra) => JSON.stringify({ kind, ...extra }) + "\n";
 const times = (text, value) => text.split(value).length - 1;
 const once = (text, ...values) => {
@@ -218,7 +220,7 @@ for (const [kind, frame, facts] of [
     try {
       const text = await prompt(progress(44, "k-44"), frame);
       once(text, LABEL, ...facts);
-      assert.match(text, /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; /, text);
+      assert.match(text, /^№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; /, text);
       assert.match(text.split("\n")[1], /^\[20[123]\] /, text);
     } finally {
       await rec.stop();
@@ -230,7 +232,7 @@ test("a pile of several records to the seat puts each under the one count", asyn
   try {
     const text = await prompt(progress(44, "k-44"), word, ask(202), ack(203, 150, ME));
     once(text, LABEL, "[201]", "[202]", "[203]");
-    assert.match(text, /^№7 \(realm="nks-dev"\) «Стенд»: записей 4, тебе 3; /, text);
+    assert.match(text, /^№7 \(realm="r5"\) «Стенд»: записей 4, тебе 3; /, text);
     for (const line of text.split("\n").slice(1, -1)) assert.match(line, /^\[20[123]\] /, text);
     assert.equal(text.split("\n").at(-1), "карточек к тебе без ответа: неизвестно");
   } finally {
@@ -291,7 +293,7 @@ for (const [kind, frame, facts] of [
       await ride(progress(45, "k-45"));
       const text = await prompt(frame);
       once(text, LABEL, ...facts);
-      assert.match(text, /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; /, text);
+      assert.match(text, /^№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; /, text);
       assert.match(text.split("\n")[1], /^\[(205|50|207)\] /, text);
     } finally {
       await rec.stop();
@@ -319,7 +321,7 @@ for (const kind of ["stale", "backlog"])
       send(kind, { frames: [frame], text: `${head}\n\n${count}\n[82] слово`, body });
       await until(() => rec.prompts.length > n, `the ${kind} batch`);
       const text = rec.prompts[n].text;
-      assert.match(text, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; /, text);
+      assert.match(text, /№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; /, text);
       once(text, LABEL, "[82]");
       const next = await prompt(answer(204, 202));
       assert.equal(next.split("\n").length, 2, `the case again in the next prompt:\n${next}`);
@@ -335,7 +337,7 @@ for (const kind of ["stale", "backlog"])
     const { rec, ride, send } = await seated(`once-${kind}-copy`, `s-${kind}-copy`);
     try {
       await ride(progress(45, "k-45"));
-      await ride({ ...addressed(82), id: "room-msg-82c", event_id: "ev-82" });
+      await ride({ ...again(addressed(82), "room-msg-82c"), event_id: 82 });
       const frame = {
         ...roomFrame("said", {
           entry_id: 82,
@@ -343,17 +345,17 @@ for (const kind of ["stale", "backlog"])
           envelope: { addressee: ME },
           body: "ТЕЛО-82",
         }),
-        event_id: "ev-82",
+        event_id: 82,
       };
       const head = kind === "stale" ? "Лежалых кадров: 1." : "Побудка: кадров 1.";
       // The batch's marks as the bridge gives them (seen.ts deliveryKeys): a stale copy marks evs:.
-      const marks = [frame.id, kind === "stale" ? "evs:ev-82" : "ev:ev-82"];
+      const marks = [frameKey(frame.id), kind === "stale" ? "evs:r5|82" : "ev:r5|82"];
       const n = rec.prompts.length;
       const body = { head, shown: [0], incomplete: false };
       send(kind, { frames: [frame], marks, text: `${head}\n\n[82] слово`, body });
       await until(() => rec.prompts.length > n, `the ${kind} batch`);
       const text = rec.prompts[n].text;
-      assert.match(text, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; /, text);
+      assert.match(text, /№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; /, text);
       once(text, LABEL, "[82]");
     } finally {
       await rec.stop();

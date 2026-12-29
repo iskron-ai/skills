@@ -9,10 +9,11 @@ import { realpathSync } from "node:fs";
 import { test } from "node:test";
 
 import { SPAWNED_FOR } from "../delivery/index.ts";
+import { launchEnv, noPairEcho } from "./fake-addresses.mjs";
 import { setup } from "./ownseat-kit.mjs";
 import { COVER, rootPlugin, writeAgents } from "./rootseat-kit.mjs";
 
-const pair = { invite: 4, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+const pair = { invite: 4, room: 1317 };
 const BASE_MS = 100;
 const SESSIONS = 8;
 const TRIES = 5;
@@ -25,7 +26,7 @@ test(
     const project = realpathSync(s.cwd);
     writeAgents(project, COVER);
     // No structured receipt: register never echoes the pair back.
-    s.fake.state.structured = false;
+    s.fake.state.registerFields = noPairEcho;
     s.fake.state.futureArgs.iskron_channel = ["spawned_for"];
     const oc = await rootPlugin(s, project, { ISKRON_SPAWN_RETRY_MS: String(BASE_MS) });
     const registers = () =>
@@ -44,7 +45,7 @@ test(
         const before = registers();
         const t0 = Date.now();
         await assert.rejects(
-          oc.turn(`spawn-${i}`, `iskron/spawned_for: ${JSON.stringify(pair)}\nhi`),
+          oc.turn(`spawn-${i}`, `iskron/spawned_for: ${launchEnv(pair)}\nhi`),
           (e) => {
             refusals.push(e.message);
             return true;
@@ -76,14 +77,14 @@ test(
     const s = await setup(t);
     const project = realpathSync(s.cwd);
     writeAgents(project, COVER);
-    s.fake.state.structured = false;
+    s.fake.state.registerFields = noPairEcho;
     s.fake.state.futureArgs.iskron_channel = ["spawned_for"];
     const oc = await rootPlugin(s, project, { ISKRON_SPAWN_RETRY_MS: String(BASE_MS) });
     try {
       const ids = Array.from({ length: SESSIONS }, (_, i) => `burst-${i}`);
       for (const id of ids) oc.create(id, { emit: false });
       const outcomes = await Promise.allSettled(
-        ids.map((id) => oc.turn(id, `iskron/spawned_for: ${JSON.stringify(pair)}\nhi`)),
+        ids.map((id) => oc.turn(id, `iskron/spawned_for: ${launchEnv(pair)}\nhi`)),
       );
       assert.ok(outcomes.every((o) => o.status === "rejected"));
       const n = s.fake.state.calls.filter(

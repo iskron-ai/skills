@@ -53,8 +53,8 @@ for (const launch of [false, true])
     try {
       await until(() => rec.tools().has("iskron_channel"), "tools", 15000);
       const realm = "@nks/nks-dev";
-      const room = { id: "725414c2-7078-4dfa-a5b9-140adb3b3422", seq: 12, realm };
-      const basis = launch ? { spawned_for: { room: room.id, invite: 7 } } : {};
+      const room = { seq: 12, realm };
+      const basis = launch ? { spawned_for: { room: room.seq, invite: 7 } } : {};
       const sat = await rec.call(
         "iskron_stand",
         { realm, karta: 931, name: "proba", ...basis },
@@ -71,7 +71,7 @@ for (const launch of [false, true])
             karta_seq: 931,
             to_standing: "@tester:proba",
             event_kind: "room.invite",
-            line: { entry_id: n, kind: "invite", key: "invite:@tester:proba", fields: {} },
+            line: { entry_id: n, kind: "invite", key: "invite:r5/s1", fields: {} },
           }),
         });
       const emit = (type, data = {}) =>
@@ -117,7 +117,7 @@ for (const launch of [false, true])
       assert.deepEqual(
         fake.state.refuses.map((r) => r.body),
         (launch ? [7, 8, 8] : [7, 8]).map((invite) => ({
-          room: room.id,
+          room: room.seq,
           invite,
           reason: "provider.rate-limit",
         })),

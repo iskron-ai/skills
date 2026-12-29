@@ -126,6 +126,12 @@ export const seenKey = (mark, at = {}) => {
 /** A launch as its environment and first line name it (#15405): the pair in its graph. */
 export const launchEnv = (pair, realm = "r5") => JSON.stringify({ realm, spawned_for: pair });
 
+/** A register that names the seat and leaves the launch's pair out: its receipt is not confirmed. */
+export const noPairEcho = (a, seat_id) => ({
+  action: "register",
+  seats: [{ seat_id, standing: `@tester:${a.name}`, karta_seq: Number(a.karta) || undefined }],
+});
+
 /** `slug` — the fake's own resolver of a graph's name to @owner/slug (fake-nks.mjs). */
 export function createAddresses(st, slug) {
   const realms = numbering(9000);
