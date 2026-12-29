@@ -450,7 +450,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.48.0";
+var VERSION = "8.48.1";
 
 // js/delivery/words/absorb.ts
 var ABSORB = {
