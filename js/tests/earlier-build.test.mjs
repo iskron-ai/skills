@@ -274,6 +274,25 @@ test("the board reads a living holder not listening once: the return reads it ag
   assert.equal(counts(kit.fake), kit.before, "no connect");
 });
 
+test("a bridge of this machine stood there during the pause, the board behind it: the return leaves the seat", async (t) => {
+  const kit = await left(t, two);
+  if (!kit) return;
+  const b = await kit.fresh({ ISKRON_BRIDGE_FREE_RECHECK_MS: "1500" });
+  const lists = () =>
+    kit.fake.state.calls.filter((c) => c.name === "iskron_channel" && c.arguments.action === "list")
+      .length;
+  const seat = () => [...kit.fake.state.places.values()].find((p) => p.name === "main-e");
+  const back = b.call("iskron/resume", { cwd: kit.cwd, session: "ses-e" });
+  await until(() => lists() > 0, "the first reading");
+  const a = await kit.fresh();
+  ok(await stand(a, { ...main(kit), take: true }), "the neighbour's stand");
+  await until(() => seat()?.listening, "the neighbour hears");
+  seat().listening = false;
+  const r = await back;
+  assert.equal(r.result?.resumed, false, JSON.stringify(r));
+  assert.equal(counts(kit.fake), kit.before + 1, "one connect, the neighbour's");
+});
+
 test("a record of another server is refused in words, nothing sent", async (t) => {
   const kit = await left(t, two);
   if (!kit) return;

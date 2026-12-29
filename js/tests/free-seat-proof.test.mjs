@@ -35,6 +35,7 @@ async function lagging(t) {
   assert.equal(placeOf(await stand(a, { ...SEAT, cwd })), "proba");
   await until(() => fake.state.places.get("931:proba")?.listening === true, "a hears proba");
   const b = await up(otherDir(t), {}, [], undefined, undefined, { env });
+  await fake.control({ connect_reply_delay_ms: 50 }); // the fake closes the turned socket by 4000
   await reads(fake, false);
   const before = lists(fake);
   const caughtUp = until(() => lists(fake) > before, "the first reading").then(() =>
@@ -80,6 +81,28 @@ test("a holder that connected between the two readings keeps the seat", async (t
   await came;
   assert.equal(placeOf(r), "proba.3", textOf(r));
 });
+
+// The neighbour's local socket is known at once; the board may lag behind it through both readings.
+for (const raw of [false, true])
+  test(`a session of the same machine that stood there during the pause keeps the seat (${raw ? "raw connect" : "stand"})`, async (t) => {
+    const { fake, cwd, up } = await setup(t);
+    const a = await up();
+    const b = await up(undefined, {}, [], undefined, undefined, { env });
+    await a.call("iskron/resume", { cwd, session: "ses-a" });
+    await b.call("iskron/resume", { cwd, session: "ses-b" });
+    await fake.control({ connect_reply_delay_ms: 50 });
+    await reads(fake, false);
+    const before = lists(fake);
+    const going = raw ? channel(b, { ...SEAT, action: "connect" }) : stand(b, { ...SEAT, cwd });
+    await until(() => lists(fake) > before, "b's first reading");
+    assert.equal(placeOf(await stand(a, { ...SEAT, cwd })), "proba");
+    await until(() => fake.state.places.get("931:proba")?.listening === true, "a hears proba");
+    await reads(fake, false);
+    const r = await going;
+    if (raw) assert.ok(r.result?.isError, textOf(r));
+    else assert.equal(placeOf(r), "proba.2", textOf(r));
+    kept(fake, a);
+  });
 
 test("both readings say nobody listens: the seat is taken by connect under its own name, after the pause", async (t) => {
   const { fake, cwd, up } = await setup(t);
