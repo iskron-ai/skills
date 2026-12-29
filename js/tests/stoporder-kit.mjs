@@ -1,7 +1,7 @@
 // Общее у проб приказа останова (stoporder*.test.mjs): мост на месте против фейка приказов
 // (fake-orders.mjs) и чтение ответов api, уведомлений и журнала приказов.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { orderKey } from "./fake-addresses.mjs";
@@ -18,8 +18,16 @@ export const kinds = (b) => b.notifications.map((n) => n.params?.data?.kind).fil
 export const frames = (b) =>
   b.notifications.filter((n) => JSON.stringify(n.params?.data ?? {}).includes('"stop"'));
 export const journal = (dir) => readFileSync(join(dir, "standings.log"), "utf8");
-/** The order's entry in the bridge's journal: kept under its address. */
-export const orderFile = (dir, id) => join(dir, "orders", `${orderKey(id)}.json`);
+/**
+ * The order's entry in the bridge's journal: kept under its server and its address, `<id>.<server>.json`;
+ * none yet — the former build's `<id>.json`, the name a probe lays an entry under.
+ */
+export const orderFile = (dir, id) => {
+  const at = join(dir, "orders");
+  const own = existsSync(at) && statSync(at).isDirectory() ? readdirSync(at) : [];
+  const [f] = own.filter((n) => n.startsWith(`${orderKey(id)}.`) && n.endsWith(".json"));
+  return join(at, f ?? `${orderKey(id)}.json`);
+};
 export const orderOnDisk = (dir, id) => JSON.parse(readFileSync(orderFile(dir, id), "utf8"));
 /** The stop word naming this order. */
 export const stoppedBy = (b, id) =>

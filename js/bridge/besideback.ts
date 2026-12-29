@@ -31,6 +31,7 @@ import {
   shortRealm,
 } from "./realms.ts";
 import { registerByCall } from "./registergate.ts";
+import { resumeWords } from "./resumewords.ts";
 import { standingLog } from "./store.ts";
 import { log } from "./streams.ts";
 
@@ -115,6 +116,21 @@ export const registerRecord = (rec: HoldRecord, move: RegisterMove, seat: MoveSe
     move,
     seat,
   );
+
+/**
+ * Register the returned main seat, then the seats beside it (#7602), one move (#7439, #11030); a
+ * refused register brings none of them. The answer's line; "" — stopped, the return says it.
+ */
+export async function registerBack(
+  rec: HoldRecord,
+  move: RegisterMove,
+  seat: MoveSeat,
+): Promise<string> {
+  const { r, waitS } = await registerRecord(rec, move, seat);
+  if (!r || r.isError) return r ? resumeWords.registerRefused(short(r.text)) : "";
+  await besideBack(rec.url, rec, move);
+  return waitS > 0 ? `register, ${resumeWords.registerWaited(waitS)}` : "register";
+}
 
 /** The same for a main seat the stand tool brought back by name, `former` — its record. */
 export async function besideFormer(former: HoldRecord | null, move: RegisterMove): Promise<void> {

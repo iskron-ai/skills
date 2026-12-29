@@ -45,12 +45,12 @@ export async function carryParked(
     log(`parked seat ${standing}: a stop frame for another seat or without an order — ignored`);
     return null;
   }
-  const known = readOrder(o.id);
+  const base = apiBase(url);
+  const known = readOrder(base, o.id);
   if (known && isTerminal(known.state)) {
     await answerOutcome(known);
     return known;
   }
-  const base = apiBase(url);
   const at = Date.now();
   const entry: OrderEntry = {
     id: o.id,

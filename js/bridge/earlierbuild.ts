@@ -8,14 +8,21 @@
 // launch's pair is learnt from hello (hold-binding.ts), the caller — from the board.
 import { tool } from "../delivery/index.ts";
 import { seatFields } from "../shared/public-address.ts";
-import { besideBack, registerRecord } from "./besideback.ts";
+import { registerBack } from "./besideback.ts";
 import { listens, nameOf, readBoard } from "./board.ts";
 import { boardRead } from "./boardread.ts";
 import { callTool, short } from "./call.ts";
 import { joinedCases, seedJoined } from "./caseexit.ts";
 import { CFG } from "./config.ts";
 import { ResumeRefusedError } from "./disk-resume.ts";
-import { awaitHello, holdsKey, localSocketPathOf, noteStandCwd } from "./hold.ts";
+import {
+  awaitHello,
+  holdsKey,
+  localSocketPathOf,
+  noteResuming,
+  noteStandCwd,
+  releaseStanding,
+} from "./hold.ts";
 import {
   dropHoldRecord,
   type HoldRecord,
@@ -23,10 +30,12 @@ import {
   noteSeatBase,
   noteStoodAt,
   readHoldRecord,
+  restoreHoldRecord,
   sessionOfBridge,
   writeHoldRecord,
 } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
+import { holdWords } from "./holdwords.ts";
 import { normKarta } from "./names.ts";
 import { adoptMark } from "./personmark.ts";
 import { noteSatelliteOf, placeFields, satelliteParent } from "./placefields.ts";
@@ -38,6 +47,7 @@ import { launchPairOf, rememberBasis } from "./spawned-for.ts";
 import { standingLog } from "./store.ts";
 import { log } from "./streams.ts";
 import { localSocketAlive } from "./sweep.ts";
+import { state } from "./transport.ts";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
@@ -117,7 +127,7 @@ export async function returnEarlier(
   if (at.length !== 1) return { not: resumeWords.stale(key) };
   if (move.stopped()) return { not: byStand };
 
-  if (rec.cwd) noteStandCwd(rec.cwd);
+  const prevCwd = rec.cwd ? noteStandCwd(rec.cwd) : null;
   if (rec.base) noteSeatBase(key, rec.base);
   adoptMark(rec);
   if (CFG.satellite) {
@@ -126,6 +136,7 @@ export async function returnEarlier(
     dropHoldRecord(key); // the pause's record names the former address: the new hello is not its
   }
   const seat = { realm, karta: String(karta), name };
+  const prev = { standing: state.standing, cwd: prevCwd };
   const c = await callTool(tool("channel"), {
     action: "connect",
     ...seat,
@@ -137,18 +148,46 @@ export async function returnEarlier(
     return { not: `${resumeWords.connectRefused(short(c.text))}; ${byStand}` };
   }
   noteStoodAt(key, rec.stoodAt ?? rec.at); // a return is no new stand: the seat keeps its era
-  const hello = await awaitHello(4000);
-  const pending = Number(hello?.pending) || 0;
+  noteResuming(1);
+  const hello = await awaitHello(4000).finally(() => noteResuming(-1));
+  if (!hello || !holdsKey(key)) return unheard(key, rec, move, prev);
+  const pending = Number(hello.pending) || 0;
   rememberBasis(seat, readHoldRecord(key, true)?.spawned_for);
-  const { r } = await registerRecord(rec, move, seatOfPlace(seat, true));
-  const registered = r?.isError ? resumeWords.registerRefused(short(r.text)) : "register";
-  await besideBack(rec.url, rec, move);
+  const registered = await registerBack(rec, move, seatOfPlace(seat, true));
   restore(rec);
   seedJoined(rec.cases?.filter((x) => !UUID.test(x.room)));
   if (CFG.satellite) keepSatellite(key, rec);
   log(`standing resumed from disk (${key}) by a new connect: an earlier build's record`);
   standingLog(`resumed ${key} by an earlier build's record: pending ${pending}`);
   return { back: { word: resumeWords.fromEarlier(pending), pending }, registered };
+}
+
+/**
+ * The seat was connected and its socket says no hello: hearing is not proven, so nothing is held or
+ * registered — the rule of the return from disk (resume.ts). The former record lies again as it lay,
+ * its age included, and the next try takes the same way; one ended or taken by another meanwhile
+ * has none.
+ */
+function unheard(
+  key: string,
+  rec: HoldRecord,
+  move: RegisterMove,
+  prev: { standing: typeof state.standing; cwd: string | null },
+): EarlierReturn {
+  const kept =
+    !move.stopped() &&
+    H.currentKey === key &&
+    H.evictedKey !== key &&
+    (CFG.satellite || readHoldRecord(key, true) !== null);
+  releaseStanding(holdWords().resumeFailed(), false);
+  state.standing = prev.standing;
+  if (rec.cwd) noteStandCwd(prev.cwd);
+  if (kept && CFG.satellite) writeHoldRecord(key, rec, true, rec.at);
+  else if (kept) restoreHoldRecord(key, rec);
+  log(
+    `return of ${key} by an earlier build's record: no hello in time — ${kept ? "record kept as it was" : "no record left"}`,
+  );
+  return { not: kept ? resumeWords.noHello(key) : resumeWords.stale(key) };
 }
 
 /** A returned satellite's record, as its pause writes one (pauserecord.ts), at the new address. */

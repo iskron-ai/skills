@@ -1,20 +1,24 @@
 // The api side of a stop order (graph @nks/nks-dev, nodes #7509, #7510, #7579): the answer,
 // with the key of the account that opened the seat (the read — orderread.ts). An answer the
 // api has not taken is repeated from the journal (orderjournal.ts) until it is taken.
-import { envName } from "../delivery/index.ts";
+import { envName, STOP } from "../delivery/index.ts";
 import { ruleOf } from "../shared/api/door.ts";
 import { ackOrder } from "../shared/api/orders.ts";
+import { words } from "../shared/lang.ts";
 import { positiveSeq, seatFields } from "../shared/public-address.ts";
 import { scoped } from "../shared/scope.ts";
 import { CFG } from "./config.ts";
+import { notify } from "./doorout.ts";
 import { operationKey } from "./operation-key.ts";
 import {
   ANSWER_WINDOW_MS,
+  EARLIER_BUILD,
   type OrderEntry,
   readOrder,
   unanswered,
   writeOrder,
 } from "./orderjournal.ts";
+import { standingLog } from "./store.ts";
 import { log } from "./streams.ts";
 import { bearer } from "./transport.ts";
 
@@ -55,16 +59,19 @@ export function headers(): Record<string, string> {
   return h;
 }
 
+/** What became of one answer: `refused` — the rule of a refusal no repeat would change. */
+export type Answered = "taken" | "later" | { refused: string };
+
 /**
- * One answer. taken — the api took it, repeated it as a no-op, or holds the order closed
- * (409: its state wins, 404: not this account's), or refuses this very answer (422) — nothing to
+ * One answer. taken — the api took it or repeated it as a no-op; refused — it holds the order closed
+ * (409: its state wins, 404: not this account's) or refuses this very answer (422): nothing to
  * repeat; otherwise a later try. A 409 of the same request still under way is a later try (#15410).
  * The entry is the caller's: a disk that refused it does not lose its one answer.
  */
-export async function sendAck(e: OrderEntry): Promise<"taken" | "later"> {
+export async function sendAck(e: OrderEntry): Promise<Answered> {
   const { base, id, state, reason, standing, holder_gen } = e;
   try {
-    if (!positiveSeq(holder_gen)) return "later";
+    if (!positiveSeq(holder_gen)) return { refused: EARLIER_BUILD };
     const { realm, standing_seq } = seatFields(standing);
     const res = await ackOrder(
       base,
@@ -86,7 +93,7 @@ export async function sendAck(e: OrderEntry): Promise<"taken" | "later"> {
       (res.status === 409 && rule !== "request_in_flight")
     ) {
       log(`stop order ${id}: answer ${state} not taken (${res.status}${rule ? ` ${rule}` : ""})`);
-      return "taken";
+      return { refused: rule ?? `http_${res.status}` };
     }
     log(`stop order ${id}: answer ${state} refused (${res.status}) — repeated later`);
   } catch (e) {
@@ -99,13 +106,27 @@ export async function sendAck(e: OrderEntry): Promise<"taken" | "later"> {
 
 /** The outcome is on disk; answer it now and keep answering until the api takes it. */
 export async function answerOutcome(e: OrderEntry): Promise<void> {
-  if ((await sendAck(e)) === "taken") markTaken(e.id);
-  else repeatLater();
+  if (!(await answered(e))) repeatLater();
 }
 
-function markTaken(id: string): void {
-  const e = readOrder(id);
-  if (e && !e.acked) writeOrder({ ...e, acked: true });
+/** Send the outcome and keep in the journal what became of it; false — it is to be sent again. */
+async function answered(e: OrderEntry): Promise<boolean> {
+  const got = await sendAck(e);
+  if (got === "later") return false;
+  const { refusal: was, ...known } = readOrder(e.base, e.id) ?? {};
+  const kept = known as OrderEntry;
+  if (!kept.id || kept.acked) return true;
+  if (got === "taken") writeOrder({ ...kept, acked: true });
+  else if (was !== got.refused) writeOrder({ ...kept, refusal: got.refused });
+  return true;
+}
+
+/** Outcomes of an earlier build's orders end undelivered: said once, without their numbers (#8930). */
+function sayLost(n: number): void {
+  const text = words(STOP).orderOfEarlierBuild(n);
+  log(text);
+  standingLog(text);
+  notify("warning", { kind: "note", text });
 }
 
 const P = scoped(() => ({ timer: null as ReturnType<typeof setTimeout> | null, step: 0 }));
@@ -123,12 +144,10 @@ export function repeatLater(now = false): void {
   P.timer = setTimeout(() => {
     P.timer = null;
     void (async () => {
-      const { left, watching } = unanswered();
+      const { left, watching, lost } = unanswered();
+      if (lost) sayLost(lost);
       let open = watching;
-      for (const e of left) {
-        if ((await sendAck(e)) === "taken") markTaken(e.id);
-        else open = true;
-      }
+      for (const e of left) if (!(await answered(e))) open = true;
       if (!open) return void (P.step = 0);
       P.step++;
       repeatLater();

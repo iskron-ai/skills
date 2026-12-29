@@ -84,19 +84,17 @@ export async function stopSeat(p: PlaceSnapshot, id: string, base: string, token
     // The key outlives only a lost answer: that gesture is repeated under it (#15410). Once the api
     // answered, the person's next stop is another gesture and lays another order.
     const gesture = [base, id, p.holder_gen, "person_request"] as const;
-    const stop = {
-      reason_code: "person_request",
-      client_key: operationKey(CFG.authDir, ...gesture),
-      holder_gen: p.holder_gen,
-    };
+    const client_key = operationKey(CFG.authDir, ...gesture);
+    const stop = { reason_code: "person_request", client_key, holder_gen: p.holder_gen };
     const order = await ask((i) => stopStanding(base, id, stop, i), realm, token, true).catch(
       (e: Error) => {
         // The api keeps no result under this key any more: no repeat of it will ever name one.
-        if (e.message === "stop_result_unconfirmed") endOperation(CFG.authDir, ...gesture);
+        if (e.message === "stop_result_unconfirmed")
+          endOperation(CFG.authDir, client_key, ...gesture);
         throw e;
       },
     );
-    if (settles(order.status)) endOperation(CFG.authDir, ...gesture);
+    if (settles(order.status)) endOperation(CFG.authDir, client_key, ...gesture);
     if (order.status >= 200 && order.status < 300) {
       const orderId = orderKey(order.body);
       const { state } = (order.body ?? {}) as { state?: unknown };

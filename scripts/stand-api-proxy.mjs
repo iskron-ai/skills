@@ -13,7 +13,7 @@
 // the api's status. No headers, no credentials. stand-run.mjs and stand-run-opencode.mjs read it
 // by their own --ack-log to see accepted answered before the outcome.
 // --journal-root — where the drivers' run dirs live (their tmpdir): as an accepted comes in, the
-// proxy reads that order's journal entry (stand-*/…/orders/<id>.json) and logs its state as
+// proxy reads that order's journal entry (stand-*/…/orders/<id>.<server>.json) and logs its state as
 // `disk` — an independent snapshot that the order was on disk before its accepted went out. The
 // newest run dir is searched first, harness homes and node_modules never; `walk` is its time, `api`
 // — when the api's answer ended (done is when the bridge got it).
@@ -74,7 +74,10 @@ async function diskState(id) {
       const p = join(dir, e.name);
       if (e.name === "orders") {
         try {
-          return JSON.parse(await readFile(join(p, `${id}.json`), "utf8")).state ?? null;
+          // <id>.<server>.json, or <id>.json of a former build.
+          const f = (await readdir(p)).find((n) => n.startsWith(`${id}.`) && n.endsWith(".json"));
+          if (!f) continue;
+          return JSON.parse(await readFile(join(p, f), "utf8")).state ?? null;
         } catch {
           continue;
         }

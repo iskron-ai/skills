@@ -137,6 +137,61 @@ test("the same session returns by itself: connect and register, the seat beside 
   kit.clean(b);
 });
 
+// Hearing is proven by hello (#5061): the return takes the seat by connect, but a silent socket is no
+// return — as with the return from disk, nothing stays held and the record waits for the next try.
+test("the connect answers and its socket stays silent: not resumed, the record as it lay; the next try brings both seats", async (t) => {
+  const kit = await left(t, two);
+  if (!kit) return;
+  const was = seats(kit);
+  await kit.fake.control({ ws_mute: 1 });
+  const b = await kit.fresh();
+  const back = () => b.call("iskron/resume", { cwd: kit.cwd, session: "ses-e" });
+  const r = await back();
+  assert.equal(counts(kit.fake), kit.before + 1, "the seat was connected");
+  assert.equal(r.result?.resumed, false, `${JSON.stringify(r)}\n${b.stderr}`);
+  assert.match(r.result.word, /hello не пришёл/);
+  assert.doesNotMatch(r.result.word, /место возвращено/);
+  const registers = kit.fake.state.calls.filter((c) => c.arguments?.action === "register");
+  assert.deepEqual(registers, [], "no seat is registered unheard");
+  await until(() => kit.fake.state.ws.size === 0, "nothing stays held");
+  assert.deepEqual(seats(kit), was, "both records as they lay");
+  const again = await back();
+  assert.equal(again.result?.resumed, true, `${JSON.stringify(again)}\n${b.stderr}`);
+  await bothStand(kit, b);
+  kit.clean(b);
+});
+
+test("the seat is taken off while its return waits for hello: no return and no record left", async (t) => {
+  const kit = await left(t, two);
+  if (!kit) return;
+  await kit.fake.control({ ws_mute: 1 });
+  const b = await kit.fresh();
+  const back = b.call("iskron/resume", { cwd: kit.cwd, session: "ses-e" });
+  await until(() => kit.fake.state.ws.size === 1, "the silent socket");
+  await kit.fake.control({ ws_close: 4001, ws_close_reason: "revoked:person" });
+  const r = await back;
+  assert.equal(r.result?.resumed, false, JSON.stringify(r));
+  assert.equal(r.result.stopped, true, `the stop's word: ${JSON.stringify(r)}`);
+  assert.equal(seats(kit)[0], null, "the ended seat's record is not laid again");
+});
+
+test("a refused register is said, and the seat beside is not brought by it", async (t) => {
+  const kit = await left(t, two);
+  if (!kit) return;
+  await kit.fake.control({
+    registerRefuseNext: [{ text: "Отказано (403): нет.", status: 403, rule: "role_forbidden" }],
+  });
+  const b = await kit.fresh();
+  const r = await b.call("iskron/resume", { cwd: kit.cwd, session: "ses-e" });
+  assert.match(r.result?.word ?? "", /register отказал/, `${JSON.stringify(r)}\n${b.stderr}`);
+  const registers = kit.fake.state.calls.filter((c) => c.arguments?.action === "register");
+  assert.deepEqual(
+    registers.map((c) => c.arguments.name),
+    ["main-e"],
+    "as the return from disk: the seats beside follow a registered main one",
+  );
+});
+
 const LAUNCH = { room: randomUUID(), invite: 7 };
 const RUN = `run-e.run-${legacyMark(LAUNCH.room, LAUNCH.invite)}`;
 const launched = { ISKRON_SPAWNED_FOR: JSON.stringify(LAUNCH) };

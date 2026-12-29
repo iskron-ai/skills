@@ -5,7 +5,7 @@
 // A bridge leading another seat never takes a foreign record: it would kill the led one.
 import { envName, LOGGERS, method } from "../delivery/index.ts";
 import { envOf, scoped, sessionCwd } from "../shared/scope.ts";
-import { besideBack, registerRecord } from "./besideback.ts";
+import { registerBack } from "./besideback.ts";
 import { listens, nameOf, readBoard, undelivered } from "./board.ts";
 import { boardRead } from "./boardread.ts";
 import { short } from "./call.ts";
@@ -49,7 +49,7 @@ import { returnToStanding } from "./leave.ts";
 import { THIN_RESUME_ID } from "./lostplaces.ts";
 import { adoptMark } from "./personmark.ts";
 import { restoreSatelliteParent } from "./placefields.ts";
-import { type RegisterMove, registerMove } from "./ratelimit.ts";
+import { registerMove } from "./ratelimit.ts";
 import { learnRealm } from "./realms.ts";
 import { MAIN_SEAT } from "./registergate.ts";
 import { finishReturn } from "./resume-repeat.ts";
@@ -153,14 +153,6 @@ export const resumeFromDiskOrRefusal = (realm: string, karta: string | number, n
     if (e instanceof ResumeRefusedError) return { refusal: e.code };
     throw e;
   });
-
-/** Register the returned seat, then the seats beside it (#7602); "" — stopped, resumeBy says it. */
-async function registerBack(rec: HoldRecord, move: RegisterMove): Promise<string> {
-  const { r, waitS } = await registerRecord(rec, move, MAIN_SEAT);
-  if (!r || r.isError) return r ? resumeWords.registerRefused(short(r.text)) : "";
-  await besideBack(rec.url, rec, move); // the seats beside are the same move (#7439, #11030)
-  return waitS > 0 ? `register, ${resumeWords.registerWaited(waitS)}` : "register";
-}
 
 /**
  * Take the own seat the same way as the stand tool by its name (standwire.ts passes it
@@ -311,7 +303,10 @@ export async function resumeBy(
         const b = await resumeFromDisk(rec.realm, rec.karta, rec.name);
         if (b) restoreSatelliteParent(rec.satelliteParent);
         if (b) seedJoined(rec.cases); // a run ended before its register is back leaves them too (#6573)
-        return { back: b, registered: b && register ? await registerBack(rec, move) : null };
+        return {
+          back: b,
+          registered: b && register ? await registerBack(rec, move, MAIN_SEAT) : null,
+        };
       }));
     } catch (e) {
       if (e instanceof ResumeRefusedError)

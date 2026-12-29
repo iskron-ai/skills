@@ -2,11 +2,11 @@
 // accepted on disk before the stop; the stop after an answer within the bridge's cap on waiting
 // for it, or not before the cap and before a late answer — the order, not the cap's upper end;
 // the outcome after the answer or the answer's timeout. The bridge's journal
-// <auth>/orders/<id>.json keeps the accepted's time (`at`) under the outcome; the stand's /api
+// <auth>/orders/<id>.<server>.json keeps the accepted's time (`at`) under the outcome; the stand's /api
 // proxy logs every ack it carries (--ack-log, JSONL {t, done | aborted, order, state, status,
 // disk}); standings.log stamps the stop and the outcome. Shared by stand-run.mjs and
 // stand-run-opencode.mjs.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // The bridge's wait for the accepted's answer before the stop (js/bridge/stoporder.ts) and before
@@ -31,8 +31,10 @@ export function orderTrace(check, ackLog, label, id, authDir, logText) {
   const lines = logText.split("\n").filter((l) => l.includes(`stop order ${id}`));
   const outcome = lines.find((l) => l.includes(`stop order ${id} for `));
   const action = lines.find((l) => !l.includes(`stop order ${id} for `));
-  const jf = join(authDir, "orders", `${id}.json`);
-  const j = existsSync(jf) ? JSON.parse(readFileSync(jf, "utf8")) : null;
+  // <id>.<server>.json, or <id>.json of a former build; a run's home knows one server.
+  const orders = join(authDir, "orders");
+  const jf = existsSync(orders) ? readdirSync(orders).find((n) => n.startsWith(`${id}.`) && n.endsWith(".json")) : undefined;
+  const j = jf ? JSON.parse(readFileSync(join(orders, jf), "utf8")) : null;
   check(!!j && j.state === "stopped" && typeof j.at === "number", `order (${label}): the journal holds it, stopped, with the accepted's time`, j ? `${j.state} at ${new Date(j.at).toISOString()} acked ${j.acked}` : "no journal entry");
   const acks = ackLog ? (existsSync(ackLog) ? readFileSync(ackLog, "utf8") : "").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((a) => a.order === id) : [];
   const acc = acks.find((a) => a.state === "accepted");

@@ -25,14 +25,14 @@ import {
 } from "./orderack.ts";
 import { fly } from "./orderflight.ts";
 import { type Read, readOnHello } from "./ordergate.ts";
-import { isTerminal, type OrderEntry, readOrder, writeOrder } from "./orderjournal.ts";
+import { isTerminal, orderAt, type OrderEntry, readOrder, writeOrder } from "./orderjournal.ts";
 import { readOpenOrders } from "./orderread.ts";
 import { heardStop, holdsSeat } from "./stophold.ts";
 import { heldSocket, sayStopEnd, stopOf } from "./stopof.ts";
 import { sleep, standingLog } from "./store.ts";
 import { log } from "./streams.ts";
 
-/** Orders this process is executing or has executed: a second arrival is the same order. */
+/** Orders this process is executing or has executed (orderAt): a second arrival is the same order. */
 const taken = new Set<string>();
 const ACCEPT_CAP_MS = 2000;
 
@@ -75,25 +75,22 @@ async function finish(end: OrderEntry): Promise<void> {
 }
 
 async function execute(o: Order, base: string, framed: boolean): Promise<void> {
-  const known = readOrder(o.id);
-  if (
-    known &&
-    (known.standing !== o.standing_id || known.holder_gen !== o.holder_gen || known.base !== base)
-  )
-    return;
+  const known = readOrder(base, o.id);
+  if (known && (known.standing !== o.standing_id || known.holder_gen !== o.holder_gen)) return;
   if (known && isTerminal(known.state)) {
     log(`stop order ${o.id} again — the same outcome ${known.state}, no second stop`);
     return answerOutcome(known);
   }
   // The read lists every seat of the account: one this session does not hold is another's.
-  if (taken.has(o.id) || (!framed && !holdsSeat(o.standing_id, false))) return;
+  const at = orderAt(base, o.id);
+  if (taken.has(at) || (!framed && !holdsSeat(o.standing_id, false))) return;
   // The seat is held here under another holder: the order is not for this one — its own, or the
   // read after the next hello, takes it. A seat not held at all is refused (carry).
   const here = doors().filter((d) => d.standingId === o.standing_id);
   if (here.length && !here.some((d) => d.holderGen === o.holder_gen)) return;
   noteEndedSeat(o.standing_id); // held or not yet: a register move under way skips it (endedseats.ts)
-  taken.add(o.id);
-  return fly(o.id, (f) => carry(o, base, f));
+  taken.add(at);
+  return fly(base, o.id, (f) => carry(o, base, f));
 }
 
 async function carry(o: Order, base: string, f: { end: OrderEntry | null }): Promise<void> {
