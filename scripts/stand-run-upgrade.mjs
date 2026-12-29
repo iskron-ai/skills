@@ -21,7 +21,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { personApi, seatAddress } from "./stand-person.mjs";
+import { personApi, seatAddress, seatNumber } from "./stand-person.mjs";
 
 const arg = (n, d) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : d);
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -51,6 +51,9 @@ copyFileSync(oldFile, homeCopy);
 function envBase() {
   const e = { ...process.env, HOME: home, ISKRON_BRIDGE_URL: URL_, ISKRON_BRIDGE_DAEMON_HOME_CHECK_MS: "2000" };
   for (const k of ["ISKRON_BRIDGE_TOKEN", "ISKRON_BRIDGE_AUTH_DIR", "ISKRON_BRIDGE_NO_UPDATE", "ISKRON_BRIDGE_PATH"]) delete e[k];
+  // The caller's own thread, session and call never ride into the run (#4522).
+  for (const k of Object.keys(e)) if (k === "BB_THREAD_ID" || k === "ISKRON_SPAWNED_FOR" || k.startsWith("OPENCODE")) delete e[k];
+  e.ISKRON_ORCHESTRA_DEFAULT = "0";
   return e;
 }
 const vOld = versionOf(oldFile);
@@ -239,9 +242,7 @@ try {
   // The seat beside first: a founding seat with a neighbour is refused 409 (node #5085).
   for (const [r, k, n] of [...(realm2 ? [[realm2, k2, n1b]] : []), [realm, k1, n1], [realm, k1, n2]]) {
     const brd = await list(r, k);
-    const line = brd.split("\n");
-    const i = line.findIndex((l) => l.includes(`:${n} —`));
-    const id = i === -1 ? null : line.slice(i, i + 8).map((l) => l.match(/^\s+id ([0-9a-f-]{36})/)?.[1]).find(Boolean);
+    const id = seatNumber(brd, n);
     if (!id) continue;
     const rv = await person.revoke(r, id);
     check(!rv.error, `cleanup: ${n} taken off`, rv.text.slice(0, 160));
