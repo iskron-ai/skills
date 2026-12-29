@@ -19,8 +19,13 @@ const { newScope, runIn } = await import(join(source, "shared/scope.ts"));
 async function startApi() {
   const seen = [];
   const server = createServer((req, res) => {
-    seen.push({ url: req.url, headers: { ...req.headers } });
     res.setHeader("content-type", "application/json");
+    // The list a boundary's name is translated by (#15405) is no door of the queues: not counted.
+    if (req.url?.startsWith("/graph/v1/realms?")) {
+      res.end(JSON.stringify({ items: [{ short_id: 5, owner_handle: "owner", slug: "demo" }] }));
+      return;
+    }
+    seen.push({ url: req.url, headers: { ...req.headers } });
     if (req.url?.includes("/invites")) {
       res.end(JSON.stringify({ items: [] }));
       return;

@@ -43,6 +43,8 @@ async function api(t, { entries, seat = null }) {
     // Only the area addresses are served (the address table, #12640).
     if (req.url.startsWith("/cases/v1/realms/") && req.url.includes("/raised?"))
       out = { cursor: "c", items: [] };
+    else if (req.url.startsWith("/graph/v1/realms?"))
+      out = { items: [{ short_id: 5, owner_handle: "probe", slug: "own" }] };
     else if (req.url.startsWith("/places/v1/me/orders")) out = { items: [], next_since: 0 };
     else if (req.url.startsWith("/places/v1/me/standings"))
       out = seat ? [{ id: SEAT, ...seat }] : [];

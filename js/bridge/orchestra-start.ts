@@ -24,7 +24,7 @@ export async function startRun(
   worktree: string,
   runs: Record<string, Run>,
   key: string,
-  canon: (name: string) => Promise<string | null>,
+  short: (name: string) => Promise<string | null>,
   gone?: { gone: boolean },
   take?: Take,
   bbProject?: string,
@@ -90,7 +90,7 @@ export async function startRun(
     else return refuseRun(authDir, runs, key, treeWhy);
     return treeWhy;
   }
-  const uncovered = await coverRefusal(run.worktree, run.realm, run.karta, canon, home);
+  const uncovered = await coverRefusal(run.worktree, run.realm, run.karta, short, home);
   if (uncovered) return refuseRun(authDir, runs, key, uncovered);
   if (gone?.gone) {
     const by = bb

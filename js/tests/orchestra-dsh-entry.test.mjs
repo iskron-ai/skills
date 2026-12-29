@@ -184,6 +184,13 @@ async function exitApi(t) {
   const state = { caseReads: 0 };
   const server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
+    if (req.url.startsWith("/graph/v1/realms?")) {
+      const items = [
+        { short_id: 5, owner_handle: "probe", slug: "own" },
+        { short_id: 6, owner_handle: "nks", slug: "other" },
+      ];
+      return res.end(JSON.stringify({ items }));
+    }
     if (req.url.startsWith("/cases/v1/realms/") && req.url.includes("/raised?"))
       return res.end(JSON.stringify({ cursor: "c", items: [] }));
     if (req.url.startsWith("/places/v1/me/orders"))

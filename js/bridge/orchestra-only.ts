@@ -4,13 +4,14 @@ import { bindParents } from "./orchestra-bb-parents.ts";
 import { readDemands } from "./orchestra-demands.ts";
 import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { readLaunchers } from "./orchestra-launchers.ts";
+import { publicHomes } from "./orchestra-names.ts";
 import { type DefaultScope, OUTSIDE_DEFAULT, outsideDefault } from "./orchestra-pass.ts";
 import { raiseRows } from "./orchestra-raise.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import { accountOfLaunchers, caseRefuser, refuseCall } from "./orchestra-refuse.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readRuns, runKey } from "./orchestra-runs.ts";
-import { realmCanon } from "./orchestra-tact.ts";
+import { realmShort } from "./orchestra-tact.ts";
 import { takeCall } from "./orchestra-take.ts";
 
 export interface OnlyInvite {
@@ -57,7 +58,8 @@ export async function selectedStep(
   if (runs[key]) return { ok: false, said: "only_invite_already_run" };
   const roleWhy = await roleRefusal(base, token, row, Object.values(runs));
   if (roleWhy) return { ok: false, said: roleWhy };
-  const ls = await readLaunchers(mcp, token);
+  const short = realmShort(base, token);
+  const ls = await publicHomes(await readLaunchers(mcp, token), short);
   await inheritAuto(authDir, mcp, token, ls);
   bindParents(authDir, [row], runs, seats, []);
   // Only this row reaches raising; no folding, stop, expiry, cleanup, or cursor writes.
@@ -66,7 +68,7 @@ export async function selectedStep(
     [row],
     ls,
     runs,
-    realmCanon(base, token),
+    short,
     async () => null,
     scope,
     gone,
