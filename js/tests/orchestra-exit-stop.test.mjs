@@ -15,6 +15,7 @@ import { BRIEF_MAX, startRun } from "../bridge/orchestra-start.ts";
 import { prepareTree } from "../bridge/orchestra-tree.ts";
 import { ORCHESTRA, SPAWN_LINE } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
+import { launchEnvelope } from "../shared/spawned-for.ts";
 import { orderRow, realmList, stopOrder } from "./fake-cases.mjs";
 import { fixture } from "./tree-fixture.mjs";
 
@@ -222,14 +223,10 @@ test("brief: a line past the paste limit is refused before any tree or run", asy
 });
 
 test("brief: a long graph and a large invite still fit the limit", () => {
+  const [realm, room, invite] = ["r999999999", 999999999, 999999];
   const line =
-    `${SPAWN_LINE} ${JSON.stringify({ invite: 999999, room: "201b813e-a41d-42c7-b869-a70e032c85e8" })} ` +
-    words(ORCHESTRA).brief(
-      `@${"o".repeat(20)}/${"g".repeat(20)}`,
-      931,
-      "201b813e-a41d-42c7-b869-a70e032c85e8",
-      999999,
-    );
+    `${SPAWN_LINE} ${JSON.stringify(launchEnvelope(realm, String(room), invite))} ` +
+    words(ORCHESTRA).brief(realm, 931, `№${room}`, invite);
   assert.ok(line.length <= BRIEF_MAX, `${line.length}: ${line}`);
 });
 

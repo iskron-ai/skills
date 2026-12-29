@@ -3,6 +3,7 @@ import { existsSync, statSync } from "node:fs";
 
 import { COVER, SPAWN_LINE } from "../delivery/index.ts";
 import { readCover } from "../shared/cover.ts";
+import { launchEnvelope } from "../shared/spawned-for.ts";
 import type { Launcher } from "./orchestra-launchers.ts";
 import type { CheckoutOf } from "./orchestra-orca.ts";
 
@@ -20,7 +21,8 @@ export function homeLine(
   r: { realm: string; karta: number; invite: number; room: string },
 ): string {
   if (!homeOf(own, r.realm, r.karta)) return "";
-  return `${SPAWN_LINE} ${JSON.stringify({ invite: r.invite, room: r.room, karta: r.karta })} `;
+  const pair = { ...launchEnvelope(r.realm, r.room, r.invite), karta: r.karta };
+  return `${SPAWN_LINE} ${JSON.stringify(pair)} `;
 }
 
 export function checkoutFor(

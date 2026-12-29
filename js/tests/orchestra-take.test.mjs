@@ -2,7 +2,8 @@
 // door — word of #48 in case №6432): POST /cases/v1/realms/{realm}/invites/take {room, invite}
 // by the machine's account, no seat, before the agent is launched. 409 call_not_open and 404
 // call_unknown hold the launch — the row stays refused with that code; an api without the door
-// (a route's 404/405) launches as before; a dry tact takes nothing.
+// (a route's 404/405) is not served since public-addresses-v1 (#15405, #15413): a call is taken
+// before its launch, so an unconfirmed take launches nothing; a dry tact takes nothing.
 //
 // ISKRON_BRIDGE_PATH aims the probe at any copy of the bridge: before #12742 nothing was taken.
 import assert from "node:assert/strict";
@@ -47,14 +48,17 @@ for (const [status, code] of [
   });
 
 for (const status of [404, 405])
-  test(`an api without the take door (${status}, no code): launched as before`, async (t) => {
+  test(`an api without the take door (${status}, no code): the take is not confirmed, nothing launched`, async (t) => {
     const o = await leading(t);
     o.fake.state.takeAnswer = { status, body: { title: "Not Found" } };
     await o.queue([invite(9, GOOD)]);
     const r = await o.step();
-    assert.match(r.out, /invite 9: launched/, r.err + r.out);
+    assert.match(r.out, /invite 9: take_unconfirmed/, r.err + r.out);
     assert.equal(o.fake.state.takes.length, 1, "the take tried");
-    assert.equal(o.launches().length, 1);
+    assert.equal(o.launches().length, 0, "no launch");
+    assert.equal(o.runs()[KEY]?.state, "refused", JSON.stringify(o.runs()));
+    assert.equal(o.runs()[KEY]?.why, "take_unconfirmed");
+    assert.equal(o.runs()[KEY]?.tree, undefined, "no tree laid for a call not taken");
   });
 
 test("a dry tact takes nothing and launches nothing", async (t) => {

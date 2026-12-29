@@ -68,7 +68,7 @@ export async function startRun(
   const withheld = pass.withheld();
   if (withheld) return withheld;
   // The call is taken before its tree and launch (#12742): not ours — the row stays refused
-  // with the api's code, no tree; an api without the door — launched as before.
+  // with the api's code, no tree; a take not confirmed is no launch either (#15405).
   const notOurs = (await take?.(run.realm, run.room, run.invite)) ?? null;
   if (notOurs) {
     runs[key] = { ...run, state: "refused", why: notOurs };

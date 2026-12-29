@@ -175,6 +175,9 @@ export interface Run {
   /** The invite a continuation registers on (#10995): the ownerless invite the call's ended
    * seat left; absent — the call's own invite. The row keeps its key by `invite`. */
   pair?: number;
+  /** The invite the present seat's signals named: a seat of the continuation's new pair takes
+   * the row over once (orchestra-quench.ts foldTape). */
+  seat_pair?: number;
   karta: number;
   launcher: string;
   harness: string;
