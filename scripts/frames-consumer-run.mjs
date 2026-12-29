@@ -38,6 +38,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { BUILT_BRIDGE } from "../js/tests/built.mjs";
+import { nameOf } from "../js/tests/fake-addresses.mjs";
 import { startFakeNks } from "../js/tests/fake-nks.mjs";
 import { PAT } from "../js/tests/ownseat-kit.mjs";
 import { roomFrame } from "../js/tests/room-frames.mjs";
@@ -166,10 +167,11 @@ async function runSeat(bridgePath, seat) {
       from = wd.out.length;
       for (const r of records) lateInto(r, tail);
       const f = typeof m === "string" ? {} : m;
-      // By id; an id-less frame by its own fields (the bridge may add some), a string as is.
+      // By id — the bridge names a delivery by its address (#15406), the fake knows whose it is; an
+      // id-less frame by its own fields (the bridge may add some), a string as is.
       const same = (t) =>
         typeof m === "string" ? t.raw === m
-        : f.id ? t.frame?.id === f.id
+        : f.id ? nameOf(t.frame?.id) === String(f.id)
         : Object.entries(f).every(([k, v]) => JSON.stringify(t.frame?.[k]) === JSON.stringify(v));
       const got = tapped.slice(before).find(same);
       const texts = textsOf(f);

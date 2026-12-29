@@ -30,7 +30,7 @@ import { test as nodeTest } from "node:test";
 
 import { seatKey } from "../shared/public-address.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
-import { launchEnv } from "./fake-addresses.mjs";
+import { frameKey, launchEnv } from "./fake-addresses.mjs";
 import { startFakeCodex } from "./fake-codex.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { progress } from "./room-frames.mjs";
@@ -3556,6 +3556,7 @@ test("two graphs: the stale batch and the wake batch are per place — each carr
   const idA = idOf(NKS, "proba");
   const idB = idOf(DRUGOY, "proba");
   const send = (f) => fake.control({ ws_send: JSON.stringify(f) });
+  const inB = (id) => frameKey(id, { realm: "r7" }); // the delivery's address in B's graph (#15406)
   // Stale: one frame for each place.
   await send(liveFrame("sa-1", NKS, "proba", 931, idA, "лежалое A", { stale: true }));
   await send(liveFrame("sb-1", DRUGOY, "proba", 48, idB, "лежалое B", { stale: true }));
@@ -3566,12 +3567,12 @@ test("two graphs: the stale batch and the wake batch are per place — each carr
   const staleA = events("stale").find((d) => !d.key);
   assert.deepEqual(
     staleB?.frames?.map((f) => f.id),
-    ["sb-1"],
+    [inB("sb-1")],
     JSON.stringify(events("stale")),
   );
   assert.deepEqual(
     staleA?.frames?.map((f) => f.id),
-    ["sa-1"],
+    [frameKey("sa-1")],
     JSON.stringify(events("stale")),
   );
   // Wake: a platform frame opens A's batch; B's frame beside it is not swallowed.
@@ -3583,24 +3584,23 @@ test("two graphs: the stale batch and the wake batch are per place — each carr
   const batch = events("backlog")[0];
   assert.deepEqual(
     batch.frames.map((f) => f.id),
-    ["wa-1"],
+    [frameKey("wa-1")],
     JSON.stringify(batch),
   );
   assert.ok(!batch.key, "the batch is A's");
-  const lone = events("frame").find((d) => d.frame?.id === "wb-1");
+  const lone = events("frame").find((d) => d.frame?.id === inB("wb-1"));
   assert.equal(lone?.key, keyB, "B's frame rides alone, under B's key");
-  const caseB = progress(901);
+  // A case frame names B by its address (#15404): it is B's, in B's graph, whatever the fixture's.
+  const { to: _to, realm: _realm, ...caseB } = progress(901);
   delete caseB.room.realm;
   Object.assign(caseB, { id: "case-b", to_standing_id: idB, stale: true });
   await send(caseB);
-  await waitUntil(
-    () => events("stale").some((d) => d.frames?.some((f) => f.id === "case-b")),
-    "the beside seat's case frame",
-  );
-  const routed = events("stale")
-    .flatMap((d) => d.frames ?? [])
-    .find((f) => f.id === "case-b");
-  assert.equal(routed.realm, DRUGOY, "a missing payload realm comes from the routed seat");
+  const withCase = () => events("stale").find((d) => d.frames?.some((f) => f.id === inB("case-b")));
+  await waitUntil(withCase, "the beside seat's case frame");
+  assert.equal(withCase().key, keyB, "the case frame came by B's door");
+  const routed = withCase().frames.find((f) => f.id === inB("case-b"));
+  assert.equal(routed.realm, "r7", "the frame's graph is the routed seat's");
+  assert.equal(routed.room.realm, "r7", "its case is that graph's too");
   // Each place's .seen holds its own frames only.
   const standings = join(dir, "standings");
   const seenWith = (id) =>
@@ -3608,11 +3608,9 @@ test("two graphs: the stale batch and the wake batch are per place — each carr
       (f) =>
         f.endsWith(".seen") && readFileSync(join(standings, f), "utf8").split("\n").includes(id),
     );
-  await waitUntil(
-    () => seenWith("wa-1").length && seenWith("wb-1").length,
-    "both marked delivered",
-  );
-  assert.notDeepEqual(seenWith("wa-1"), seenWith("wb-1"), "the two places share one .seen");
+  const [ofA, ofB] = [frameKey("wa-1"), inB("wb-1")];
+  await waitUntil(() => seenWith(ofA).length && seenWith(ofB).length, "both marked delivered");
+  assert.notDeepEqual(seenWith(ofA), seenWith(ofB), "the two places share one .seen");
 });
 
 test("a graph name the bridge cannot resolve is refused aloud — stand, bare register and leave ask for @owner/slug and name the held places; the list is re-read on each miss", async (t) => {
