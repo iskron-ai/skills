@@ -520,7 +520,7 @@ test("raw mind & account-settings writes are mechanically refused for --satellit
     realm: "@nks/nks-dev",
     karta: "931",
     model: "opus-4-6",
-    spawned_for: JSON.parse(SPAWN_ENV_VAL),
+    spawned_for: JSON.parse(SPAWN_ENV_VAL).spawned_for,
   });
   assert.ok(!regStand.result?.isError, textOf(regStand));
 
@@ -2325,7 +2325,7 @@ test("delegated stand distinguishes handleless project, mind and unknown rN", as
     fake.mcpUrl,
     dir,
     [],
-    { ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL },
+    { ISKRON_SPAWNED_FOR: launchEnv({ room: 1317, invite: 17 }, "r2234") },
     dir,
   );
   await worker.call("initialize", {

@@ -15,10 +15,10 @@ import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { GLOBAL_PREFIX, ROOT_SEAT, tool } from "../delivery/index.ts";
+import { GLOBAL_PREFIX, ROOT_SEAT, SPAWNED_FOR, tool } from "../delivery/index.ts";
 import { createHalts } from "../opencode/halts.ts";
 import { OPENCODE_CLIENT } from "../shared/clients.ts";
-import { launchEnv } from "./fake-addresses.mjs";
+import { launchEnv, PUBLIC } from "./fake-addresses.mjs";
 import {
   FILE as BRIDGE_UNDER_TEST,
   holdRecord,
@@ -420,6 +420,28 @@ for (const line of [
       await oc.stop();
     }
   });
+
+// The pair's numbers mean nothing in another graph (#15405): the cover's graph, once its rN is
+// known, is compared with the launch's, never swapped for it.
+test("spawned_for firstline in a folder of another graph takes no seat", T, async (t) => {
+  const s = await stage(t, { ...COVER, [GRAPH_KEY]: "@nks/drugoy" });
+  s.fake.state.structured = true;
+  s.fake.state.futureArgs.iskron_channel = ["spawned_for"];
+  const oc = await rootPlugin(s, s.project);
+  try {
+    oc.create("foreign-cover", { emit: false });
+    await assert.rejects(oc.turn("foreign-cover", `${INITIAL_LINE}\nhello`), {
+      message: SPAWNED_FOR.ru.echo(),
+    });
+    const acts = s.fake.state.calls
+      .filter((c) => c.name === "iskron_channel")
+      .map((c) => c.arguments.action);
+    assert.ok(!acts.some((x) => ["connect", "register", "mint"].includes(x)), acts.join());
+    assert.deepEqual(heardSeats(s.fake, null), []);
+  } finally {
+    await oc.stop();
+  }
+});
 
 test("spawned_for firstline claim refusal aborts before model work", T, async (t) => {
   const s = await stage(t);
@@ -836,6 +858,7 @@ test("P1-1: поздний provisional-held не снимает стоп, при
 
 // The committed output is the last release's build: a bridge of a mixed install, with no fresh mark.
 const RELEASED_BRIDGE = join(import.meta.dirname, "../../skills/establish-mcp/scripts/iskron.mjs");
+const RELEASE_SPEAKS_PUBLIC = readFileSync(RELEASED_BRIDGE, "utf8").includes(PUBLIC);
 for (const end of [
   "remove",
   "stop",
@@ -960,6 +983,17 @@ for (const bridge of ["мосте выпуска", "мосте ветки", "м�
         oc.create("root", { emit: false });
         oc.priorContext("root", () => []);
         const turn = oc.turn("root", `${INITIAL_LINE}\nпривет`).catch((e) => e);
+        // A release before public addresses cannot name the graph's rN (#15413): the claim is
+        // refused before any seat, so there is nothing to revoke. From the first release that
+        // speaks them on, the scene below runs on it too.
+        if (bridge === "мосте выпуска" && !RELEASE_SPEAKS_PUBLIC) {
+          assert.equal((await turn)?.message, SPAWNED_FOR.ru.echo(), "the turn is refused aloud");
+          const said = s.fake.state.calls.filter((c) => c.name === "iskron_channel");
+          const acts = said.map((c) => c.arguments.action);
+          assert.ok(!acts.some((x) => ["connect", "register", "revoke"].includes(x)), acts.join());
+          assert.deepEqual(heardSeats(s.fake), []);
+          return;
+        }
         await until(() => s.fake.state.counts.connect_asked > 0, "connect ушёл");
         oc.remove("root");
         await turn;

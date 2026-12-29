@@ -6,6 +6,8 @@
 // leaves through `out`, `frame`, `seats`; everything it hears comes in through `legacyIn`,
 // `seatIn`, `roomIn`, `orderIn`. Inner ids never leave: `leaks` names those that would.
 
+import { createHash } from "node:crypto";
+
 export const PUBLIC = "public-addresses-v1";
 export const PUBLIC_HEADER = "x-nks-public-addresses";
 
@@ -630,6 +632,11 @@ function returned(st, chan, live, session, resume) {
   receipts.set(resume.client_key, { said, session, standings, receipt });
   return { receipt };
 }
+
+/** The server session a probe calls `name`, in the one form the bridge takes (transport-headers.ts):
+ * sess_ + base64url of 32 bytes; the same name is the same session. */
+export const sessionId = (name) =>
+  `sess_${createHash("sha256").update(String(name)).digest("base64url")}`;
 
 /** The version door of a probe's own small server, before any session (graph @nks/nks-dev, node
  * #15413): true — the request asked the version and is answered with the agreed format. */

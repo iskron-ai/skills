@@ -55,12 +55,23 @@ export function foldTape(realm: string, tape: Signal[], runs: Record<string, Run
     if (seat && !run.bb && isHeadless(run.harness) && seat !== run.standing_id) {
       run.seat_claims ??= {};
       at = run.seat_claims[seat] ??= {};
-      if (at.holder_gen !== undefined && at.holder_gen !== gen) continue;
+      if (gen < (at.holder_gen ?? 0)) continue;
       at.holder_gen = gen;
     } else {
-      if (run.standing_id && run.standing_id !== seat) continue;
+      const pair = Number((s.spawned_for as { invite: unknown }).invite);
+      if (run.standing_id && run.standing_id !== seat) {
+        // Another seat is the run's only as its continuation's: the first one on the pair the
+        // continuation registers with (orchestra-dsh-reinvite.ts), its holder and its signals
+        // counted anew.
+        if (pair !== run.pair || run.seat_pair === pair) continue;
+        for (const k of ["holder_gen", "n", "rooms", "sat", "idle_due"] as const) delete run[k];
+      } else if (run.seat_pair !== undefined && pair !== run.seat_pair && pair !== run.pair)
+        continue;
+      // The seat's next holder is the run's too: a return from disk raises the generation
+      // (#15447). A lesser one is a word of a former holder.
+      if (gen < (run.holder_gen ?? 0)) continue;
       run.standing_id = seat;
-      if (run.holder_gen !== undefined && gen !== run.holder_gen) continue;
+      run.seat_pair = pair;
       run.holder_gen = gen;
       // A seat with our spawned_for is ours, whatever the launch's own outcome said.
       if (run.state === "launched" || run.state === "no_seat" || run.state === "refused")
@@ -75,7 +86,9 @@ type Composition = Pick<Run, "holder_gen" | "n" | "rooms" | "sat" | "idle_due">;
 function foldComposition(at: Composition, s: Signal): void {
   const n = Number(s.n);
   const idle = s.cause === "idle_due" || s.cause === "idle_warned";
-  if (Number.isFinite(n) && at.n !== undefined && n < at.n) return;
+  // One n is one signal of the seat (#6010): the exit observer reads the tape from a cursor of its
+  // own, and what the row has heard, and perhaps acted on, is no news the second time.
+  if (Number.isFinite(n) && at.n !== undefined && n <= at.n) return;
   // Any signal after idle_due — a membership or a fresh warning — means the count restarted.
   if (s.cause === "idle_due") at.idle_due = true;
   else delete at.idle_due;

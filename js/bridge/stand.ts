@@ -53,6 +53,7 @@ import { knock, resetKnocks } from "./knock.ts";
 import { takeReturnFailed } from "./launchreturn.ts";
 import { heardOnReturn, returnToStanding } from "./leave.ts";
 import { listenBlock, selfHeard } from "./listen.ts";
+import { withShortKnown } from "./mind-realm.ts";
 import { clearingRegister } from "./modelclear.ts";
 import {
   deriveParts,
@@ -136,7 +137,8 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   const asked = normName(a.name);
   const fault = asked ? nameFault(asked) : null;
   if (asked && fault) return (lines.push(sw().badName(asked, fault, NAME_MAX)), fail());
-  realm = await seatRealm(realm); // @owner/slug before any server call (#5838, #8677; hearing.ts)
+  // @owner/slug before any server call (#5838, #8677; hearing.ts), its rN with it (mind-realm.ts).
+  realm = await withShortKnown(await seatRealm(realm));
   let launch = await resolveStandLaunch(a, realm, realmList);
   if (launch.error && !launch.cold) return (lines.push(launch.error), fail());
   const done = (isError = false): Promise<JsonRpcMessage> =>
@@ -151,7 +153,7 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   const sat = gate?.ok ? { name: gate.name, caller: gate.caller } : null;
   if (gate?.ok) realm = gate.realm ?? realm; // resolved by the caller's inbox (realmapi.ts)
   if (gate?.ok) nameNotes.push(...gate.notes);
-  if (realm.startsWith("@") && !shortRealm(realm)) await resolveShortRealm(realm, realmList);
+  if (sat && realm.startsWith("@") && !shortRealm(realm)) await resolveShortRealm(realm, realmList);
   if (launch.cold) launch = await resolveStandLaunch(a, realm, realmList);
   if (launch.error) return (lines.push(launch.error), done(true));
   const basis = launch.basis;
@@ -208,10 +210,7 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   }
   // A seat of another graph stands beside on the channel the bridge holds (#5838).
   const noChannel = besideRefusal(realm, "stand");
-  if (noChannel) {
-    lines.push(noChannel);
-    return done(true);
-  }
+  if (noChannel) return (lines.push(noChannel), done(true));
   // take=true off a main seat with seats beside: no channel move is built — refused before connect (#6499).
   const holdsMain = prior ? besideHoldsMain(realm, prior, name) : null;
   if (holdsMain) return (lines.push(holdsMain), done(true));

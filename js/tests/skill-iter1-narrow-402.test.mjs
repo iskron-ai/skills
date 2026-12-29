@@ -222,7 +222,7 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
   await starts.prompt("s-collab", `${SPAWN_LINE} ${launchEnv(barePair)}\nhello`, "m1");
   starts.verify(
     "s-collab",
-    { action: "register", realm: REALM, karta: "931", name: "proba", spawned_for: barePair },
+    { action: "register", realm: "r5", karta: "931", name: "proba", spawned_for: barePair },
     {
       structuredContent: {
         action: "register",
@@ -246,7 +246,7 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
   const heldCollab = starts.apply(
     "s-collab",
     "iskron_stand",
-    { realm: REALM, karta: "931" },
+    { realm: "r5", karta: "931" },
     true,
     true,
   );

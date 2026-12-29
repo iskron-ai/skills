@@ -26,7 +26,7 @@ export async function endByPerson(
     }
     try {
       const res = await revokeStanding(base, id, {
-        headers: headers(), // the seat's graph — by its own address (places.ts)
+        headers: headers(), // the seat's address carries its graph (shared/api/places.ts)
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (res.ok || res.status === 410) ended.push(id);

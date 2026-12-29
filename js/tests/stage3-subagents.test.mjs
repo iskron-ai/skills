@@ -23,7 +23,7 @@ import { createChildren } from "../opencode/children.ts";
 import { rootAllowsOracle } from "../opencode/oracle-guard.ts";
 import { setDevOracleMode } from "../shared/dev-oracle.ts";
 import { latchSessionCapabilities } from "../shared/session-caps.ts";
-import { versionDoor } from "./fake-addresses.mjs";
+import { sessionId, versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, setup, startBridge, textOf } from "./ownseat-kit.mjs";
 
 test("latched oracle root survives folder mode changes", (t) => {
@@ -236,7 +236,7 @@ test("graph,case satellite sends no settings capability and hides settings tools
     let result = {};
     if (msg.method === "initialize") {
       headers.push(req.headers["x-capabilities"]);
-      res.setHeader("mcp-session-id", "graph-case-test");
+      res.setHeader("mcp-session-id", sessionId("graph-case-test"));
       result = {
         protocolVersion: "2025-06-18",
         capabilities: { tools: {} },
@@ -366,7 +366,7 @@ test("built satellite delegates to server oracle and preserves errors", async (t
     let result = {};
     if (msg.method === "initialize") {
       headers.push(req.headers["x-capabilities"]);
-      res.setHeader("mcp-session-id", "satellite-test");
+      res.setHeader("mcp-session-id", sessionId("satellite-test"));
       result = {
         protocolVersion: "2025-06-18",
         capabilities: { tools: {} },

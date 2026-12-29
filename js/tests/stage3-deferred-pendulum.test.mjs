@@ -11,10 +11,13 @@ import { setupChannel as setupOpenCode } from "../opencode/channel.ts";
 import { frameToText } from "../shared/frame-text.ts";
 import { deferredMine, stackOf } from "../shared/room-kinds.ts";
 import { afterTurn, DeferHold } from "../watchdog/defer.ts";
+import { frameKey } from "./fake-addresses.mjs";
+import { delivery } from "./room-frames.mjs";
 
 const digest = (id, body = `[stack:defer]\nDigest ${id}`) => ({
   type: "message",
   id,
+  ...delivery(id),
   body,
   origin: "peer",
   provenance: { from_standing: "@a:secretary" },
@@ -42,7 +45,7 @@ test("Codex holds only the latest deferred digest from each sender", () => {
   const [last] = hold.take();
   assert.equal(size, 1);
   assert.equal(last.frame.id, "three");
-  assert.deepEqual(last.supersededKeys, ["one", "two"]);
+  assert.deepEqual(last.supersededKeys, [frameKey("one"), frameKey("two")]);
 });
 
 test("OpenCode replaces busy-turn digests and queues only the last", async () => {

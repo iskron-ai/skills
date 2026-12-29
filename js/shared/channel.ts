@@ -20,6 +20,7 @@ import {
   ChannelSeats,
   DEAD_WS_REFUSALS,
   deadTokenAdvice,
+  frameIn,
   type HelloStanding,
   type ResumeRequest,
   type ResumeSeat,
@@ -162,6 +163,8 @@ export interface Frame {
 export interface HoldOptions {
   url: string;
   confirmHello?: (hello: Frame, session?: string | null) => boolean;
+  /** The main seat: any other missing from a warm hello has ended. Absent — every seat is to stand. */
+  main?: () => string | null | undefined;
   sessionId?: () => string | null;
   resume?: () => ResumeRequest | null;
   onResumeRefused?: (code: string) => void;
@@ -273,14 +276,11 @@ export function holdSocket(o: HoldOptions): Holder {
     sock.addEventListener("message", (e: MessageEvent) => {
       if (stopped || ws !== sock) return;
       lastLife = heardAt = Date.now();
-      const raw = typeof e.data === "string" ? e.data : words(CHANNEL).binaryFrame();
-      let frame: Frame | null = null;
-      if (typeof e.data === "string") {
-        try {
-          frame = JSON.parse(raw) as Frame;
-        } catch {
-          /* not JSON — delivered as is */
-        }
+      const frame = frameIn(e.data) as Frame | null;
+      // A frame without an address reaches no seat (graph @nks/nks-dev, node #15405): said, not lost.
+      if (!frame) {
+        if (!handing) o.onNote?.("unreadable_frame");
+        return;
       }
       if (!confirmed && frame?.type === "error") {
         const code = String(frame.code ?? frame.reason ?? "");
@@ -296,10 +296,10 @@ export function holdSocket(o: HoldOptions): Holder {
         }
       }
       if (frame?.type === "hello") {
-        const list = Array.isArray(frame.standings) ? frame.standings : null;
+        const list = Array.isArray(frame.standings) ? frame.standings : [];
+        const lost = seats?.lost(list, o.main?.()) ?? [];
         if (
-          !validDirectHello(frame, seats) ||
-          !list ||
+          !validDirectHello(frame, seats, o.main?.()) ||
           (o.confirmHello && !o.confirmHello(frame, sentSession))
         ) {
           if (sentResume) {
@@ -315,10 +315,11 @@ export function holdSocket(o: HoldOptions): Holder {
         }
         confirmed = frame.channel_seq;
         seats = new ChannelSeats(confirmed as number, list);
+        for (const f of lost) o.onFrame(JSON.stringify(f), f);
         rolloutTold = false;
         watchLife(Number(frame.ping_interval_seconds) * 1000);
       }
-      if (!confirmed || !frame || frame.channel_seq !== confirmed) return;
+      if (!confirmed || frame.channel_seq !== confirmed) return;
       const control = ["life_check", "standing_ended", "stop"].includes(String(frame.type));
       if (control && !seats?.current(frame)) return;
       if (frame.type === "standing_ended") seats?.note(seatKey(frame), null);

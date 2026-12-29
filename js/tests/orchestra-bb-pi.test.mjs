@@ -1,6 +1,8 @@
 // #14720: the bb CLI (#13430) and pi host (#4701) are stand-ins. The daemon, extension and its thin bridge
 // run the shipped protocol against fake NKS in the worktree chosen by the adapter.
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { bb, CALL } from "./bb-raise-kit.mjs";
@@ -22,6 +24,11 @@ test("bb pi: one invite pins the brief, the three tools and a seat on the same d
       inputSchema: { type: "object" },
     }),
   );
+  // The machine's held seat as the bridge writes it, its server named: a narrow session has no
+  // settings tools and learns the graph's rN from the api found by that record (#12111, #15405).
+  const hold = join(o.dir, "standings", "probe-1.hold");
+  const held = JSON.parse(readFileSync(hold, "utf8"));
+  writeFileSync(hold, JSON.stringify({ ...held, server: `${o.fake.base}/mcp` }));
   await o.queue([invite(1, { ...CALL, harness: "pi", capabilities: "oracle,collab" })]);
   const result = await o.step();
   assert.match(result.out, /invite 1: launched/);

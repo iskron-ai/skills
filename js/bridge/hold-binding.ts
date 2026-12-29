@@ -1,11 +1,27 @@
 // (graph @nks/nks-dev, node #15408) Verify the stored identity before admitting a socket.
 import { channelTokenOf } from "../shared/api/channel.ts";
 import type { Frame } from "../shared/channel.ts";
-import { heldSeat, positiveSeq, seatKey } from "../shared/public-address.ts";
+import { heldSeat, positiveSeq, publicRealm, seatKey } from "../shared/public-address.ts";
 import { parseSpawn, sameSpawn } from "../shared/spawned-for.ts";
 import { noteChannelSession } from "./channelnamed.ts";
 import { type HoldRecord, readHoldRecord, writeHoldRecord } from "./holdrecord.ts";
 import { sameRealm } from "./realms.ts";
+
+/** The binding a connect or register receipt names whole; anything less proves none. */
+export function receiptBinding(
+  seat:
+    | { realm?: unknown; standing_seq?: unknown; channel_seq?: unknown; holder_gen?: unknown }
+    | null
+    | undefined,
+): HoldRecord["binding"] {
+  const { realm, standing_seq, channel_seq, holder_gen } = seat ?? {};
+  return publicRealm(realm) &&
+    positiveSeq(standing_seq) &&
+    positiveSeq(channel_seq) &&
+    positiveSeq(holder_gen)
+    ? { realm, standing_seq, channel_seq, holder_gen }
+    : undefined;
+}
 
 export function bindingOf(rec: HoldRecord, hello: Frame): HoldRecord["binding"] {
   const candidates = hello.standings?.filter(

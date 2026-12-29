@@ -6,7 +6,7 @@ import { stampOrigin } from "./complete.ts";
 import { commitDiskResume, type DiskResumeAttempt, resumeHoldHooks } from "./disk-resume.ts";
 import type { ChannelEvent, Door } from "./door.ts";
 import { notify } from "./doorout.ts";
-import { takeSpool } from "./handoff.ts";
+import { sayNote, takeSpool } from "./handoff.ts";
 import { confirmBinding } from "./hold-binding.ts";
 import { channelSession, dropOwnHoldRecord } from "./holdrecord.ts";
 import { drainWhenFree, E, type Frame, H, returnEnded } from "./holdstate.ts";
@@ -41,6 +41,7 @@ export function openHolder(
   H.holder = holdChannel(
     bindAll<HoldOptions>({
       url,
+      main: () => H.door?.standingId,
       sessionId: () => channelSession(),
       ...resumeHoldHooks(diskResume, (code) => {
         log(`disk resume refused for ${key}: ${code}`);
@@ -82,11 +83,17 @@ export function openHolder(
         }
         if (full?.type === "hello") learnFromHello(full, primary);
         const { door: d, note } = routeNamed(full?.type === "hello" ? null : full, primary);
+        if (!d) {
+          // A seat beside may still come back (#7602): its frame waits. Otherwise the frame has no seat
+          // here — said once and confirmed, so the seats held go on hearing (#15406).
+          if (note && H.spoolHeld > 0) return false;
+          if (note) sayNote(note, primary);
+          return true;
+        }
         if (note) {
           log(note);
-          (d ?? primary.door).broadcast({ kind: "note", text: note });
+          d.broadcast({ kind: "note", text: note });
         }
-        if (!d) return false;
         deps.deliverTo(d, raw, frame, withSeatRealm(full, d, primary));
         E.pulse?.(full?.type === "hello" ? "hello" : "frame");
         if (full?.type === "hello") drainWhenFree(() => takeSpool(key, deps.held, onFrame));

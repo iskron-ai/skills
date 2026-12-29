@@ -36,7 +36,8 @@ interface Known {
   /** Since when this file has followed the holders: nothing earlier is known. */
   since: number;
   holders: Record<string, Holder[]>;
-  asks: Record<string, { thread: Thread; at: number }>;
+  /** `realm` — the case's graph rN: its number is one only there. */
+  asks: Record<string, { thread: Thread; at: number; realm?: string }>;
   calls: Record<string, Thread>;
 }
 
@@ -113,10 +114,12 @@ export function noteAsk(
   thread: Thread,
   room: string,
   kartas: readonly number[],
+  realm: string,
 ): void {
   change(authDir, (k) => {
     for (const a of addresses)
-      for (const karta of kartas) k.asks[askKey(a, room, karta)] = { thread, at: Date.now() };
+      for (const karta of kartas)
+        k.asks[askKey(a, room, karta)] = { thread, at: Date.now(), realm };
   });
 }
 
@@ -151,7 +154,8 @@ function callerOf(k: Known, row: Row, runs: Record<string, Run>): Thread {
   if (!Number.isFinite(at)) return null;
   const key = askKey(author, String(row.room), Number(row.karta));
   const ask = k.asks[key];
-  if (!ask) return holderAt(k, author, at);
+  // The same number in another graph is another case: no ask of this call's own.
+  if (!ask || (ask.realm && ask.realm !== row.realm)) return holderAt(k, author, at);
   // Another moment than the ask's: an earlier call into the same case, or clocks too far apart to
   // judge by moments at all.
   delete k.asks[key];

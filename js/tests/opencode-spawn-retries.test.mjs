@@ -59,7 +59,7 @@ test(
       const gaps = starts.slice(1).map((at, i) => at - starts[i]);
       assert.ok(gaps.at(-1) >= 4 * BASE_MS, `gaps between tries: ${gaps.join(", ")} ms`);
       // Past the bound: refused with the given-up word, no bridge, no server.
-      const gaveUp = SPAWNED_FOR.ru.gaveUp?.(TRIES, pair.room, pair.invite);
+      const gaveUp = SPAWNED_FOR.ru.gaveUp?.(TRIES, `r5 №${pair.room}`, pair.invite);
       assert.ok(gaveUp, "the plugin has a given-up word");
       assert.equal(refusals.at(-1), gaveUp);
       // Loud end once: the plugin's error log names it, not once per refused session.

@@ -3,14 +3,9 @@
 // subscription's, not the connection's: a frame sent again in a new subscription after a break
 // or a resubscribe is known by its id (the last 1000 ids of the channel).
 import { type Frame, type Holder, type HoldOptions } from "../shared/channel.ts";
+import { presentHolder } from "../shared/channel-wire.ts";
 import { normalizeMessage } from "../shared/complete-message.ts";
-import {
-  addressed,
-  deliveryKey,
-  positiveSeq,
-  seatKey,
-  standingKey,
-} from "../shared/public-address.ts";
+import { addressed, deliveryKey, positiveSeq, seatKey } from "../shared/public-address.ts";
 import { bindScope, currentScope } from "../shared/scope.ts";
 import { channelSession, sessionOfBridge } from "./holdrecord.ts";
 import { type Lost, type TickEntry } from "./muxtick.ts";
@@ -183,12 +178,8 @@ export function deliver(s: Sub, f: Frame): boolean {
   s.heardAt = Date.now();
   const id = deliveryKey(f);
   if (f.type === "life_check" || f.type === "standing_ended" || f.type === "stop") {
-    const key = standingKey(f.realm, f.standing_seq);
-    const gen = s.generations.get(key);
-    // A check of a seat the channel never named is answered "unknown" (lifeanswer.ts, #11362).
-    const foreign = gen === undefined && !!key && f.type === "life_check";
-    if (!positiveSeq(f.holder_gen) || (gen !== f.holder_gen && !foreign)) return false;
-    if (f.type === "standing_ended") noteSeat(s, key, null);
+    if (!presentHolder(s.generations, f)) return false;
+    if (f.type === "standing_ended") noteSeat(s, seatKey(f), null);
     const seat = asSeatFrame(f);
     if (s.handing) s.handing.onFrame(seat.raw);
     else s.o.onFrame(seat.raw, seat.frame);
@@ -205,7 +196,8 @@ export function deliver(s: Sub, f: Frame): boolean {
   if (
     !positiveSeq(f.seq) ||
     !id ||
-    !s.standings.includes(seatKey(f.to)) ||
+    // A seat that ended since hello is still the channel's: its last frame is no gap.
+    !(s.standings.includes(seatKey(f.to)) || s.generations.has(seatKey(f.to))) ||
     f.seq > s.nextSeq ||
     !addressed(f)
   ) {

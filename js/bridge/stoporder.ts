@@ -71,7 +71,7 @@ async function finish(end: OrderEntry): Promise<void> {
   );
   if (writeOrder(end)) return answerOutcome(end);
   journalRefused(end.id, true);
-  await sendAck(end.base, end.id, end.state, end.reason);
+  await sendAck(end);
 }
 
 async function execute(o: Order, base: string, framed: boolean): Promise<void> {
@@ -87,8 +87,11 @@ async function execute(o: Order, base: string, framed: boolean): Promise<void> {
   }
   // The read lists every seat of the account: one this session does not hold is another's.
   if (taken.has(o.id) || (!framed && !holdsSeat(o.standing_id, false))) return;
-  if (!doors().some((d) => d.standingId === o.standing_id && d.holderGen === o.holder_gen)) return;
-  noteEndedSeat(o.standing_id);
+  // The seat is held here under another holder: the order is not for this one — its own, or the
+  // read after the next hello, takes it. A seat not held at all is refused (carry).
+  const here = doors().filter((d) => d.standingId === o.standing_id);
+  if (here.length && !here.some((d) => d.holderGen === o.holder_gen)) return;
+  noteEndedSeat(o.standing_id); // held or not yet: a register move under way skips it (endedseats.ts)
   taken.add(o.id);
   return fly(o.id, (f) => carry(o, base, f));
 }
@@ -113,7 +116,7 @@ async function carry(o: Order, base: string, f: { end: OrderEntry | null }): Pro
   // accepted is the order on disk (#7510): not on disk — no accepted, the outcome goes alone.
   const kept = writeOrder(entry);
   if (!kept) journalRefused(o.id, false);
-  const accepted = kept ? sendAck(base, o.id, "accepted") : null;
+  const accepted = kept ? sendAck(entry) : null;
   // An api out of reach does not hold the stop longer than the cap…
   if (accepted) await Promise.race([accepted, sleep(ACCEPT_CAP_MS)]);
   const socket = heldSocket(); // the stop lets the seat go: its token now

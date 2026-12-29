@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { versionDoor } from "./fake-addresses.mjs";
+import { sessionId, versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT } from "./ownseat-kit.mjs";
 
 async function probe(t, early, retry = false, status = 404, sendCancel = true, queue = false) {
@@ -22,7 +22,7 @@ async function probe(t, early, retry = false, status = 404, sendCancel = true, q
     let body = "";
     for await (const chunk of req) body += chunk;
     const msg = JSON.parse(body || "{}");
-    if (msg.method === "initialize") res.setHeader("mcp-session-id", "probe");
+    if (msg.method === "initialize") res.setHeader("mcp-session-id", sessionId("probe"));
     if (msg.method === "notifications/cancelled") cancel = msg;
     if (queue && msg.method === "ping") {
       carrierStarted = true;

@@ -35,10 +35,9 @@ for (const launch of [false, true])
     fake.state.futureArgs.iskron_channel = ["spawned_for"];
     fake.state.structured = true;
     fake.state.futureArgs.iskron_stand = ["spawned_for"];
-    await fake.control({
-      richTools: true,
-      orchestra: { realms: { [REALM]: { invites: [7, 8].map((n) => call(n, GOOD)) } } },
-    });
+    // The queue's calls are of the very case the invitations name: a refusal goes by both (#15405).
+    const invites = [7, 8].map((n) => ({ ...call(n, GOOD), room_id: "12" }));
+    await fake.control({ richTools: true, orchestra: { realms: { [REALM]: { invites } } } });
     const directory = mkdtempSync(join(tmpdir(), "iskron-limit-"));
     const rec = await plugin(
       {
@@ -72,6 +71,7 @@ for (const launch of [false, true])
             to_standing: "@tester:proba",
             event_kind: "room.invite",
             line: { entry_id: n, kind: "invite", key: "invite:r5/s1", fields: {} },
+            body: "", // a delivery without a body is a cut one: the bridge reads it whole (#15406)
           }),
         });
       const emit = (type, data = {}) =>
