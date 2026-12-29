@@ -2,6 +2,7 @@
 // with the key of the account that opened the seat (the read — orderread.ts). An answer the
 // api has not taken is repeated from the journal (orderjournal.ts) until it is taken.
 import { envName } from "../delivery/index.ts";
+import { ruleOf } from "../shared/api/door.ts";
 import { ackOrder } from "../shared/api/orders.ts";
 import { positiveSeq, seatFields } from "../shared/public-address.ts";
 import { scoped } from "../shared/scope.ts";
@@ -56,7 +57,8 @@ export function headers(): Record<string, string> {
 
 /**
  * One answer. taken — the api took it, repeated it as a no-op, or holds the order closed
- * (409: its state wins, 404: not this account's) — nothing to repeat; otherwise a later try.
+ * (409: its state wins, 404: not this account's), or refuses this very answer (422) — nothing to
+ * repeat; otherwise a later try. A 409 of the same request still under way is a later try (#15410).
  * The entry is the caller's: a disk that refused it does not lose its one answer.
  */
 export async function sendAck(e: OrderEntry): Promise<"taken" | "later"> {
@@ -77,7 +79,15 @@ export async function sendAck(e: OrderEntry): Promise<"taken" | "later"> {
       { headers: { ...headers(), "x-nks-realm": realm }, signal: AbortSignal.timeout(TIMEOUT_MS) },
     );
     if (res.ok) return (await res.json())?.id === id ? "taken" : "later";
-    if (res.status === 404) return "taken";
+    const rule = await ruleOf(res);
+    if (
+      res.status === 404 ||
+      res.status === 422 ||
+      (res.status === 409 && rule !== "request_in_flight")
+    ) {
+      log(`stop order ${id}: answer ${state} not taken (${res.status}${rule ? ` ${rule}` : ""})`);
+      return "taken";
+    }
     log(`stop order ${id}: answer ${state} refused (${res.status}) — repeated later`);
   } catch (e) {
     log(
