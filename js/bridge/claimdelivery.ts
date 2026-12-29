@@ -14,8 +14,9 @@ import {
   noteClaimReceipt,
   noteClaimSeat,
 } from "./claimseat.ts";
+import { CFG } from "./config.ts";
 import { structuredOf } from "./fields.ts";
-import { isCanonRealm, resolveShortRealm, shortRealm } from "./realms.ts";
+import { resolveShortRealm, shortRealm } from "./realms.ts";
 import { refusalOf } from "./refusal.ts";
 import { secretaryRetry } from "./secretary-seat.ts";
 import {
@@ -55,7 +56,8 @@ export function launchAdmission(msg: JsonRpcMessage): JsonRpcMessage | null {
     return null;
   try {
     if (a.spawned_for === null || isEmptySpawnPlaceholder(a.spawned_for)) delete a.spawned_for;
-    if (isCanonRealm(a.realm) && !shortRealm(a.realm)) {
+    // A name not known as rN yet, a bare slug too, is compared once the graph list resolves it (#15405).
+    if (typeof a.realm === "string" && a.realm.trim() && !shortRealm(a.realm)) {
       if (a.spawned_for !== undefined) parseSpawn(a.spawned_for, "r1");
       validateLaunchEnv();
       if (!stand && a.action !== "register" && (a.spawned_for !== undefined || hasLaunchSource(a)))
@@ -71,18 +73,22 @@ export function launchAdmission(msg: JsonRpcMessage): JsonRpcMessage | null {
   }
 }
 
-/** Resolve @owner/slug → rN when needed and validate/remember a stand launch pair before connect. */
+/**
+ * Resolve @owner/slug → rN when needed and validate/remember a stand launch pair before connect.
+ * `cold` — a satellite whose graph is not known as rN yet: it finds the api by its caller's inbox
+ * (satellite.ts, #12113), so the pair is judged again after that, still before connect.
+ */
 export async function resolveStandLaunch(
   a: Record<string, unknown>,
   realm: string,
   list: () => Promise<string | null>,
-): Promise<{ basis?: ReturnType<typeof launchBasis>; error?: string }> {
+): Promise<{ basis?: ReturnType<typeof launchBasis>; error?: string; cold?: boolean }> {
   if (realm.startsWith("@") && !shortRealm(realm) && needsLaunchShort(a))
     await resolveShortRealm(realm, list);
   try {
     return { basis: launchBasis({ ...a, realm }) };
   } catch (e) {
-    return { error: (e as Error).message };
+    return { error: (e as Error).message, cold: CFG.satellite && !shortRealm(realm) };
   }
 }
 
@@ -92,7 +98,8 @@ export async function resolveRegisterLaunch(
   list: () => Promise<string | null>,
 ): Promise<string | null> {
   if (typeof ch.realm !== "string") return null;
-  if (ch.realm.startsWith("@") && !shortRealm(ch.realm)) await resolveShortRealm(ch.realm, list);
+  if (!shortRealm(ch.realm) && (ch.realm.startsWith("@") || needsLaunchShort(ch)))
+    await resolveShortRealm(ch.realm, list);
   try {
     const basis = launchBasis(ch);
     if (basis) {

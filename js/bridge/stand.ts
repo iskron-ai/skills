@@ -137,12 +137,11 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   const fault = asked ? nameFault(asked) : null;
   if (asked && fault) return (lines.push(sw().badName(asked, fault, NAME_MAX)), fail());
   realm = await seatRealm(realm); // @owner/slug before any server call (#5838, #8677; hearing.ts)
-  const launch = await resolveStandLaunch(a, realm, realmList);
-  if (launch.error) return (lines.push(launch.error), fail());
-  const basis = launch.basis;
+  let launch = await resolveStandLaunch(a, realm, realmList);
+  if (launch.error && !launch.cold) return (lines.push(launch.error), fail());
   const done = (isError = false): Promise<JsonRpcMessage> =>
-    standAnswer(msg, lines, realm, basis, isError, createdHere);
-  const cwd = askedCwd ?? (runWorktreeForBasis(basis, isDirectory) || sessionCwd());
+    standAnswer(msg, lines, realm, launch.basis, isError, createdHere);
+  const cwd = askedCwd ?? (runWorktreeForBasis(launch.basis, isDirectory) || sessionCwd());
   // The owner's role — only on the human's word (owner.ts, #6550 p.2).
   const notOwner = await ownerRefusal(realm, karta);
   if (notOwner) return (lines.push(notOwner), done(true));
@@ -153,6 +152,9 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   if (gate?.ok) realm = gate.realm ?? realm; // resolved by the caller's inbox (realmapi.ts)
   if (gate?.ok) nameNotes.push(...gate.notes);
   if (realm.startsWith("@") && !shortRealm(realm)) await resolveShortRealm(realm, realmList);
+  if (launch.cold) launch = await resolveStandLaunch(a, realm, realmList);
+  if (launch.error) return (lines.push(launch.error), done(true));
+  const basis = launch.basis;
   rememberBasis({ realm, karta }, basis);
   const parts = asked || sat ? null : deriveParts(model, cwd);
   const fitted = parts ? fitName(parts) : null;
