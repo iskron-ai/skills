@@ -55,7 +55,7 @@ export function foldTape(realm: string, tape: Signal[], runs: Record<string, Run
     if (seat && !run.bb && isHeadless(run.harness) && seat !== run.standing_id) {
       run.seat_claims ??= {};
       at = run.seat_claims[seat] ??= {};
-      if (at.holder_gen !== undefined && at.holder_gen !== gen) continue;
+      if (gen < (at.holder_gen ?? 0)) continue;
       at.holder_gen = gen;
     } else {
       const pair = Number((s.spawned_for as { invite: unknown }).invite);
@@ -64,10 +64,13 @@ export function foldTape(realm: string, tape: Signal[], runs: Record<string, Run
         // continuation registers with (orchestra-dsh-reinvite.ts), its holder counted anew.
         if (pair !== run.pair || run.seat_pair === pair) continue;
         delete run.holder_gen;
-      }
+      } else if (run.seat_pair !== undefined && pair !== run.seat_pair && pair !== run.pair)
+        continue;
+      // The seat's next holder is the run's too: a return from disk raises the generation
+      // (#15447). A lesser one is a word of a former holder.
+      if (gen < (run.holder_gen ?? 0)) continue;
       run.standing_id = seat;
       run.seat_pair = pair;
-      if (run.holder_gen !== undefined && gen !== run.holder_gen) continue;
       run.holder_gen = gen;
       // A seat with our spawned_for is ours, whatever the launch's own outcome said.
       if (run.state === "launched" || run.state === "no_seat" || run.state === "refused")
