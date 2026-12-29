@@ -310,7 +310,8 @@ test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored to
       /сверь\S*\s*≠\s*запиш|разделяя\s+чтение|чтение\/сверку\s+и\s+запись|read\/audit|separate\s+from\s+write|read\s+(?:vs\.?|and)\s+write/i,
       `ORACLE_WORDS.${lang}.description keeps a read/write split`,
     );
-    assert.match(desc, /what[\s\S]*why[\s\S]*provenance/);
+    // The description names the public fields in order (graph @nks/nks-dev, #15557).
+    assert.match(desc, /intention[\s\S]*text[\s\S]*provenance/);
     assert.ok(desc.length <= 1000, `ORACLE_WORDS.${lang}.description grew to ${desc.length}`);
     const topology = ORCHESTRA[lang].dshBrief("@nks/nks-dev", 2816, ROOM, "oracle_case");
     assert.doesNotMatch(
