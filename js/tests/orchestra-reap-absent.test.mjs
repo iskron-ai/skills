@@ -25,13 +25,14 @@ import {
   leading,
   REALM,
   REPO,
+  RN,
   ROOM,
   terminalBridge,
 } from "./orchestra-raise-kit.mjs";
 
-const DEAD = `${REALM}|${ROOM}|5`;
+const DEAD = `${RN}|${ROOM}|5`;
 const row = (over) => ({
-  realm: REALM,
+  realm: RN,
   room: ROOM,
   invite: 5,
   karta: 931,
@@ -44,7 +45,8 @@ const row = (over) => ({
   runtime: "rt_fake",
   orca_local: true,
   at: "2026-11-13T10:00:00Z",
-  standing_id: "seat-old",
+  standing_id: "r5/s800",
+  holder_gen: 1,
   sat: true,
   rooms: 0,
   // Its tree, as a launch of these days had one: kept until the client's end is proven.
@@ -54,7 +56,7 @@ const row = (over) => ({
     path: "/gone/tree",
     commonDir: "/gone/.git",
     baseOID: "0".repeat(40),
-    realm: REALM,
+    realm: RN,
     room: ROOM,
     invite: 5,
     state: "ready",
@@ -113,7 +115,7 @@ for (const stale of [false, true])
     const r = await o.step();
     if (stale) {
       assert.match(r.out, /invite 9: terminal_absent/);
-      assert.ok(o.runs()[`${REALM}|${ROOM}|9`].terminal_absent);
+      assert.ok(o.runs()[`${RN}|${ROOM}|9`].terminal_absent);
       // The fake names every terminal alike, so the second launch's own binding fails too.
       assert.doesNotMatch(r.out, /invite 10: (launch_unclear|limit_reached)/);
       assert.equal(o.launches().length, 2);
@@ -146,6 +148,8 @@ async function laid(t, shape, env = {}, queued = true) {
     join(o.dir, "run", "orchestra-runs.json"),
     JSON.stringify({ runs: { [DEAD]: row(shape) } }),
   );
+  // The seat of the laid row is known to the api and ended (410), never unknown (404).
+  o.fake.state.addresses.seat("r5/s800");
   if (queued) await o.queue([invite(9, GOOD)]);
   return o;
 }
@@ -195,7 +199,7 @@ for (const [name, shape, state] of [
     assert.equal(dead.tree.state, "ready", "no client exit is claimed: the tree stays");
     assert.equal(o.launches().length, 1);
     assert.equal(o.closes().length, 0, "nothing to close");
-    assert.equal(o.runs()[`${REALM}|${ROOM}|9`].orca_local, true, "the local launch is recorded");
+    assert.equal(o.runs()[`${RN}|${ROOM}|9`].orca_local, true, "the local launch is recorded");
   });
 
 test("absent: a row launched before the local record is never marked, and holds its slot", async (t) => {
@@ -218,7 +222,7 @@ test("absent: a launch made with a pairing variable is not recorded local", asyn
   await o.queue([invite(9, GOOD)]);
   const r = await o.step();
   assert.match(r.out, /invite 9: launched/, r.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].orca_local, undefined);
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].orca_local, undefined);
 });
 
 test("absent: step --only honours no stored mark while a pairing variable is set", async (t) => {
@@ -249,7 +253,7 @@ test("absent: an exited client's row with an expired order stays live for its re
   assert.equal(dead.closed, "client_exited", "the exit fact the re-stop needs stays");
   // The daemon's exit observer (its own 5 s timer) stops the marked row's seat once more.
   const stops = () =>
-    o.fake.state.orders.human.filter((h) => h.method === "POST" && h.id === "seat-old");
+    o.fake.state.orders.human.filter((h) => h.method === "POST" && h.id === "r5/s800");
   assert.equal(stops().length, 0, "not stopped before the mark");
   const until = Date.now() + 15_000;
   while (!stops().length && Date.now() < until) await new Promise((d) => setTimeout(d, 100));

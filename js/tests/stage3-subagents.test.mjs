@@ -23,6 +23,7 @@ import { createChildren } from "../opencode/children.ts";
 import { rootAllowsOracle } from "../opencode/oracle-guard.ts";
 import { setDevOracleMode } from "../shared/dev-oracle.ts";
 import { latchSessionCapabilities } from "../shared/session-caps.ts";
+import { versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, setup, startBridge, textOf } from "./ownseat-kit.mjs";
 
 test("latched oracle root survives folder mode changes", (t) => {
@@ -226,6 +227,7 @@ test("graph,case satellite sends no settings capability and hides settings tools
   const { dir } = await setup(t);
   const headers = [];
   const server = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     if (req.method !== "POST") return res.writeHead(405).end();
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -341,6 +343,7 @@ test("built satellite delegates to server oracle and preserves errors", async (t
   const { dir } = await setup(t);
   const headers = [];
   const server = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     if (req.method === "GET" && req.url?.startsWith("/api/graph/v1/realms")) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(

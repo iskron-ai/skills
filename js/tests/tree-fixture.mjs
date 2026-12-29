@@ -30,8 +30,8 @@ export function fixture(t) {
   const base = command(source, "rev-parse", "HEAD");
   command(source, "update-ref", "refs/remotes/origin/main", base);
   const row = {
-    realm: "@probe/own",
-    room: "room",
+    realm: "r5",
+    room: "42",
     invite: 1,
     state: "preparing",
     at: "generation",

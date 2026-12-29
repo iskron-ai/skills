@@ -8,9 +8,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cli, GOOD, invite, leading, REALM, ROOM } from "./orchestra-raise-kit.mjs";
+import { cli, GOOD, invite, leading, RN, ROOM } from "./orchestra-raise-kit.mjs";
 
-const KEY = `${REALM}|${ROOM}|9`;
+const KEY = `${RN}|${ROOM}|9`;
 
 test("a launch: the call taken by the machine's account before the agent is launched", async (t) => {
   const o = await leading(t);
@@ -21,8 +21,8 @@ test("a launch: the call taken by the machine's account before the agent is laun
   assert.match(r.out, /invite 9: launched/, r.err + r.out);
   assert.equal(o.fake.state.takes.length, 1, JSON.stringify(o.fake.state.takes));
   const [take] = o.fake.state.takes;
-  assert.equal(take.realm, REALM);
-  assert.deepEqual(take.body, { room: ROOM, invite: 9 });
+  assert.equal(take.realm, RN);
+  assert.deepEqual(take.body, { room: Number(ROOM), invite: 9 });
   assert.equal(take.bearer, "probe-pat", "the machine's account");
   assert.equal(take.session, null, "no seat's session");
   assert.equal(launchedAtTake, 0, "taken before the launch");

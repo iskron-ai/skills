@@ -10,10 +10,10 @@ import { test } from "node:test";
 import * as parents from "../bridge/orchestra-bb-parents.ts";
 import { launchSuffix } from "../shared/spawned-for.ts";
 
-const REALM = "@nks/nks-dev";
+const REALM = "r5";
 const LEAD = "@tester:lead";
-const ONE = "11111111-1111-4111-8111-111111111111";
-const TWO = "22222222-2222-4222-8222-222222222222";
+const ONE = "1317";
+const TWO = "1318";
 const MIN = 60_000;
 
 /** A machine's file under a clock the probe moves; `sees` — one tact over these rows. */
@@ -144,10 +144,10 @@ test("a holder unseen for a week is forgotten, a seat held since then is not tak
 
 test("a launch's seat names its thread only when the launch was seated here", (t) => {
   const m = machine(t);
-  const author = `@tester:mac.one.model${launchSuffix({ room: ONE, invite: 1 })}`;
+  const author = `@tester:mac.one.model${launchSuffix({ realm: REALM, room: Number(ONE), invite: 1 })}`;
   const run = { realm: REALM, room: ONE, invite: 1, karta: 931, bb: { thread: "thr_b" } };
   const at = m.now();
   const row = (invite) => ({ room: TWO, invite, author, at });
-  assert.deepEqual(m.sees([row(1)], { b: { ...run, standing_id: "seat-b" } }), ["thr_b"]);
+  assert.deepEqual(m.sees([row(1)], { b: { ...run, standing_id: "r5/s802" } }), ["thr_b"]);
   assert.deepEqual(m.sees([row(2)], { b: run }), [null]);
 });

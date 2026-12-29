@@ -6,10 +6,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { foldTape } from "../bridge/orchestra-quench.ts";
+import { seatOf } from "./fake-cases.mjs";
 
-const REALM = "@nks/nks-dev";
-const ROOM = "725414c2-7078-4dfa-a5b9-140adb3b3422";
-const FOREIGN = "77777777-7777-4777-8777-777777777777";
+const REALM = "r5";
+const ROOM = "1317";
+const FOREIGN = "r5/s877";
 
 for (const state of ["preparing", "ambiguity", "launched"])
   test(`claim: a headless row in ${state} without a recorded process binds no seat by its pair`, () => {
@@ -27,8 +28,14 @@ for (const state of ["preparing", "ambiguity", "launched"])
       REALM,
       [
         {
-          spawned_for: { invite: 9, room: ROOM },
-          standing: FOREIGN,
+          room: { realm: REALM, seq: Number(ROOM) },
+          spawned_for: { invite: 9, room: Number(ROOM) },
+          standing: {
+            ...seatOf(FOREIGN),
+            standing: "@tester:foreign",
+            channel_seq: 3,
+            holder_gen: 1,
+          },
           n: 1,
           cause: "idle_due",
           rooms: [],

@@ -16,7 +16,7 @@ import { startFakeNks } from "./fake-nks.mjs";
 import { PAT, startBridge, textOf } from "./ownseat-kit.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const [REALM, ROOM] = ["@nks/nks-dev", "70efab85-1f3b-46a2-a279-c9e806a9b371"];
+const [REALM, ROOM] = ["@nks/nks-dev", "1317"];
 const RU_NOTE = " [Только граф: дело не читай и iskron_collab не вызывай]";
 const EN_NOTE = " [Graph only: do not read cases or call iskron_collab]";
 const UP_TOOLS = "orient,look,case,channel,oracle,collab"

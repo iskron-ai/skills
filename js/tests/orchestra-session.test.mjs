@@ -10,8 +10,9 @@ import { command } from "./demands-fixture.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 
 const realm = "@nks/nks-dev";
-const room = "725414c2-7078-4dfa-a5b9-140adb3b3422";
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const room = "1317";
+/** The daemon's own id of its session: random, no server number (bridge/orchestra-session.ts). */
+const processId = /^sess_[A-Za-z0-9_-]{43}$/;
 
 test("orchestra session: direct reads share one process UUID across tacts; control stays untagged", async () => {
   const fake = await startFakeNks({ pat: "probe-pat", mind: { orchestra: [] } });
@@ -40,19 +41,20 @@ test("orchestra session: direct reads share one process UUID across tacts; contr
     join(dir, "run", "orchestra-runs.json"),
     JSON.stringify({
       runs: {
-        [`${realm}|${room}|1`]: {
-          realm,
+        [`r5|${room}|1`]: {
+          realm: "r5",
           room,
           invite: 1,
           state: "raised",
           at: new Date().toISOString(),
-          standing_id: "old-seat",
+          standing_id: "r5/s800",
+          holder_gen: 1,
           rooms: 0,
           sat: true,
           idle_due: true,
         },
-        [`@probe/off|${room}|2`]: {
-          realm: "@probe/off",
+        [`r7|${room}|2`]: {
+          realm: "r7",
           room,
           invite: 2,
           state: "ambiguity",
@@ -108,7 +110,7 @@ test("orchestra session: direct reads share one process UUID across tacts; contr
     }
     const demands = await command(dir, ["demands", "--realm", realm]);
     assert.equal(demands.code, 0, demands.err + demands.out);
-    const execPath = `/api/cases/v1/realms/${encodeURIComponent("@probe/off")}/raised`;
+    const execPath = "/api/cases/v1/realms/r7/raised";
     const until = Date.now() + 10_000;
     while (!calls.some((c) => c.path === execPath) && Date.now() < until)
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -124,8 +126,8 @@ test("orchestra session: direct reads share one process UUID across tacts; contr
     );
     for (const path of [
       "/api/graph/v1/realms",
-      `/api/cases/v1/realms/${encodeURIComponent(realm)}/invites`,
-      `/api/cases/v1/realms/${encodeURIComponent(realm)}/raised`,
+      `/api/cases/v1/realms/r5/invites`,
+      `/api/cases/v1/realms/r5/raised`,
       "/api/graph/v1/nodes/931",
     ])
       assert.ok(
@@ -136,7 +138,8 @@ test("orchestra session: direct reads share one process UUID across tacts; contr
       reads.filter((c) => c.path.endsWith("/raised")).length >= 3,
       "includes pre-stop reread",
     );
-    for (const read of reads) assert.match(read.session ?? "", uuid, `${read.path} carries a UUID`);
+    for (const read of reads)
+      assert.match(read.session ?? "", processId, `${read.path} carries it`);
     assert.equal(
       new Set(reads.map((c) => c.session)).size,
       1,

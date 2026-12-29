@@ -12,14 +12,14 @@ import { test } from "node:test";
 import { ROOM } from "./dsh-kit.mjs";
 import { headlessInvite, leadingHeadless } from "./headless-kit.mjs";
 
-const KARTA = "22222222-2222-4222-8222-222222222222";
+const KARTA = "r5#931";
 const entry = (id, kind, extra = {}) => ({
   id,
   kind,
   to_standing_id: null,
   to_karta_node_id: null,
   in_reply_to: null,
-  author_standing_id: "33333333-3333-4333-8333-333333333333",
+  author_standing_id: "r5/s804",
   author: "@tester:lead",
   payload: {},
   ...extra,

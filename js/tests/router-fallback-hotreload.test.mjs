@@ -40,6 +40,7 @@ import { setupBridge } from "../extension/tools.ts";
 import { setDevOracleMode } from "../shared/dev-oracle.ts";
 import { writeServerFlowMode } from "../shared/flow-mode.ts";
 import { newScope, runIn } from "../shared/scope.ts";
+import { versionDoor } from "./fake-addresses.mjs";
 import { alive, daemonPids } from "./mux-kit.mjs";
 import { FILE, NODE, textOf, until } from "./ownseat-kit.mjs";
 import { entrance } from "./status-kit.mjs";
@@ -215,6 +216,7 @@ test("completeDecision preserves cooled-down BYOK failure reason across turns, i
   const hitModels = [];
   let catalogHits = 0;
   const api = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");
@@ -538,6 +540,7 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
   let onOracleCall = null;
 
   const mcpSrv = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const auth = req.headers.authorization ?? "";
@@ -640,6 +643,7 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
   // the oracle's word comes from the server, no model runs on this machine — #14859):
   let companionFlowMode = "mediated";
   const api = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");
@@ -900,6 +904,7 @@ test("real thin ↔ daemon seam hot-reloads dev-oracle.json and rotated <authDir
   const deleted = [];
   let sidSeq = 0;
   const mcpSrv = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const auth = req.headers.authorization ?? "";

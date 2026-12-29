@@ -6,12 +6,14 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { invite, leadingDsh, ROOM } from "./dsh-kit.mjs";
+import { orderKey } from "./fake-addresses.mjs";
+import { ackOrder } from "./fake-orders.mjs";
 
 process.env.NODE_OPTIONS = `--require ${join(dirname(fileURLToPath(import.meta.url)), "fast-clock.cjs")}`;
 process.env.FAST_CLOCK = "10";
-const SEAT = "11111111-1111-4111-8111-111111111111";
-const KARTA = "22222222-2222-4222-8222-222222222222";
-const LEAD = "33333333-3333-4333-8333-333333333333";
+const SEAT = "r5/s801";
+const KARTA = "r5#931";
+const LEAD = "r5/s804";
 const entry = (id, kind, extra = {}) => ({
   id,
   kind,
@@ -83,7 +85,7 @@ async function check(t, state, own, phase = "dormant") {
       const registry = join(o.dir, "run", "orchestra-runs.json");
       const data = JSON.parse(readFileSync(registry, "utf8"));
       const row = Object.values(data.runs).find((r) => r.invite === 31);
-      row.orders = [...(row.orders ?? []), "ord-own"];
+      row.orders = [...(row.orders ?? []), orderKey("ord-own")];
       writeFileSync(registry, JSON.stringify(data));
     });
   await fetch(`${base}/control`, {
@@ -96,30 +98,14 @@ async function check(t, state, own, phase = "dormant") {
     }),
   });
   if (state === "stopped") {
-    const ack = await fetch(`${base}/api/places/v1/me/orders/ord-foreign/ack`, {
-      method: "POST",
-      headers: {
-        authorization: "Bearer probe-pat",
-        "content-type": "application/json",
-        "user-agent": "probe",
-      },
-      body: JSON.stringify({ state: "stopped" }),
-    });
+    const ack = await ackOrder(o.fake, "ord-foreign", "stopped");
     assert.ok(ack.ok, `foreign stop ack: ${ack.status}`);
   }
   await o.room("open", [share, first, entry(33, "said", { to_standing_id: SEAT })]);
   const calls = o.dshCalls().length;
   await o.step();
   if (phase !== "dormant" && state === "issued") {
-    const ack = await fetch(`${base}/api/places/v1/me/orders/ord-foreign/ack`, {
-      method: "POST",
-      headers: {
-        authorization: "Bearer probe-pat",
-        "content-type": "application/json",
-        "user-agent": "probe",
-      },
-      body: JSON.stringify({ state: "stopped" }),
-    });
+    const ack = await ackOrder(o.fake, "ord-foreign", "stopped");
     assert.ok(ack.ok);
   }
   for (let i = 0; i < 20 && o.run(31)?.state !== "ended"; i++) {
@@ -128,7 +114,7 @@ async function check(t, state, own, phase = "dormant") {
   }
   const ended = await o.until(31, (r) => r.state === "ended");
   assert.equal(o.dshCalls().length, calls, "no continuation after the foreign stop was read");
-  assert.equal(ended.foreign_stop?.id, "ord-foreign");
+  assert.equal(ended.foreign_stop?.id, orderKey("ord-foreign"));
   assert.equal(ended.foreign_stop?.state, state);
 }
 

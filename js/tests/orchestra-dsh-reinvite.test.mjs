@@ -12,11 +12,11 @@ import { test } from "node:test";
 
 import { invite, leadingDsh, ROOM } from "./dsh-kit.mjs";
 
-const SEAT = "11111111-1111-4111-8111-111111111111";
-const NEXT_SEAT = "55555555-5555-4555-8555-555555555555";
-const OTHER_SEAT = "44444444-4444-4444-8444-444444444444";
-const KARTA = "22222222-2222-4222-8222-222222222222";
-const LEAD = "33333333-3333-4333-8333-333333333333";
+const SEAT = "r5/s801";
+const NEXT_SEAT = "r5/s805";
+const OTHER_SEAT = "r5/s802";
+const KARTA = "r5#931";
+const LEAD = "r5/s804";
 
 const lead = { author_standing_id: LEAD, author: "@tester:lead" };
 const inviteEntry = (n) => ({
@@ -134,7 +134,7 @@ test("dsh: platform-authored own exit revoke uses the registry and continues", a
 // The left's by.id (nks-api cdffdc29): the seat whose session revoked it; satellite_of (nks-api
 // b1e5fdcd): the seat the left seat was raised next to. The seat itself and that parent are its
 // own release; any other seat — the call's run seat too — is foreign, whatever the registry says.
-const SATELLITE = "66666666-6666-4666-8666-666666666666";
+const SATELLITE = "r5/s808";
 const byId = (n, seat, by, satelliteOf) => ({
   ...revoked(n),
   author_standing_id: null,
@@ -142,7 +142,7 @@ const byId = (n, seat, by, satelliteOf) => ({
   payload: {
     reason: "revoked",
     by: { id: by },
-    karta: { id: KARTA, seq: 5 },
+    karta: { id: KARTA, seq: 931 },
     ...(satelliteOf && { satellite_of: satelliteOf }),
   },
 });
@@ -151,7 +151,7 @@ for (const [what, seat, by, blocked, satelliteOf] of [
   ["the run seat revoking its satellite, no satellite_of, is foreign", SATELLITE, SEAT, true],
   ["the parent revoking its satellite (satellite_of) is own", SATELLITE, SEAT, false, SEAT],
   ["satellite_of present, a third seat revoking, is foreign", SATELLITE, OTHER_SEAT, true, SEAT],
-  ["satellite_of as {id}, not LAB's string, is absent", SATELLITE, SEAT, true, { id: SEAT }],
+  ["satellite_of without the seat's number is absent", SATELLITE, SEAT, true, { realm: "r5" }],
   ["a satellite revoking its parent is foreign", SEAT, SATELLITE, true],
   ["the run seat revoking an unrelated seat of the role is foreign", OTHER_SEAT, SEAT, true],
   ["a satellite revoking itself is its own release", SATELLITE, SATELLITE, false],
@@ -193,8 +193,18 @@ test("dsh: the continuation registers on the ownerless invite its seat left, not
   assert.match(out, /invite 201: dormant_woken_205, launched/, out);
   const calls = o.dshCalls();
   assert.equal(calls.length, 2);
-  assert.deepEqual(pairOf(calls[1]), { invite: 204, room: ROOM }, "the open pair of the role");
-  assert.deepEqual(pairOf(calls[0]), { invite: 201, room: ROOM });
+  assert.deepEqual(
+    pairOf(calls[1]),
+    {
+      realm: "r5",
+      spawned_for: { room: Number(ROOM), invite: 204 },
+    },
+    "the open pair of the role",
+  );
+  assert.deepEqual(pairOf(calls[0]), {
+    realm: "r5",
+    spawned_for: { room: Number(ROOM), invite: 201 },
+  });
   // The continuation's seat signals on its own pair: it folds into the call's row.
   await o.queue(
     [],
@@ -264,7 +274,10 @@ test("dsh: no ownerless invite — the continuation keeps the call's pair", asyn
   // Another seat's ownerless invite is not the call's.
   await o.room("open", [share(251), inviteEntry(251), ownerless(252, OTHER_SEAT), said(253)]);
   assert.match((await o.step()).out, /invite 251: dormant_woken_253, launched/);
-  assert.deepEqual(pairOf(o.dshCalls()[1]), { invite: 251, room: ROOM });
+  assert.deepEqual(pairOf(o.dshCalls()[1]), {
+    realm: "r5",
+    spawned_for: { room: Number(ROOM), invite: 251 },
+  });
 });
 
 test("dsh: the ownerless invite of a sleeping call raises no fresh agent", async (t) => {

@@ -7,15 +7,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { caseAsked, casePage, caseStatus, seatOf } from "./fake-cases.mjs";
 import { procsIn, putDownLogged, removeDir } from "./teardown-kit.mjs";
 
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const FAKE = fileURLToPath(new URL("./fake-bb.mjs", import.meta.url));
-export const REALM = "@a/b";
+export const REALM = "r1";
 export const HOUR = 60 * 60_000;
 export const iso = (ago) => new Date(Date.now() - ago).toISOString();
 
-/** cases: {room: {status, entries, children}}; seats: {id: {cases, open_lines, asked_of}}. */
+/** cases: {<number>: {status, entries, children}}; seats: {id: {cases, open_lines, asked_of}}. */
 export async function machine(
   t,
   { cases = {}, seats = {}, threads = {}, parentKnown = true } = {},
@@ -42,33 +43,37 @@ export async function machine(
     const say = (v, code = 200) =>
       res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(v));
     if (url.pathname.endsWith("/me/standings")) {
-      const id = url.searchParams.get("standing");
-      return say({ items: seats[id] ? [{ id, ...seats[id] }] : [] });
+      // A seat is asked by its number in the graph the header names (#15404).
+      const id = `${req.headers["x-nks-realm"]}/${url.searchParams.get("standing")}`;
+      return say({ items: seats[id] ? [{ ...seatOf(id), ...seats[id] }] : [] });
     }
     const seat = /\/standings\/([^/]+)$/.exec(url.pathname);
     if (seat && req.method === "DELETE") {
-      revoked.push({ id: seat[1], realm: req.headers["x-nks-realm"] });
-      delete seats[seat[1]];
+      const id = `${req.headers["x-nks-realm"]}/${seat[1]}`;
+      revoked.push(id);
+      delete seats[id];
       return res.writeHead(204).end();
     }
     if (url.pathname.endsWith("/cases/v1/rooms")) {
       const parent = url.searchParams.get("parent");
+      const realm = req.headers["x-nks-realm"];
+      if (!/^r[1-9]\d*$/.test(realm ?? "")) return say({}, 400);
       const items = (cases[parent]?.children ?? [])
         .filter((id) => (cases[id].status ?? "open") === "open")
         .map((id) => ({
-          id,
-          opened_by_standing_id: cases[id].by ?? "seat",
+          realm,
+          seq: Number(id),
+          opened_by_standing: seatOf(cases[id].by ?? "r1/s801"),
           last_entry_id: 1000 + cases[id].entries.length,
         }));
-      return say({ items, ...(parentKnown ? { parent } : {}) });
+      return say({ items, ...(parentKnown ? { parent: { realm, seq: Number(parent) } } : {}) });
     }
-    const room = /\/rooms\/([^/]+)(\/history)?$/.exec(url.pathname);
-    const c = room && cases[room[1]];
+    const at = caseAsked(req);
+    if (!at) return say({}, 400);
+    const c = cases[at.seq];
     if (!c) return say({}, 404);
-    if (!room[2]) return say({ status: c.status ?? "open" });
-    const since = Number(url.searchParams.get("since"));
-    const items = c.entries.filter((e) => e.id > since);
-    say({ items, cursor: items.at(-1)?.id ?? since });
+    if (!at.history) return say(caseStatus(at, c.status));
+    say(casePage(c.entries, at));
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -122,15 +127,15 @@ export const line = (id, author, verdict = "partial", over = {}) => ({
 /** A bb run of this machine, asleep in `room` with its line taken. */
 export const run = (bin, over = {}) => ({
   realm: REALM,
-  room: "room",
+  room: "42",
   invite: 9,
   karta: 931,
   state: "dormant",
   harness: "opencode",
   author: "@a:lead",
-  author_user_id: "u",
+  author_user_seq: 41,
   at: iso(2 * HOUR),
-  standing_id: "seat",
+  standing_id: "r1/s801",
   tree: { state: "ready" },
   bb: {
     bin,
@@ -141,6 +146,6 @@ export const run = (bin, over = {}) => ({
     final: "completed",
     exit: "0",
   },
-  dormant: { since: iso(HOUR), cursor: 10, seats: ["seat"], karta: "role", asks: {} },
+  dormant: { since: iso(HOUR), cursor: 10, seats: ["r1/s801"], karta: "r1#931", asks: {} },
   ...over,
 });

@@ -15,7 +15,11 @@ import { BRIEF_MAX, startRun } from "../bridge/orchestra-start.ts";
 import { prepareTree } from "../bridge/orchestra-tree.ts";
 import { ORCHESTRA, SPAWN_LINE } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
+import { orderRow, realmList, stopOrder } from "./fake-cases.mjs";
 import { fixture } from "./tree-fixture.mjs";
+
+const SEAT = "r5/s801";
+const MAX = Number.MAX_SAFE_INTEGER;
 
 /** The person's word: no scope of the default (bridge/orchestra-pass.ts). */
 const { pass: PASS } = passNew({}, null, null);
@@ -33,7 +37,8 @@ async function api(t, answer, orders = () => []) {
       const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
       const items = since ? [] : orders(stops);
       out = { items, next_since: items.length ? 1 : since };
-    } else if (req.url === "/places/v1/standings/seat/stop") {
+    } else if (req.url.startsWith("/graph/v1/realms")) out = realmList({ 5: "@probe/own" });
+    else if (req.url === "/places/v1/standings/s801/stop") {
       const payload = JSON.parse(body || "{}");
       stops.push(payload);
       [status, out] = answer(payload, stops.length);
@@ -51,7 +56,8 @@ async function exited(t, closed = "client_exited") {
   assert.equal(await prepareTree(f.auth, f.runs, "own", f.source), null);
   Object.assign(f.row, {
     state: "raised",
-    standing_id: "seat",
+    standing_id: "r5/s801",
+    holder_gen: 1,
     harness: "opencode",
     ...(closed && { closed }),
   });
@@ -75,17 +81,17 @@ const unknownReason = [
 test("exit stop: an unknown client_exited reason is retried once as other and takes the order", async (t) => {
   const f = await exited(t);
   const a = await api(t, (p) =>
-    p.reason_code === "client_exited" ? unknownReason : [201, { id: "order-1" }],
+    p.reason_code === "client_exited" ? unknownReason : [201, stopOrder(SEAT, p, 1)],
   );
   await observeExec(f.auth, a.url, "synthetic");
   assert.deepEqual(
     a.stops.map((s) => s.reason_code),
     ["client_exited", "other"],
   );
-  assert.equal(a.stops[0].client_id, a.stops[1].client_id, "one idempotent order, not two");
+  assert.equal(typeof a.stops[1].client_key, "string");
   const own = readRuns(f.auth).own;
   assert.equal(own.state, "stopping");
-  assert.equal(own.order_id, "order-1");
+  assert.equal(own.order_id, "r5-o1");
 });
 
 test("exit stop: an ended seat (410 standing_already_ended) ends the exited tree run and frees its slot", async (t) => {
@@ -101,7 +107,7 @@ test("exit stop: an ended seat (410 standing_already_ended) ends the exited tree
 test("exit stop: a failed order after the exit stops once more and ends only on an ended seat", async (t) => {
   const f = await exited(t);
   const a = await api(t, () => [410, { errors: [{ rule: "standing_already_ended" }] }]);
-  Object.assign(f.row, { state: "stopping", order_id: "order", stop_outcome: "failed" });
+  Object.assign(f.row, { state: "stopping", order_id: "r5-o9", stop_outcome: "failed" });
   writeRuns(f.auth, f.runs);
   await observeExec(f.auth, a.url, "synthetic");
   assert.equal(a.stops.length, 1, "one stop by the exit reason replaces the failed order");
@@ -113,14 +119,14 @@ test("exit stop: a failed order after the exit stops once more and ends only on 
   // The seat is not proven over: the slot and the tree stay.
   const h = await exited(t);
   const b = await api(t, () => [500, {}]);
-  Object.assign(h.row, { state: "stopping", order_id: "order", stop_outcome: "failed" });
+  Object.assign(h.row, { state: "stopping", order_id: "r5-o9", stop_outcome: "failed" });
   writeRuns(h.auth, h.runs);
   await observeExec(h.auth, b.url, "synthetic");
   assert.equal(readRuns(h.auth).own.state, "stopping");
   assert.equal(readRuns(h.auth).own.tree.state, "ready");
 
   const g = await exited(t, null);
-  Object.assign(g.row, { state: "stopping", order_id: "order", stop_outcome: "failed" });
+  Object.assign(g.row, { state: "stopping", order_id: "r5-o9", stop_outcome: "failed" });
   writeRuns(g.auth, g.runs);
   await observeExec(g.auth, a.url, "synthetic");
   assert.equal(readRuns(g.auth).own.state, "stopping");
@@ -133,23 +139,23 @@ test("exit stop: a refused order after the daemon closed the client stops once m
   const f = await exited(t);
   const a = await api(
     t,
-    () => [201, { id: "order-exit" }],
+    (p) => [201, stopOrder(SEAT, p, 2)],
     (stops) =>
       stops.length
         ? [
-            {
-              id: "order-exit",
-              standing_id: "seat",
+            orderRow({
+              id: "r5-o2",
+              standing_id: SEAT,
               state: "stopped",
               issued_at: new Date().toISOString(),
-            },
+            }),
           ]
         : [],
   );
   Object.assign(f.row, {
     state: "stopping",
-    order_id: "order",
-    orders: ["order"],
+    order_id: "r5-o9",
+    orders: ["r5-o9"],
     stop_outcome: "refused",
     stopping_at: "2026-11-18T00:00:00Z",
     reaped: "client_exited",
@@ -186,12 +192,17 @@ test("exit stop: an ended seat after exit frees the slot and the clean tree goes
 
 test("brief: a line past the paste limit is refused before any tree or run", async () => {
   const runs = {};
-  const own = { launcher: "orca", harnesses: { opencode: { models: ["m"] } } };
+  // The longest public address — every number the greatest safe integer, the role named by its home.
+  const own = {
+    launcher: "orca",
+    harnesses: { opencode: { models: ["m"] } },
+    homes: { [`r${MAX}#${MAX}`]: "/nonexistent" },
+  };
   const row = {
-    realm: `@${"x".repeat(200)}/graph`,
-    room: "201b813e-a41d-42c7-b869-a70e032c85e8",
-    invite: 1,
-    karta: 931,
+    realm: `r${MAX}`,
+    room: String(MAX),
+    invite: MAX,
+    karta: MAX,
     harness: "opencode",
     model: "m",
   };

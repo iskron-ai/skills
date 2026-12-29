@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { BUILT_CHANNEL } from "./built.mjs";
+import { versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
 // graph @nks/nks-dev #13357 v10 — producer declaration artifact v0.73.
@@ -84,6 +85,7 @@ test("local dev engine uses createModelPort + createOracleEngine, callerStanding
   const cancelledUpstream = [];
   let upstreamId;
   const server = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     res.setHeader("content-type", "application/json");
@@ -999,6 +1001,7 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
     },
   ];
   const server = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");

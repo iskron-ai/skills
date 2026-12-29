@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { frameToText } from "../shared/frame-text.ts";
+import { versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 
 const REALM = "@nks/nks-dev";
@@ -42,6 +43,7 @@ async function launch(t, opts = {}) {
   if (opts.tools) fake.state.tools = opts.tools;
   const requests = [];
   const proxy = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     res.setHeader("content-type", "application/json");

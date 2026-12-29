@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { invite, REALM, ROOM } from "./dsh-kit.mjs";
+import { launchEnv } from "./fake-addresses.mjs";
 import { card, HOST, machine, manual } from "./orchestra-default-kit.mjs";
 
 const at = "2026-12-23T00:00:00Z";
@@ -22,7 +23,7 @@ const PLACES = {
     await root.leave();
   },
   "an agent the orchestrator raised": (m) =>
-    m.seat({ env: { ISKRON_SPAWNED_FOR: JSON.stringify({ invite: 9, room: ROOM }) } }),
+    m.seat({ env: { ISKRON_SPAWNED_FOR: launchEnv({ room: Number(ROOM), invite: 9 }) } }),
   "a fresh hold record of nobody alive": (m) => {
     const url = `${m.fake.base}/channel/ws/p`;
     const hold = { realm: REALM, karta: 931, name: "gone", url, at: Date.now() };

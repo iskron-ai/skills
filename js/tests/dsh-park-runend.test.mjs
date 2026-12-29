@@ -9,15 +9,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-const ROOM = "725414c2-7078-4dfa-a5b9-140adb3b3422";
-const SEAT = "11111111-1111-4111-8111-111111111111";
-const REALM = "@nks/test";
+const ROOM = "1317";
+const SEAT = "r9/s801";
+const REALM = "r9";
 
 test("dsh park: a park that fails after the check leaves the seat to the death window", async (t) => {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "iskron-park-runend-")));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   process.env.ISKRON_BRIDGE_AUTH_DIR = dir;
-  process.env.ISKRON_SPAWNED_FOR = JSON.stringify({ invite: 7, room: ROOM });
+  process.env.ISKRON_SPAWNED_FOR = JSON.stringify({
+    realm: REALM,
+    spawned_for: { room: Number(ROOM), invite: 7 },
+  });
   const { readArgs, setConfig } = await import("../bridge/config.ts");
   setConfig(readArgs(["http://127.0.0.1:9/mcp", "--auth-dir", dir, "--no-browser"]));
   const { writeRuns } = await import("../bridge/orchestra-runs.ts");

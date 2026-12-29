@@ -14,10 +14,11 @@ import {
   goDormant,
   stepDormant,
 } from "../bridge/orchestra-dsh-dormant.ts";
+import { caseAsked, casePage, caseStatus, orderRow } from "./fake-cases.mjs";
 
-const SEAT = "11111111-1111-4111-8111-111111111111";
-const OTHER = "44444444-4444-4444-8444-444444444444";
-const KARTA = "22222222-2222-4222-8222-222222222222";
+const SEAT = "r1/s801";
+const OTHER = "r1/s802";
+const KARTA = "r1#931";
 // A sleep the composition rule does not lead (orchestra-dsh-cases.ts: only runs whose continuation
 // returns to the same session are; OpenCode's exec and bb runs are not): its share, case and
 // window still end it. The probes of that path walk both live carriers' row shapes — an OpenCode
@@ -49,7 +50,7 @@ const OFF_SHAPES = [
     },
   ],
 ];
-const LEAD = "33333333-3333-4333-8333-333333333333";
+const LEAD = "r1/s804";
 
 const entry = (id, kind, fields = {}) => ({
   id,
@@ -92,17 +93,11 @@ async function caseApi(
       return res.writeHead(503).end("{}");
     if (state.refuse === "409" && history)
       return res.writeHead(409).end(JSON.stringify({ errors: [{ rule: "standing_required" }] }));
-    if (!history) return res.end(JSON.stringify({ status: state.status }));
+    const at = caseAsked(req);
+    if (!at) return res.writeHead(400).end("{}");
+    if (!history) return res.end(JSON.stringify(caseStatus(at, state.status)));
     if (onHistory) onHistory();
-    const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
-    const items = state.entries.filter((e) => e.id > since);
-    res.end(
-      JSON.stringify({
-        items,
-        cursor: items.length ? items[items.length - 1].id : since,
-        numbering: "case",
-      }),
-    );
+    res.end(JSON.stringify(casePage(state.entries, at)));
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -111,9 +106,9 @@ async function caseApi(
 }
 
 const exitedRun = (over = {}) => ({
-  realm: "@nks/test",
+  realm: "r1",
   author: "@tester:lead",
-  room: "room-1",
+  room: "42",
   invite: 9,
   karta: 931,
   launcher: "l",
@@ -124,6 +119,7 @@ const exitedRun = (over = {}) => ({
   state: "ended",
   at: "2026-11-01T00:00:00Z",
   standing_id: SEAT,
+  holder_gen: 1,
   why: "seat_gone_after_exit",
   tree: { state: "ready" },
   dsh: { pid: 1, events: "/e", final: "completed", exit: "0", session: "s-1" },
@@ -435,7 +431,7 @@ test("dormancy: a clean exit with the case open sleeps on the seat's own last wo
     "the cursor lands on the seat's own last word, not the journal's end",
   );
   assert.deepEqual(r.dormant.seats, [SEAT]);
-  assert.equal(r.dormant.karta, KARTA, "the invited role's uuid comes from the invite entry");
+  assert.equal(r.dormant.karta, KARTA, "the invited role's address comes from the invite entry");
   assert.deepEqual(r.dormant.asks, { 10: SEAT }, "the seat's own asks are kept for answers");
 });
 
@@ -1154,7 +1150,12 @@ async function ordersApi(t, order) {
     if (!req.url.startsWith("/api/places/v1/me/orders")) return res.writeHead(404).end("{}");
     const since = Number(new URL(req.url, "http://x").searchParams.get("since") ?? 0);
     const items = [state.order, ...state.extra].filter((o) => o.seq > since);
-    res.end(JSON.stringify({ items, next_since: items.length ? items.at(-1).seq : since }));
+    res.end(
+      JSON.stringify({
+        items: items.map(orderRow),
+        next_since: items.length ? items.at(-1).seq : since,
+      }),
+    );
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -1170,7 +1171,7 @@ test("a known own order stays own beside a foreign stop", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "legacy-own-order-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const api = await ordersApi(t, {
-    id: "ord-own",
+    id: "r1-o11",
     seq: 1,
     kind: "stop",
     standing_id: SEAT,
@@ -1179,27 +1180,27 @@ test("a known own order stays own beside a foreign stop", async (t) => {
   });
   const r = sleepingRow({
     state: "stopping",
-    order_id: "ord-own",
-    orders: ["ord-own"],
+    order_id: "r1-o11",
+    orders: ["r1-o11"],
     closed: "client_exited",
     tree: { state: "ready", exit: "2026-11-01T01:30:00Z" },
   });
   await foreignStops(dir, api.base, "key", { k: r });
   assert.equal(r.foreign_stop, undefined);
-  assert.deepEqual(r.orders, ["ord-own"]);
+  assert.deepEqual(r.orders, ["r1-o11"]);
   assert.equal(r.state, "stopping");
   const secondDir = mkdtempSync(join(tmpdir(), "legacy-own-page-"));
   t.after(() => rmSync(secondDir, { recursive: true, force: true }));
-  api.state.extra = [{ ...api.state.order, id: "ord-other", seq: 2 }];
+  api.state.extra = [{ ...api.state.order, id: "r1-o12", seq: 2 }];
   const alongside = sleepingRow({
     state: "stopping",
-    order_id: "ord-own",
-    orders: ["ord-own"],
+    order_id: "r1-o11",
+    orders: ["r1-o11"],
     closed: "client_exited",
     tree: { state: "ready", exit: "2026-11-01T01:30:00Z" },
   });
   await foreignStops(secondDir, api.base, "key", { k: alongside });
-  assert.equal(alongside.foreign_stop?.id, "ord-other");
+  assert.equal(alongside.foreign_stop?.id, "r1-o12");
   assert.equal(alongside.state, "ended");
 });
 
@@ -1211,7 +1212,7 @@ test("an ambiguous v8.13.1 stop with no provenance is foreign and cannot sleep",
   const dir = mkdtempSync(join(tmpdir(), "legacy-ambiguous-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const api = await ordersApi(t, {
-    id: "ord-probe",
+    id: "r1-o13",
     seq: 1,
     kind: "stop",
     standing_id: SEAT,
@@ -1220,8 +1221,8 @@ test("an ambiguous v8.13.1 stop with no provenance is foreign and cannot sleep",
   });
   // Produced by built v8.13.1 after the foreign stop and process exit; paths and times masked.
   const r = {
-    realm: "@nks/nks-dev",
-    room: "room-1",
+    realm: "r1",
+    room: "42",
     invite: 31,
     karta: 931,
     launcher: "probe-mac",
@@ -1232,7 +1233,7 @@ test("an ambiguous v8.13.1 stop with no provenance is foreign and cannot sleep",
     state: "stopping",
     at: "2026-11-01T01:00:00Z",
     standing_id: SEAT,
-    order_id: "ord-probe",
+    order_id: "r1-o13",
     stopping_at: "2026-11-01T01:30:00Z",
     closed: "client_exited",
     tree: { state: "ready", exit: "2026-11-01T01:30:00Z" },
@@ -1246,7 +1247,7 @@ test("an ambiguous v8.13.1 stop with no provenance is foreign and cannot sleep",
     },
   };
   await foreignStops(dir, api.base, "key", { k: r });
-  assert.equal(r.foreign_stop?.id, "ord-probe");
+  assert.equal(r.foreign_stop?.id, "r1-o13");
   assert.equal(r.state, "ended");
   assert.equal(await goDormant((await caseApi(t)).base, "key", r), false);
 });
@@ -1261,7 +1262,7 @@ test("a foreign stop order ends the run in any reading order of its states", asy
   // The reviewer's scenario: the order is first read issued, then stopped — the mark set at
   // the first reading must hold to the end, and the end never sleeps (#10995 review 3).
   const api = await ordersApi(t, {
-    id: "ord-1",
+    id: "r1-o14",
     seq: 1,
     kind: "stop",
     standing_id: SEAT,
@@ -1302,19 +1303,19 @@ test("the run's own stop order, re-read, never ends the sleep", async (t) => {
   // run's OWN exit stop comes around again — re-read, it must not read as foreign (#10995
   // review 4). Only an order naming the seat outside the row's own list is someone else's.
   const api = await ordersApi(t, {
-    id: "ord-own",
+    id: "r1-o11",
     seq: 1,
     kind: "stop",
     standing_id: SEAT,
     state: "stopped",
     issued_at: "2026-11-01T01:30:00Z",
   });
-  const r = sleepingRow({ orders: ["ord-own"] });
+  const r = sleepingRow({ orders: ["r1-o11"] });
   const runs = { k: r };
   await foreignStops(dir, api.base, "key", runs);
   assert.equal(r.state, "dormant", "the row's own order, re-read, ends nothing");
   // A genuinely foreign order on the same seat still ends the sleep — by the field, in the tact.
-  api.state.order = { ...api.state.order, id: "ord-else", seq: 2 };
+  api.state.order = { ...api.state.order, id: "r1-o15", seq: 2 };
   await foreignStops(dir, api.base, "key", runs);
   assert.ok(r.foreign_stop, "a foreign order sets the field");
   await stepDormant(
@@ -1341,7 +1342,7 @@ test("a foreign stop is sticky: set once, it outlives re-reads, rollbacks and me
   const dir = mkdtempSync(join(tmpdir(), "dormant-sticky-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const api = await ordersApi(t, {
-    id: "ord-foreign",
+    id: "r1-o16",
     seq: 1,
     kind: "stop",
     standing_id: SEAT,
@@ -1355,7 +1356,7 @@ test("a foreign stop is sticky: set once, it outlives re-reads, rollbacks and me
   assert.ok(r.foreign_stop, "the first reading sets the sticky field");
   assert.deepEqual(
     { id: r.foreign_stop.id, state: r.foreign_stop.state },
-    { id: "ord-foreign", state: "issued" },
+    { id: "r1-o16", state: "issued" },
   );
   // The order closes: a later state never overwrites the first reading's field.
   api.state.order = { ...api.state.order, state: "stopped" };
@@ -1363,7 +1364,7 @@ test("a foreign stop is sticky: set once, it outlives re-reads, rollbacks and me
   assert.equal(r.foreign_stop.state, "issued", "the first reading wins and holds");
   // A stale tracked writer whose snapshot predates the field cannot merge it away.
   const stale = readRuns(dir); // a second writer's snapshot, taken now — before any field
-  r.foreign_stop = { id: "ord-foreign", state: "issued", at: "2026-11-01T01:31:00Z" };
+  r.foreign_stop = { id: "r1-o16", state: "issued", at: "2026-11-01T01:31:00Z" };
   writeRuns(dir, { k: r });
   stale.k.rooms = 1; // the stale writer touches the row and writes its own delta
   writeRuns(dir, stale);
@@ -1464,7 +1465,7 @@ test("dormant from ends: an ordinary ended row sleeps, a stop ordered elsewhere 
   await dormantFromEnds(api.base, "key", { ours });
   assert.equal(ours.state, "dormant", "the tact's own ended row sleeps when the case is open");
   const elsewhere = exitedRun({
-    foreign_stop: { id: "ord-x", state: "stopped", at: "2026-11-01T01:30:00Z" },
+    foreign_stop: { id: "r1-o17", state: "stopped", at: "2026-11-01T01:30:00Z" },
   });
   await dormantFromEnds(api.base, "key", { elsewhere });
   assert.equal(elsewhere.state, "ended", "a foreign stop is a wind-down, not a sleep");

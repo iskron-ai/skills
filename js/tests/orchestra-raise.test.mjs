@@ -32,6 +32,7 @@ import {
   orcaProjects,
   REALM,
   REPO,
+  RN,
   ROOM,
   runUntil,
   signal,
@@ -54,17 +55,22 @@ test("raise: an invite naming this machine's launcher is launched once through o
     "--agent",
     "opencode",
     "--worktree",
-    `path:${o.runs()[`${REALM}|${ROOM}|9`].worktree}`,
+    `path:${o.runs()[`${RN}|${ROOM}|9`].worktree}`,
     "--model",
     "anthropic/claude-opus-5-5",
   ]);
   const prompt = argv[argv.indexOf("--prompt") + 1];
   // One line (#9969 v12): the pair opens the line, the brief follows through a space — a
   // multi-line --prompt the terminal turns into a paste that is never sent (#9966 v18).
-  assert.ok(prompt.startsWith(`iskron/spawned_for: {"invite":9,"room":"${ROOM}"} `), prompt);
+  assert.ok(
+    prompt.startsWith(
+      `iskron/spawned_for: {"realm":"${RN}","spawned_for":{"room":${ROOM},"invite":9}} `,
+    ),
+    prompt,
+  );
   assert.ok(!/[\r\n]/.test(prompt), `the brief is one line: ${JSON.stringify(prompt)}`);
   // The brief is the join before work (#10043); the plugin tells the taken word itself.
-  assert.ok(prompt.includes(`iskron_collab: join ${ROOM}`), prompt);
+  assert.ok(prompt.includes(`iskron_collab: join №${ROOM} (${RN})`), prompt);
   // The root took the seat by the spawned_for pair (№4050 [55]): no start line, no word to
   // stand or confirm the claim again — a second registration of the same pair.
   assert.doesNotMatch(prompt, /(^|\s)start /);
@@ -72,7 +78,7 @@ test("raise: an invite naming this machine's launcher is launched once through o
   // A 439-character line arrived as an unsent paste, ~230 were sent (#9966): keep it short.
   assert.ok(prompt.length <= 220, `${prompt.length}: ${prompt}`);
   assert.equal(argv.at(-1), "--json");
-  const run = o.runs()[`${REALM}|${ROOM}|9`];
+  const run = o.runs()[`${RN}|${ROOM}|9`];
   assert.equal(run.state, "launched");
   // The launch answer's own words, a safe short projection (#9966 v18, #9969 v12).
   assert.deepEqual(run.prompt, { delivery: "submit", outcome: "handed-to-terminal" });
@@ -100,7 +106,7 @@ for (const [name, env, prompt] of [
     const first = await o.step();
     assert.equal(first.code, 0, first.err + first.out);
     assert.match(first.out, /invite 10: prompt_not_submitted/, first.out);
-    const run = o.runs()[`${REALM}|${ROOM}|10`];
+    const run = o.runs()[`${RN}|${ROOM}|10`];
     assert.equal(run.state, "ambiguity", JSON.stringify(run));
     assert.equal(run.why, "prompt_not_submitted");
     assert.deepEqual(run.prompt, prompt);
@@ -108,7 +114,7 @@ for (const [name, env, prompt] of [
     const again = await o.step();
     assert.equal(again.code, 0, again.err);
     assert.equal(o.launches().length, 1, "an ambiguous launch is never repeated");
-    assert.equal(o.runs()[`${REALM}|${ROOM}|10`].state, "ambiguity");
+    assert.equal(o.runs()[`${RN}|${ROOM}|10`].state, "ambiguity");
   });
 
 test("raise: without a matching launcher, harness, model or checkout nothing is launched and the refusal is said", async (t) => {
@@ -164,7 +170,7 @@ test("defaults: plain and partial invites resolve identically in dry-run and act
   const actual = await o.step();
   for (let n = 1; n <= attrs.length; n++) {
     assert.match(actual.out, new RegExp(`invite ${n}: launched`), actual.out);
-    const run = o.runs()[`${REALM}|${ROOM}|${n}`];
+    const run = o.runs()[`${RN}|${ROOM}|${n}`];
     for (const k of ["launcher", "harness", "model"]) assert.equal(run[k], GOOD[k]);
   }
   assert.equal(o.launches().length, attrs.length);
@@ -177,10 +183,13 @@ test("detached tree: ordinary launch never uses the source checkout and records 
   await o.queue([invite(1, {})]);
   const r = await o.step();
   assert.match(r.out, /invite 1: launched/, r.out);
-  const run = o.runs()[`${REALM}|${ROOM}|1`];
+  const run = o.runs()[`${RN}|${ROOM}|1`];
   assert.notEqual(run.worktree, o.checkout);
   assert.equal(o.launches()[0][5], `path:${run.worktree}`);
-  assert.match(run.worktree, new RegExp(`^${o.checkout}/\\.worktrees/orchestra-[a-f0-9-]+$`));
+  assert.match(
+    run.worktree,
+    new RegExp(`^${o.checkout}/\\.worktrees/orchestra-op_[A-Za-z0-9_-]{22}$`),
+  );
   assert.equal(run.tree.state, "ready");
   assert.match(run.tree.baseOID, /^[a-f0-9]{40,64}$/);
   assert.equal(run.tree.source, o.checkout);
@@ -233,7 +242,7 @@ test("role gate: flat authoritative NodeView permits only adhikarin before any d
 test("only selector: exactly one open invite, no neighbour stops/cleanup/cursors; same dry filtering", async (t) => {
   const o = await leading(t);
   const neighbour = {
-    realm: REALM,
+    realm: RN,
     room: ROOM,
     invite: 99,
     state: "launched",
@@ -258,7 +267,7 @@ test("only selector: exactly one open invite, no neighbour stops/cleanup/cursors
   assert.equal(o.launches().length, 1);
   assert.equal(o.fake.state.roleReads, 2);
   assert.deepEqual(o.runs().neighbour, neighbour);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|1`], undefined);
+  assert.equal(o.runs()[`${RN}|${ROOM}|1`], undefined);
   assert.equal(readFileSync(cursor, "utf8"), before);
   assert.equal(o.closes().length, 0);
   assert.equal(o.fake.state.orders.human.length, 0);
@@ -474,7 +483,7 @@ test("raise: the checkout comes from Orca's own projects — the remote decides,
   await o.queue([invite(9, GOOD)]);
   const r = await o.step();
   assert.match(r.out, /invite 9: launched/, r.out);
-  assert.equal(o.launches()[0][5], `path:${o.runs()[`${REALM}|${ROOM}|9`].worktree}`);
+  assert.equal(o.launches()[0][5], `path:${o.runs()[`${RN}|${ROOM}|9`].worktree}`);
 });
 
 test("raise: two ready local setups of the repository — ambiguous, nothing launched", async (t) => {
@@ -500,7 +509,7 @@ test("raise: the description's own checkout overrides Orca for its key; no host 
   await o.queue([invite(9, GOOD)]);
   const r = await o.step();
   assert.match(r.out, /invite 9: launched/, r.out);
-  assert.equal(o.launches()[0][5], `path:${o.runs()[`${REALM}|${ROOM}|9`].worktree}`);
+  assert.equal(o.launches()[0][5], `path:${o.runs()[`${RN}|${ROOM}|9`].worktree}`);
 });
 
 // #10598: a role whose checkout's cover names another role (the chief of staff in methodology)
@@ -518,12 +527,12 @@ test("raise: a home in the description raises its role in a checkout covered for
   const argv = o.launches()[0];
   const prompt = argv[argv.indexOf("--prompt") + 1];
   assert.ok(
-    prompt.startsWith(`iskron/spawned_for: {"invite":9,"room":"${ROOM}","karta":931} `),
+    prompt.startsWith(
+      `iskron/spawned_for: {"realm":"${RN}","spawned_for":{"room":${ROOM},"invite":9},"karta":931} `,
+    ),
     prompt,
   );
-  assert.ok(
-    o.runs()[`${REALM}|${ROOM}|9`].worktree.startsWith(join(realpathSync(own), ".worktrees")),
-  );
+  assert.ok(o.runs()[`${RN}|${ROOM}|9`].worktree.startsWith(join(realpathSync(own), ".worktrees")));
 });
 
 // The chief of staff's call carried no repository (its role stewards none): homes was never read.
@@ -537,9 +546,7 @@ test("raise: a home raises its role even when the call names no repository", asy
   await o.queue([invite(9, GOOD, null)]);
   const r = await o.step();
   assert.match(r.out, /invite 9: launched/, r.out);
-  assert.ok(
-    o.runs()[`${REALM}|${ROOM}|9`].worktree.startsWith(join(realpathSync(own), ".worktrees")),
-  );
+  assert.ok(o.runs()[`${RN}|${ROOM}|9`].worktree.startsWith(join(realpathSync(own), ".worktrees")));
 });
 
 test("raise: no repository or home registers a temporary folder with Orca", async (t) => {
@@ -554,7 +561,7 @@ test("raise: no repository or home registers a temporary folder with Orca", asyn
   const plan = await cli(o.dir, ["step", "--dry-run"]);
   assert.match(plan.out, /\/tmp\/iskron-/, plan.out);
   const first = await o.step();
-  const path = o.runs()[`${REALM}|${ROOM}|9`].worktree;
+  const path = o.runs()[`${RN}|${ROOM}|9`].worktree;
   assert.ok(path.startsWith(join(realpathSync("/tmp"), "iskron-")));
   t.after(() => rmSync(path, { recursive: true, force: true }));
   assert.match(first.out, /orca_tree_unseen, retry/, first.out);
@@ -571,7 +578,7 @@ test("raise: Orca folder refusal removes the temporary directory before launch",
   const o = await leading(t, { env: { FAKE_ORCA_FOLDER_REFUSED: "1" } });
   await o.queue([invite(9, GOOD, null)]);
   const r = await o.step();
-  const run = o.runs()[`${REALM}|${ROOM}|9`];
+  const run = o.runs()[`${RN}|${ROOM}|9`];
   assert.match(r.out, /orca_folder_unavailable/, r.out);
   assert.equal(run.tree.state, "removed");
   assert.equal(existsSync(run.worktree), false);
@@ -619,7 +626,7 @@ test("raise: a checkout without the cover of the call's graph and role launches 
     assert.equal(r.code, 0, r.err + r.out);
     assert.match(r.out, new RegExp(`invite 9: ${code}`), `${covered}\n${r.out}`);
     assert.equal(o.launches().length, 0, `${covered}: nothing launched`);
-    assert.equal(o.runs()[`${REALM}|${ROOM}|9`], undefined, "no registry row");
+    assert.equal(o.runs()[`${RN}|${ROOM}|9`], undefined, "no registry row");
   }
 });
 
@@ -646,7 +653,7 @@ test("raise: no seat within the window — the daemon closes its own terminal by
   });
   await o.queue([invite(9, GOOD)]);
   await o.step();
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].terminal, "term_probe1");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].terminal, "term_probe1");
   await new Promise((done) => setTimeout(done, 2_000));
   await o.queue([]);
   const r = await o.step();
@@ -669,7 +676,7 @@ test("raise: no seat within the window — a dirty tree outlives the ended launc
   });
   await o.queue([invite(9, GOOD)]);
   await o.step();
-  writeFileSync(join(o.runs()[`${REALM}|${ROOM}|9`].worktree, "unsaved.txt"), "work\n");
+  writeFileSync(join(o.runs()[`${RN}|${ROOM}|9`].worktree, "unsaved.txt"), "work\n");
   await new Promise((done) => setTimeout(done, 2_000));
   await o.queue([]);
   const r = await o.step();
@@ -698,7 +705,7 @@ test("raise: incomplete snapshot does not expire; complete snapshot expires and 
   assert.notEqual(r.code, 0, r.out);
   assert.match(r.err, /incomplete/, r.err);
   assert.equal(o.closes().length, 0, "nothing closed by an incomplete snapshot");
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "launched");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "launched");
   await o.queue([]);
   const after = await o.step();
   assert.match(after.out, /invite 9: tree_no_seat_unverified/, after.out);
@@ -715,7 +722,7 @@ test("raise: no seat and no handle in the launch answer — said, nothing closed
   assert.match(first.out, /tree_client_binding_unverified/, first.out);
   await new Promise((done) => setTimeout(done, 2_000));
   const r = await o.step();
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "ambiguity", r.out);
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "ambiguity", r.out);
   assert.equal(o.closes().length, 0);
 });
 
@@ -814,13 +821,13 @@ test("raise: the machine's account unknown — nothing is raised, said aloud", a
 // line (asked of the MCP server, not yet printed — the form is the request's); an invite carries
 // author_user_id, the author's seat is a bare name. Own is a matching id; a whoami and invites
 // without ids keep the handle (the probes above).
-const ME_ID = "0b6f9a3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
-const FRIEND_ID = "7d8e9f00-1a2b-4c3d-9e4f-5a6b7c8d9e0f";
+const ME_ID = "41";
+const FRIEND_ID = "42";
 const byId = (n, id, author) => ({ ...invite(n, GOOD, REPO, author), author_user_id: id });
 
 test("raise: a whoami without a handle names the account by its id line — own calls rise, a foreign id is refused, no basis is said aloud", async (t) => {
   const o = await leading(t, {
-    whoami: `Вызывающая идентичность: логин 16-m3 (probe@example.com)\nid ${ME_ID}`,
+    whoami: `Вызывающая идентичность: логин 16-m3 (probe@example.com)\nuser_seq: ${ME_ID}`,
   });
   await o.queue([
     byId(1, ME_ID, "16-m3.lead"),
@@ -838,14 +845,12 @@ test("raise: a whoami without a handle names the account by its id line — own 
 
 test("raise: callers take an account id beside @handle; an invite without author_user_id falls back to the handle", async (t) => {
   const o = await leading(t, {
-    whoami: `Вызывающая идентичность: логин tester · handle @tester (tester@probe.example)\nid ${ME_ID}`,
-    descriptions: () => [
-      describe({ body: { callers: [FRIEND_ID.toUpperCase(), "@pal"], limit: 5 } }),
-    ],
+    whoami: `Вызывающая идентичность: логин tester · handle @tester (tester@probe.example)\nuser_seq: ${ME_ID}`,
+    descriptions: () => [describe({ body: { callers: [FRIEND_ID, "@pal"], limit: 5 } })],
   });
   await o.queue([
     byId(1, FRIEND_ID, "friend.lead"),
-    byId(2, "11111111-2222-4333-8444-555555555555", "other.lead"),
+    byId(2, "43", "other.lead"),
     invite(3, GOOD),
     invite(4, GOOD, REPO, "@pal:lead"),
   ]);
@@ -860,7 +865,7 @@ test("raise: callers take an account id beside @handle; an invite without author
 
 test("raise: with ids on both sides own is decided by the id, not by the seat's handle", async (t) => {
   const o = await leading(t, {
-    whoami: `Вызывающая идентичность: логин tester · handle @tester (tester@probe.example)\nid ${ME_ID}`,
+    whoami: `Вызывающая идентичность: логин tester · handle @tester (tester@probe.example)\nuser_seq: ${ME_ID}`,
   });
   await o.queue([byId(1, ME_ID, "@renamed:lead"), byId(2, FRIEND_ID, "@tester:lead")]);
   const r = await o.step();
@@ -909,7 +914,7 @@ test("raise: the caller gone mid-tact — no further launch, no cursor moves (#8
   await new Promise((done) => setTimeout(done, 9_000));
   assert.equal(o.launches().length, 1, "no launch after the caller left");
   assert.equal(
-    o.runs()[`${REALM}|${ROOM}|1`].state,
+    o.runs()[`${RN}|${ROOM}|1`].state,
     "ambiguity",
     "slow binding reply is unknown, never retried",
   );
@@ -949,7 +954,7 @@ test("raise: a failed launch is a refused run, not retried", async (t) => {
   await o.queue([invite(9, GOOD)]);
   const r = await o.step();
   assert.match(r.out, /invite 9: launch_exit_3/, r.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "ambiguity");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "ambiguity");
   await o.step();
   assert.equal(o.launches().length, 1, "no second launch");
 });

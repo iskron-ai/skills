@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import { invite as dshInvite, leadingDsh } from "./dsh-kit.mjs";
 import { headlessInvite, leadingHeadless } from "./headless-kit.mjs";
-import { GOOD, invite, leading, REALM, ROOM } from "./orchestra-raise-kit.mjs";
+import { GOOD, invite, leading, RN, ROOM } from "./orchestra-raise-kit.mjs";
 
 test("unlaunched: unseen Orca tree three times refuses the taken call once", async (t) => {
   const hide = join(mkdtempSync(join(tmpdir(), "iskron-unseen-")), "hide");
@@ -22,7 +22,7 @@ test("unlaunched: unseen Orca tree three times refuses the taken call once", asy
   o.fake.state.refuseAnswer = { status: 201 };
   await o.step();
   await o.step();
-  const row = o.runs()[`${REALM}|${ROOM}|9`];
+  const row = o.runs()[`${RN}|${ROOM}|9`];
   assert.equal(row.state, "refused");
   assert.equal(row.why, "orca_tree_unseen");
   assert.equal(row.case_refused, "orca_tree_unseen");
