@@ -55,14 +55,14 @@ export async function admit(
   let worktree: string;
   let project: string | undefined;
   if (offer.bb) {
-    const gate = await bbGate(own, offer.bb, { ...r }, g.canon, seen);
+    const gate = await bbGate(own, offer.bb, { ...r }, g.short, seen);
     if ("code" in gate) return gate;
     worktree = gate.worktree;
     project = gate.project;
   } else if (offer.dsh || offer.headless) {
     const spec = offer.dsh ?? offer.headless;
     if (!spec) return { code: "harness_not_offered" };
-    const gate = await dshCheckout(own, spec, { ...r }, g.canon);
+    const gate = await dshCheckout(own, spec, { ...r }, g.short);
     if ("code" in gate) return gate;
     worktree = gate.worktree;
   } else {
@@ -83,7 +83,7 @@ export async function admit(
   if (!r.tree || (r.tree.temporary ? !!source : !source || !sameTreePath(r.tree.source, source)))
     return { code: "checkout_changed" };
   if (!(await readyTree(authDir, key, r, source))) return { code: "tree_identity_unverified" };
-  const uncovered = await coverRefusal(r.worktree, r.realm, r.karta, g.canon, home);
+  const uncovered = await coverRefusal(r.worktree, r.realm, r.karta, g.short, home);
   if (uncovered) return { code: uncovered };
   if (noTake) return { own, pass, project };
   const notOurs = await g.take(r.realm, r.room, r.invite);

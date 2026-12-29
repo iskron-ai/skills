@@ -61,7 +61,7 @@ export async function bbGate(
   own: Launcher,
   spec: BbSpec,
   row: Record<string, unknown>,
-  canon: (name: string) => Promise<string | null>,
+  short: (name: string) => Promise<string | null>,
   seen: BbSeen,
   onVersion?: (v: string) => void,
 ): Promise<
@@ -80,7 +80,7 @@ export async function bbGate(
   if (!home && !repository) return { repository, worktree: "", project: "" };
   const worktree = checkoutFor(own, repository, projects.checkouts, home);
   if (typeof worktree !== "string") return worktree;
-  const uncovered = await coverRefusal(worktree, realm, karta, canon, !!home);
+  const uncovered = await coverRefusal(worktree, realm, karta, short, !!home);
   if (uncovered) return { code: uncovered };
   const project = projects.projectOf(worktree, repository);
   return project

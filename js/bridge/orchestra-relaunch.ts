@@ -30,7 +30,8 @@ import { LAUNCH_TRIES, TAKE_MS, unlaunched } from "./orchestra-unlaunched.ts";
 export interface RelaunchGates {
   ls: Launchers;
   role: (row: Record<string, unknown>) => Promise<string | null>;
-  canon: (name: string) => Promise<string | null>;
+  /** rN of a graph's name (orchestra-names.ts). */
+  short: (name: string) => Promise<string | null>;
   take: Take;
   /** The graphs this tact leads: a row of another one only waits for its term. */
   led: readonly string[];

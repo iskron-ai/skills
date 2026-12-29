@@ -4,7 +4,7 @@ import { positiveSeq } from "../shared/public-address.ts";
 import { settleParks } from "./dshparkend.ts";
 import { execExited } from "./exec-client-exit.ts";
 import { execBound, importAttempt } from "./exec-launch.ts";
-import { bindExecRaised } from "./exec-raised.ts";
+import { bindExecRaised, exitBoundary } from "./exec-raised.ts";
 import { operationKey } from "./operation-key.ts";
 import { archiveEndedBb, observeBb } from "./orchestra-bb-proc.ts";
 import { readCaseHistory, readCaseStatus } from "./orchestra-case-read.ts";
@@ -113,7 +113,9 @@ export async function observeExec(
     writeRuns(authDir, latest);
     await settle();
     const beforeExit = readRuns(authDir);
-    await finishExits(authDir, base, token, boundary);
+    // The rows name their graphs rN, the boundary — as its places were stood (#15492).
+    const inside = boundary && (await exitBoundary(base, token, boundary, beforeExit));
+    await finishExits(authDir, base, token, inside);
     // Ended rows whose seat is still ours: the one own revoke (orchestra-own-revoke.ts, #12941).
     const ended = readRuns(authDir);
     const records = holdSnapshot();
@@ -129,8 +131,11 @@ export async function observeExec(
     writeRuns(authDir, ended);
     if (await archiveEndedBb(ended)) writeRuns(authDir, ended);
     await cleanupEndedTrees(authDir, readRuns(authDir));
-  } catch {
-    process.stderr.write("exec_observer_graph_unreadable\n");
+  } catch (e) {
+    // A name nobody translated is told by its own code; any other read — by the pass alone.
+    const why = (e as Error).message;
+    const named = why.startsWith("exec_realm_") ? ` (${why})` : "";
+    process.stderr.write(`exec_observer_graph_unreadable${named}\n`);
   }
 }
 
