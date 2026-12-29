@@ -8,6 +8,8 @@ import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { dshFailure } from "./orchestra-dsh-proc.ts";
 import { readOrchestraFlag } from "./orchestra-flag.ts";
 import { REREAD_MS } from "./orchestra-judged.ts";
+import { caseNo } from "./orchestra-legacy-row.ts";
+import { legacyLine, unboundRow } from "./orchestra-legacy-runs.ts";
 import { readClones, readRuns } from "./orchestra-runs.ts";
 import { tactStateOf } from "./orchestra-tact.ts";
 
@@ -28,14 +30,20 @@ export function orchestraStatus(authDir: string, discovered: string[]): Orchestr
   if (tact.read && (tact.cards?.length || tact.hanging))
     lines.push(w.leadRead(tact.read, Math.ceil(REREAD_MS / 60_000)));
   for (const r of Object.values(readRuns(authDir))) {
+    if (unboundRow(r)) {
+      lines.push(legacyLine(r));
+      continue;
+    }
     if (r.state === "dormant") {
-      lines.push(w.leadRow(r.realm, r.room, r.invite, w.dormant(String(r.dormant?.cursor ?? ""))));
+      lines.push(
+        w.leadRow(r.realm, caseNo(r), r.invite, w.dormant(String(r.dormant?.cursor ?? ""))),
+      );
       continue;
     }
     // A dsh run gone wrong after its session stays said after its tree goes (#10777).
     const failed = r.state === "ended" ? dshFailure(r) : undefined;
     if (failed && r.tree?.state !== "retained") {
-      lines.push(w.leadRow(r.realm, r.room, r.invite, failed));
+      lines.push(w.leadRow(r.realm, caseNo(r), r.invite, failed));
       continue;
     }
     if (!r.tree || r.tree.state === "removed") continue;
@@ -47,13 +55,13 @@ export function orchestraStatus(authDir: string, discovered: string[]): Orchestr
           ? `, client_exited${r.process_end ? ` (${r.process_end.kind})` : ""}`
           : "";
       const why = r.tree.why ?? "tree_retained";
-      lines.push(w.leadRow(r.realm, r.room, r.invite, `${why}: ${r.tree.path}${gone}`));
+      lines.push(w.leadRow(r.realm, caseNo(r), r.invite, `${why}: ${r.tree.path}${gone}`));
       continue;
     }
     lines.push(
       w.leadRow(
         r.realm,
-        r.room,
+        caseNo(r),
         r.invite,
         r.tree.why ??
           r.why ??

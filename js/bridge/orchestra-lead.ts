@@ -22,6 +22,7 @@ import { foreignStops } from "./orchestra-foreign.ts";
 import { bindOwnSeats } from "./orchestra-headless-seat.ts";
 import { judgedRows, judging, rereadLater } from "./orchestra-judged.ts";
 import type { Launchers } from "./orchestra-launchers.ts";
+import { bindLegacyRuns, unboundRow } from "./orchestra-legacy-runs.ts";
 import type { ShortName } from "./orchestra-names.ts";
 import type { DefaultScope } from "./orchestra-pass.ts";
 import { closeEnded, expireLaunches, foldTape, quench, settleStops } from "./orchestra-quench.ts";
@@ -88,16 +89,18 @@ export function leadAct(
     flushRefusals(authDir);
     // The leading half's start: the terminal-absent check starts nothing 10 s past it.
     const begun = Date.now();
+    const read = reads.map((r) => r.realm);
+    // An earlier build's rows take their public keys before the tape is folded (#15497).
+    const legacy = await bindLegacyRuns(authDir, base, token, names.short, read, gone);
     const disk = readRuns(authDir);
     let runs = disk;
     const fold = (skip: Set<string>): void => {
       for (const r of reads)
         if (!skip.has(r.realm)) foldTape(r.realm, r.signals as Record<string, unknown>[], runs);
     };
-    const said: string[] = [];
+    const said: string[] = legacy.told();
     try {
       const owned: OpenOrder[] = [];
-      const read = reads.map((r) => r.realm);
       const demands = await readDemands(base, token, read, read, undefined, owned, invited);
       // A graph's own error holds that graph alone (#8202); an error of no graph — the orders,
       // the connection, the snapshot — or no graph left whole leaves nothing to lead.
@@ -120,11 +123,18 @@ export function leadAct(
       }
       // A graph not read is frozen for the whole tact: its rows are out of sight of every step
       // below — no expiry, stop, reap, close, cleanup or continuation — and lie as they lay.
-      runs = withoutRealms(authDir, disk, unread);
+      // So is a row whose public address is not proven: no call of it is raised either.
+      runs = withoutRealms(authDir, disk, unread, unboundRow);
       fold(unread);
-      const frozen = Object.entries(disk).filter(([, r]) => unread.has(r.realm));
+      const frozen = Object.entries(disk).filter(([, r]) => unread.has(r.realm) || unboundRow(r));
       const led = boundary.filter((r) => !unread.has(r));
       demands.start = demands.start.filter((row) => !unread.has(String(row.realm)));
+      const own = demands.start.filter(legacy.holds);
+      demands.start = demands.start.filter((row) => !own.includes(row));
+      for (const row of own)
+        said.push(
+          w().leadRow(String(row.realm), String(row.room), Number(row.invite), w().legacyHeld()),
+        );
       // An order put between the open-orders read above and this one is absent from `owned`:
       // the run it marks stopping now waits for the next tact's read (review of №4050 [105]).
       // An order naming a frozen seat is read again next tact, not consumed.

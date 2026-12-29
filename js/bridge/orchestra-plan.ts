@@ -19,6 +19,7 @@ import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { dshReady } from "./orchestra-dsh.ts";
 import { headlessReady } from "./orchestra-headless.ts";
 import { type Launchers, readLaunchers } from "./orchestra-launchers.ts";
+import { legacyOf } from "./orchestra-legacy-runs.ts";
 import { publicHomes } from "./orchestra-names.ts";
 import { type OnlyInvite, selectInvite } from "./orchestra-only.ts";
 import { type DefaultScope, outsideDefault, passNew } from "./orchestra-pass.ts";
@@ -107,6 +108,7 @@ async function planResolved(
   // A copy: the launches judged here take their limit slots in it, never on disk.
   const runs = structuredClone(readRuns(authDir));
   const clones = readClones(authDir);
+  const legacy = await legacyOf(authDir, base, short);
   const rows = ls.refused.map((r) => w().leadDescription(r.what, r.code, r.nodes?.join(", ")));
   const account = accountOfLaunchers(ls);
   for (const source of selected ? [selected] : demands.start) {
@@ -129,6 +131,10 @@ async function planResolved(
     const had = runs[key];
     if (had) {
       say(w().planAlready(had.state));
+      continue;
+    }
+    if (legacy.holds(source)) {
+      say(w().planRefuse(w().legacyHeld()));
       continue;
     }
     if (unclearLaunch(source, runs)) {

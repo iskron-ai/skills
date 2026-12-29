@@ -16,12 +16,15 @@ import { endHung } from "./orchestra-headless-hang.ts";
 import { stopUnserved } from "./orchestra-headless-order.ts";
 import { bindOwnSeats } from "./orchestra-headless-seat.ts";
 import { holdSnapshot, retryOldHold } from "./orchestra-hold-end.ts";
+import { legacyRow } from "./orchestra-legacy-row.ts";
+import { bindLegacyRuns, ledRuns } from "./orchestra-legacy-runs.ts";
 import { endOwnSeat } from "./orchestra-own-end.ts";
 import { handEnd, revokeDue } from "./orchestra-own-revoke.ts";
 import { processEnd } from "./orchestra-process-end.ts";
 import type { SeatHolder } from "./orchestra-reap-held.ts";
 import { LIVE, readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
 import { opencodeSleepable } from "./orchestra-sleepable.ts";
+import { realmShort } from "./orchestra-tact.ts";
 import { cleanupEndedTrees } from "./orchestra-tree-clean.ts";
 
 export { execPending } from "./exec-pending.ts";
@@ -39,7 +42,8 @@ export async function observeExec(
   settle: () => Promise<void> = async () => {},
 ): Promise<void> {
   await settle();
-  let runs = readRuns(authDir);
+  // A row whose public address is not proven is led by no step here (#15497).
+  let runs = ledRuns(authDir);
   // A headless run's seat is the one a bridge of its own tree holds, not the pair's (#12904).
   if (await bindOwnSeats(runs, holders)) writeRuns(authDir, runs);
   for (const [key, r] of Object.entries(runs)) {
@@ -98,7 +102,8 @@ export async function observeExec(
   if (await archiveEndedBb(over)) writeRuns(authDir, terminal);
   await cleanupEndedTrees(authDir, readRuns(authDir));
   if (!base || !token) return;
-  runs = readRuns(authDir);
+  const legacy = await bindLegacyRuns(authDir, base, token, realmShort(base, token));
+  runs = ledRuns(authDir);
   const realms = [
     ...new Set(
       Object.values(runs)
@@ -108,21 +113,26 @@ export async function observeExec(
   ];
   try {
     await bindExecRaised(authDir, base, token, realms);
-    const latest = readRuns(authDir);
+    const latest = ledRuns(authDir);
     await foreignStops(authDir, base, token, latest);
     writeRuns(authDir, latest);
     await settle();
-    const beforeExit = readRuns(authDir);
+    const beforeExit = ledRuns(authDir);
     // The rows name their graphs rN, the boundary — as its places were stood (#15492).
     const inside = boundary && (await exitBoundary(base, token, boundary, beforeExit));
     await finishExits(authDir, base, token, inside);
     // Ended rows whose seat is still ours: the one own revoke (orchestra-own-revoke.ts, #12941).
-    const ended = readRuns(authDir);
+    const ended = ledRuns(authDir);
     const records = holdSnapshot();
     for (const [key, r] of Object.entries(ended)) {
       // A retry laid by finishExits waits for the next pass, rather than retrying the same
       // uncertain event twice in one observer pass (#14726).
       if (r.own_revoke === "due" && beforeExit[key]?.own_revoke !== "due") continue;
+      // An ended row left under its former address: no order can name its seat.
+      if (legacyRow(r)) {
+        if (r.own_revoke === "due" && legacy.read.size) r.own_revoke = "seat_address_unproven";
+        continue;
+      }
       retryOldHold(r, handEnd(r), records);
       if (await revokeDue(base, token, r, records)) writeRuns(authDir, ended);
     }
@@ -217,7 +227,7 @@ async function finishExits(
   token: string,
   boundary?: string[],
 ): Promise<void> {
-  const runs = readRuns(authDir);
+  const runs = ledRuns(authDir);
   for (const [key, r] of Object.entries(runs)) {
     if (
       LIVE.includes(r.state) &&

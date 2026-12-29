@@ -200,6 +200,10 @@ export interface Run {
   /** The ids of the run's own stop orders — the call's exit stop and every continuation's.
    * An order naming the seat outside this list is someone else's (#10995 review 4). */
   orders?: string[];
+  /** The own orders of a row an earlier build laid (#15497), whose ids there were not the public
+   * ones: an order on the seat issued no later than `until`, with a reason of ours, is one of
+   * them and gives its public id to `orders` (orchestra-foreign.ts). */
+  unnamed_orders?: { until: string; reasons: string[] };
   /** A foreign stop order on the call's seat, set at its FIRST reading and never erased —
    * not by re-reads, not by a continuation's rollback, not by the registry merge. While it
    * stands there is no sleep and no continuation: the run ends (#10995 review 5). */

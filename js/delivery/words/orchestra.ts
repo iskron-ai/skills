@@ -56,6 +56,9 @@ export interface OrchestraWords {
   lead: (lines: string) => string;
   /** Исход по одному зову: граф, дело (id), номер зова в деле и код исхода (коды — слова api и моста). */
   leadRow: (realm: string, room: string, invite: number, code: string) => string;
+  /** Запуск прежней сборки, чьё дело не доказано, и зов, который мог быть его зовом (#15497). */
+  legacyRun: (karta: number, state: string, at: string, tree: string) => string;
+  legacyHeld: () => string;
   /** Отказ подъёма назван в деле зова сейчас (#12929). */
   caseRefused: (code: string) => string;
   /** bb_project_missing: команда, которой человек сам добавит проект копии в bb (#13826). */
@@ -217,6 +220,9 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       `клон ${repository}: ${state}${why ? ` (${why})` : ""} (${at})`,
     lead: (lines) => `ведение: ${lines}`,
     leadRow: (realm, room, invite, code) => `${realm} дело ${room} зов ${invite}: ${code}`,
+    legacyRun: (karta, state, at, tree) =>
+      `запуск прежней сборки (роль #${karta}, ${state}, ${at}) не связан со своим делом — мост его не ведёт и дерево ${tree} не убирает, закончи этого агента сам`,
+    legacyHeld: () => "задержан: им мог быть поднят запуск прежней сборки — позови новым зовом",
     caseRefused: (code) => `${code} (отказ назван в деле)`,
     caseRefusedAlready: (code) => `${code} (отказ уже в деле)`,
     bbProjectHint: (name, root) =>
@@ -378,6 +384,9 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       `clone ${repository}: ${state}${why ? ` (${why})` : ""} (${at})`,
     lead: (lines) => `leading: ${lines}`,
     leadRow: (realm, room, invite, code) => `${realm} case ${room} invite ${invite}: ${code}`,
+    legacyRun: (karta, state, at, tree) =>
+      `a launch of an earlier build (role #${karta}, ${state}, ${at}) is not linked to its case — the bridge neither leads it nor clears its tree ${tree}, end that agent yourself`,
+    legacyHeld: () => "held: an earlier build may have raised by it — call by a new invite",
     caseRefused: (code) => `${code} (refused in the case)`,
     caseRefusedAlready: (code) => `${code} (refused in the case already)`,
     bbProjectHint: (name, root) =>
