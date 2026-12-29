@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { MIND_FENCE } from "../delivery/words/mindfence.ts";
-import { launchEnv } from "./fake-addresses.mjs";
+import { launchEnv, versionDoor } from "./fake-addresses.mjs";
 import { startBridge, textOf } from "./ownseat-kit.mjs";
 
 const CORPUS_PATH = fileURLToPath(new URL("../../fixtures/oracle-golden/v1.json", import.meta.url));
@@ -43,6 +43,7 @@ async function startFakeServer(t, fixture) {
   const byId = new Map(fixture.input.graph_before.map((n) => [String(n.id), n]));
   const forwarded = [];
   const server = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");

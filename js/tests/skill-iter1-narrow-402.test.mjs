@@ -17,7 +17,7 @@ import { createSpawnStarts } from "../opencode/spawned-for.ts";
 import { newScope, runIn } from "../shared/scope.ts";
 import { BUILT } from "./built.mjs";
 import { invite, leadingDsh, REALM, ROOM } from "./dsh-kit.mjs";
-import { launchEnv } from "./fake-addresses.mjs";
+import { launchEnv, versionDoor } from "./fake-addresses.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
@@ -330,6 +330,7 @@ test("completeDecision ignores /me/companion slots, uses pinned ISKRON_ORACLE_MO
   const chatCalls = [];
   let companionHits = 0;
   const api = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");
@@ -448,6 +449,7 @@ test("full 402 (upstream iskron_oracle / iskron_collab) tells the ways on shortl
 
   let usageRequests = 0;
   const api = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     for await (const _ of req) {
       /* drain */
     }

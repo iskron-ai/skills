@@ -630,3 +630,12 @@ function returned(st, chan, live, session, resume) {
   receipts.set(resume.client_key, { said, session, standings, receipt });
   return { receipt };
 }
+
+/** The version door of a probe's own small server, before any session (graph @nks/nks-dev, node
+ * #15413): true — the request asked the version and is answered with the agreed format. */
+export function versionDoor(req, res) {
+  if (!/\/version(?:\?|$)/.test(req.url)) return false;
+  res.setHeader("content-type", "application/json");
+  res.end(JSON.stringify({ version: "fake-9", public_addresses: PUBLIC }));
+  return true;
+}

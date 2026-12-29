@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { method, tool } from "../delivery/protocol.ts";
+import { versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT } from "./ownseat-kit.mjs";
 
 const ORACLE = tool("oracle");
@@ -31,6 +32,7 @@ async function rig(t, onOracle, keyless = false) {
   const oracle = [];
   const cancels = [];
   const handler = async (req, res) => {
+    if (versionDoor(req, res)) return;
     let body = "";
     for await (const chunk of req) body += chunk;
     const msg = JSON.parse(body || "{}");
