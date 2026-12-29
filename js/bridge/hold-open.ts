@@ -1,5 +1,6 @@
 // Socket holder wiring for hold.ts (graph @nks/nks-dev, nodes #4233, #15447).
 import type { HoldOptions } from "../shared/channel.ts";
+import { seatKey } from "../shared/public-address.ts";
 import { bindAll } from "../shared/scope.ts";
 import { seatLeft } from "./bbcaller.ts";
 import { stampOrigin } from "./complete.ts";
@@ -41,6 +42,7 @@ export function openHolder(
   H.holder = holdChannel(
     bindAll<HoldOptions>({
       url,
+      holds: (seat) => deps.doors().some((d) => d.standingId === seat),
       sessionId: () => channelSession(),
       ...resumeHoldHooks(diskResume, (code) => {
         log(`disk resume refused for ${key}: ${code}`);
@@ -63,6 +65,11 @@ export function openHolder(
       onDropped: deps.expectHello,
       onFrame: function onFrame(raw, frame) {
         const full = stampOrigin(frame);
+        // A seat's control frame for another holder than its door's (a seat hello did not name).
+        if (full?.type === "life_check" || full?.type === "standing_ended") {
+          const door = deps.doors().find((d) => d.standingId === seatKey(full));
+          if (door?.holderGen && door.holderGen !== full.holder_gen) return;
+        }
         if (full?.type === "life_check") return E.life?.(full);
         if (full?.type === "standing_ended") return E.stop?.(key, 0, "", full);
         if (E.order?.(url, full)) return;

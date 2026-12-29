@@ -43,6 +43,12 @@ const hideAddresses = (text: string): string =>
     .replace(new RegExp(SOCKET_RE.source, "g"), words(ABSORB).socketHidden())
     .replace(new RegExp(STATUS_RE.source, "g"), words(ABSORB).statusHidden());
 
+/** The channel address a connect or mint reply names; none — null. */
+export function socketIn(reply: JsonRpcMessage): string | null {
+  const socket = SOCKET_RE.exec(replyText(reply))?.[0];
+  return socket ? trim(socket) : null;
+}
+
 /**
  * A connect/mint reply passed through the bridge: hold its socket and append what
  * the server cannot know — the exact listen command and the busy-file path.

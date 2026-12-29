@@ -6,8 +6,8 @@ import { errorMessage } from "../bridge/errors.ts";
 import { operationKey } from "../bridge/operation-key.ts";
 import { loadStore } from "../bridge/store.ts";
 import { STOP_CLI, type StopCliWords } from "../delivery/index.ts";
-import { type Init } from "../shared/api/door.ts";
-import { stopStanding } from "../shared/api/places.ts";
+import { type Init, ruleOf } from "../shared/api/door.ts";
+import { revokeStanding, stopStanding } from "../shared/api/places.ts";
 import { words } from "../shared/lang.ts";
 import { orderKey, positiveSeq, seatFields } from "../shared/public-address.ts";
 import { type PlaceSnapshot } from "../shared/snapshot.ts";
@@ -48,7 +48,7 @@ async function ask(
   realm: string,
   token: string,
   json: boolean,
-): Promise<{ status: number; text: string }> {
+): Promise<{ status: number; text: string; rule: string | null }> {
   const res = await door({
     headers: {
       authorization: `Bearer ${token}`,
@@ -57,7 +57,8 @@ async function ask(
     },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  return { status: res.status, text: (await res.text().catch(() => "")).slice(0, 300) };
+  const rule = res.ok ? null : await ruleOf(res.clone());
+  return { status: res.status, text: (await res.text().catch(() => "")).slice(0, 300), rule };
 }
 
 /** The order (or the revoke) and its outcome in words; true — the seat goes. */
@@ -84,7 +85,13 @@ export async function stopSeat(p: PlaceSnapshot, id: string, base: string, token
     }
     if (order.status === 410) return { ok: true, said: sw().gone(seat) };
     if (order.status === 401) return { ok: false, said: sw().signIn(CFG.serverUrl, "401") };
-    return { ok: false, said: sw().refused(seat, "stop", order.status, "stop_refused") };
+    // No stop route — the seat is revoked instead; a 404 with a rule is the api's word on the seat.
+    if (order.status !== 404 || order.rule)
+      return { ok: false, said: sw().refused(seat, "stop", order.status, "stop_refused") };
+    const revoke = await ask((i) => revokeStanding(base, id, i), realm, token, false);
+    if (revoke.status >= 200 && revoke.status < 300) return { ok: true, said: sw().revoked(seat) };
+    if (revoke.status === 410) return { ok: true, said: sw().gone(seat) };
+    return { ok: false, said: sw().refused(seat, "revoke", revoke.status, "revoke_refused") };
   } catch (e) {
     return { ok: false, said: sw().unreachable(seat, (e as Error).message) };
   }

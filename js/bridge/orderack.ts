@@ -10,7 +10,6 @@ import { operationKey } from "./operation-key.ts";
 import {
   ANSWER_WINDOW_MS,
   type OrderEntry,
-  type OrderState,
   readOrder,
   unanswered,
   writeOrder,
@@ -58,26 +57,22 @@ export function headers(): Record<string, string> {
 /**
  * One answer. taken — the api took it, repeated it as a no-op, or holds the order closed
  * (409: its state wins, 404: not this account's) — nothing to repeat; otherwise a later try.
+ * The entry is the caller's: a disk that refused it does not lose its one answer.
  */
-export async function sendAck(
-  base: string,
-  id: string,
-  state: OrderState,
-  reason?: string,
-): Promise<"taken" | "later"> {
+export async function sendAck(e: OrderEntry): Promise<"taken" | "later"> {
+  const { base, id, state, reason, standing, holder_gen } = e;
   try {
-    const saved = readOrder(id);
-    if (!saved || saved.base !== base || !positiveSeq(saved.holder_gen)) return "later";
-    const { realm, standing_seq } = seatFields(saved.standing);
+    if (!positiveSeq(holder_gen)) return "later";
+    const { realm, standing_seq } = seatFields(standing);
     const res = await ackOrder(
       base,
       id,
       {
         state,
         standing_seq,
-        holder_gen: saved.holder_gen,
+        holder_gen,
         ...(reason ? { reason_code: reason } : {}),
-        client_key: operationKey(CFG.authDir, base, id, saved.standing, saved.holder_gen, state),
+        client_key: operationKey(CFG.authDir, base, id, standing, holder_gen, state),
       },
       { headers: { ...headers(), "x-nks-realm": realm }, signal: AbortSignal.timeout(TIMEOUT_MS) },
     );
@@ -94,7 +89,7 @@ export async function sendAck(
 
 /** The outcome is on disk; answer it now and keep answering until the api takes it. */
 export async function answerOutcome(e: OrderEntry): Promise<void> {
-  if ((await sendAck(e.base, e.id, e.state, e.reason)) === "taken") markTaken(e.id);
+  if ((await sendAck(e)) === "taken") markTaken(e.id);
   else repeatLater();
 }
 
@@ -121,7 +116,7 @@ export function repeatLater(now = false): void {
       const { left, watching } = unanswered();
       let open = watching;
       for (const e of left) {
-        if ((await sendAck(e.base, e.id, e.state, e.reason)) === "taken") markTaken(e.id);
+        if ((await sendAck(e)) === "taken") markTaken(e.id);
         else open = true;
       }
       if (!open) return void (P.step = 0);

@@ -10,6 +10,16 @@ export function seatKey(v: unknown): string {
   const { realm, standing_seq } = v as Record<string, unknown>;
   return standingKey(realm, standing_seq);
 }
+/**
+ * A seat's control frame (life_check, standing_ended, stop) against the seats hello named: a seat
+ * under another holder is stale. A seat hello did not name — registered on the open channel after
+ * it, or not this session's — passes: the holder's doors judge it (hold-open.ts, stoporder.ts).
+ */
+export function holderFits(seats: Map<string, number>, f: Record<string, unknown>): boolean {
+  const key = seatKey(f);
+  if (!key || !positiveSeq(f.holder_gen)) return false;
+  return (seats.get(key) ?? f.holder_gen) === f.holder_gen;
+}
 export function orderKey(v: unknown): string {
   if (!v || typeof v !== "object") return "";
   const { realm, order_seq } = v as Record<string, unknown>;
@@ -21,6 +31,11 @@ export function seatFields(key: string) {
   if (extra.length || !key || standingKey(realm, standing_seq) !== key)
     throw new Error("invalid_standing_address");
   return { realm, standing_seq };
+}
+/** The seat as a tool's arguments name it: its graph and `standing=s<N>` (#15404). */
+export function seatArgs(key: string): { realm: string; standing: string } {
+  const { realm, standing_seq } = seatFields(key);
+  return { realm, standing: `s${standing_seq}` };
 }
 export function deliveryKey(
   frame?: { realm?: unknown; channel_seq?: unknown; frame_seq?: unknown } | null,

@@ -30,7 +30,7 @@ import {
 import { completeMessage, normalizeMessage, shortMessage } from "./complete-message.ts";
 import { namedSocket } from "./http.ts";
 import { words } from "./lang.ts";
-import { positiveSeq, seatKey } from "./public-address.ts";
+import { holderFits, seatKey } from "./public-address.ts";
 
 export { deadTokenAdvice, type HelloStanding, type ResumeRequest, type ResumeSeat, serviceUp };
 
@@ -161,6 +161,8 @@ export interface Frame {
 export interface HoldOptions {
   url: string;
   confirmHello?: (hello: Frame, session?: string | null) => boolean;
+  /** A seat registered on the open channel after its hello: the holder's own, though not named. */
+  holds?: (seat: string) => boolean;
   sessionId?: () => string | null;
   resume?: () => ResumeRequest | null;
   onResumeRefused?: (code: string) => void;
@@ -319,7 +321,7 @@ export function holdSocket(o: HoldOptions): Holder {
       if (!confirmed || !frame || frame.channel_seq !== confirmed) return;
       if (
         ["life_check", "standing_ended", "stop"].includes(String(frame.type)) &&
-        (!positiveSeq(frame.holder_gen) || seats.get(seatKey(frame)) !== frame.holder_gen)
+        !holderFits(seats, frame as Record<string, unknown>)
       )
         return;
       if (frame.type === "message") {
@@ -330,7 +332,8 @@ export function holdSocket(o: HoldOptions): Holder {
             const message = shortMessage(part) ? await completeMessage(o.url, part) : part;
             if (stopped || ws !== sock || gone) return;
             normalizeMessage(message);
-            if (!seats.has(seatKey(message.to))) throw new Error("invalid_delivery_address");
+            const seat = seatKey(message.to);
+            if (!seats.has(seat) && !o.holds?.(seat)) throw new Error("invalid_delivery_address");
             const clean = JSON.stringify(message);
             if (handing) handing.onFrame(clean);
             else if (o.onFrame(clean, message) === false) throw new Error("delivery_unconfirmed");

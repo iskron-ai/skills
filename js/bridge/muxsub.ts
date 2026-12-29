@@ -7,9 +7,9 @@ import { normalizeMessage } from "../shared/complete-message.ts";
 import {
   addressed,
   deliveryKey,
+  holderFits,
   positiveSeq,
   seatKey,
-  standingKey,
 } from "../shared/public-address.ts";
 import { bindScope, currentScope } from "../shared/scope.ts";
 import { channelSession, sessionOfBridge } from "./holdrecord.ts";
@@ -162,11 +162,7 @@ export function deliver(s: Sub, f: Frame): boolean {
   s.heardAt = Date.now();
   const id = deliveryKey(f);
   if (f.type === "life_check" || f.type === "standing_ended" || f.type === "stop") {
-    if (
-      !positiveSeq(f.holder_gen) ||
-      s.generations.get(standingKey(f.realm, f.standing_seq)) !== f.holder_gen
-    )
-      return false;
+    if (!holderFits(s.generations, f as Record<string, unknown>)) return false;
     const seat = asSeatFrame(f);
     if (s.handing) s.handing.onFrame(seat.raw);
     else s.o.onFrame(seat.raw, seat.frame);
@@ -175,7 +171,7 @@ export function deliver(s: Sub, f: Frame): boolean {
   if (
     !positiveSeq(f.seq) ||
     !id ||
-    !s.standings.includes(seatKey(f.to)) ||
+    !(s.standings.includes(seatKey(f.to)) || s.o.holds?.(seatKey(f.to))) ||
     f.seq > s.nextSeq ||
     !addressed(f)
   ) {
