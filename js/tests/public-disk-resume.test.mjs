@@ -5,7 +5,16 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +24,7 @@ import { test } from "node:test";
 import { readArgs, setConfig } from "../bridge/config.ts";
 import { verifyResumeReceipt } from "../bridge/disk-resume-verify.ts";
 import { keyOf, readHoldRecord, writeHoldRecord } from "../bridge/holdrecord.ts";
+import { unfinished } from "../bridge/resume-files.ts";
 import { clientKey, isClientKey } from "../shared/client-key.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
 
@@ -574,6 +584,8 @@ function spawnBridge(mcpUrl, authDir, extraEnv = {}) {
   };
   return {
     heard,
+    exited,
+    kill: () => proc.kill("SIGKILL"),
     stderr: () => stderr,
     async init() {
       const r = await request("initialize", {
@@ -845,6 +857,192 @@ test("#15447 mux: lost hello after server commit replays exact client_key once w
     2,
     "replayed receipt must not bump holder_gen to 3",
   );
+});
+
+/** A server, a directory and a seat (and one beside) stood there by a bridge that is gone. */
+async function left(t, name, { beside = false, mux = true } = {}) {
+  const srv = await startResumeServer({ mux });
+  t.after(() => srv.stop());
+  const dir = mkdtempSync(join(tmpdir(), "iskron-15447-crash-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const up = async (env) => {
+    const b = spawnBridge(srv.mcpUrl, dir, env);
+    t.after(() => (b.kill(), b.exited));
+    await b.init();
+    return b;
+  };
+  const b = await up();
+  for (const realm of ["@owner/proj", ...(beside ? ["@owner/proj-2"] : [])]) {
+    const s = await b.call("iskron_stand", { realm, karta: "#2", name });
+    assert.ok(!s.error && !s.result?.isError, JSON.stringify(s));
+  }
+  await b.stop();
+  const { key } = readHoldFiles(dir).find((h) => h.data.realm === "@owner/proj").data;
+  return { srv, dir, up, key };
+}
+const gens = (dir) => readHoldFiles(dir).map((h) => h.data.binding.holder_gen);
+const filesOf = (dir, suffix) =>
+  readdirSync(join(dir, "operation-keys")).filter((f) => f.endsWith(suffix));
+const openRequests = (dir) =>
+  filesOf(dir, ".resume.json").filter(
+    (f) => !JSON.parse(readFileSync(join(dir, "operation-keys", f), "utf8")).done,
+  );
+const resumesOf = (srv) => srv.state.subscribes.map((s) => s.msg).filter((m) => m.resume);
+
+/** The next bridge's return dies by SIGKILL after the server's commit and before hello. */
+async function diesBeforeHello({ srv, up, key }) {
+  const b = await up();
+  srv.state.onSubscribe = (msg) => (msg.resume ? () => (b.kill(), null) : null);
+  b.request("iskron/resume", { key }).catch(() => {});
+  await b.exited;
+  srv.state.onSubscribe = null;
+}
+
+for (const mux of [true, false])
+  test(`#15447 ${mux ? "mux" : "ws/{token}"}: a process killed after the server's commit and before hello — the next one repeats that request exactly, then returns under its own session`, async (t) => {
+    const at = await left(t, "killed-h", { mux });
+    const { srv, dir, up, key } = at;
+    await diesBeforeHello(at);
+    assert.deepEqual(gens(dir), [1], "the record is still at the former generation");
+    srv.state.pendingMessage = "слово, ждавшее возврата";
+    const b = await up();
+    const r = await b.request("iskron/resume", { key });
+    assert.equal(r.result?.resumed, true, `${JSON.stringify(r)}\n${b.stderr()}`);
+    const [first, again, own, ...more] = resumesOf(srv);
+    assert.deepEqual(more, []);
+    assert.deepEqual(again.resume, first.resume, "the same key and the same former bindings");
+    assert.equal(again.session_id, first.session_id);
+    assert.notEqual(own.session_id, first.session_id, "the former session is not inherited");
+    assert.notEqual(own.resume.client_key, first.resume.client_key);
+    assert.equal(own.resume.previous[0].holder_gen, 2, "the repeat itself raised nothing");
+    assert.deepEqual(gens(dir), [3], "one raise by the dead process, one by this one");
+    assert.equal(readHoldFiles(dir)[0].data.channel_session, own.session_id);
+    assert.deepEqual(openRequests(dir), []);
+    assert.deepEqual(filesOf(dir, ".receipt.json"), []);
+    const heard = () =>
+      b.heard.filter((m) => JSON.stringify(m).includes("слово, ждавшее возврата")).length;
+    for (let i = 0; i < 150 && !heard(); i++) await new Promise((x) => setTimeout(x, 20));
+    await new Promise((x) => setTimeout(x, 300));
+    assert.equal(
+      heard(),
+      1,
+      `the word written into the repeat's socket is given once\n${b.stderr()}`,
+    );
+  });
+
+for (const [what, spoil] of [
+  ["the seat is revoked meanwhile", (seat) => (seat.revoked = true)],
+  ["another holder took the seat on", (seat) => (seat.holder_gen = 9)],
+])
+  test(`#15447: an interrupted return is dead when ${what}: refused, and its request blocks no later stand`, async (t) => {
+    const at = await left(t, "dead-h");
+    const { srv, dir, up, key } = at;
+    await diesBeforeHello(at);
+    for (const ch of srv.state.channels.values()) for (const s of ch.seats.values()) spoil(s);
+    const b = await up();
+    const r = await b.request("iskron/resume", { key });
+    assert.equal(r.result?.resumed, false, JSON.stringify(r));
+    assert.deepEqual(openRequests(dir), [], "no request is left to repeat");
+    assert.deepEqual(gens(dir), [1], "nothing of it went into the record");
+    const sent = resumesOf(srv).length;
+    const s = await b.call("iskron_stand", {
+      realm: "@owner/proj",
+      karta: "#2",
+      name: "dead-h",
+      take: true,
+    });
+    assert.ok(!s.result?.isError, JSON.stringify(s));
+    assert.equal(resumesOf(srv).length, sent, "the stand repeats nothing");
+  });
+
+test("#15447: a request a living process sent a moment ago is not repeated by another", async (t) => {
+  const { srv, dir, up, key } = await left(t, "alive-h");
+  const a = await up();
+  srv.state.onSubscribe = (msg) => (msg.resume ? "handled" : null); // the server is slow
+  const slow = a.request("iskron/resume", { key }).catch(() => {});
+  for (let i = 0; i < 100 && !resumesOf(srv).length; i++)
+    await new Promise((x) => setTimeout(x, 20));
+  const b = await up();
+  const other = await b.request("iskron/resume", { key });
+  assert.equal(other.result?.resumed, false, JSON.stringify(other));
+  assert.match(other.result.word, /держит живой мост/);
+  assert.equal(resumesOf(srv).length, 1, "nothing was sent over the living one");
+  await slow;
+  // Before its door is up the request on disk alone tells of it: by the process and its age.
+  const [f] = openRequests(dir);
+  const path = join(dir, "operation-keys", f);
+  const said = JSON.parse(readFileSync(path, "utf8"));
+  const found = (pid, ageMs) => {
+    writeFileSync(path, JSON.stringify({ ...said, pid }));
+    const at = new Date(Date.now() - ageMs);
+    utimesSync(path, at, at);
+    return unfinished(dir, said.server, said.previous).length;
+  };
+  assert.equal(found(process.pid, 0), 0, "a living process, a moment ago");
+  assert.equal(found(process.pid, 60_000), 1, "a pid alone does not hold it for good");
+  assert.equal(found(2 ** 30, 0), 1, "a dead process");
+});
+
+// The process dies by SIGKILL right after the first .hold of the two got its new generation.
+const CRASH = `
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const rename = fs.renameSync;
+fs.renameSync = (from, to) => {
+  const next = String(to).endsWith(".hold") && JSON.parse(fs.readFileSync(from, "utf8"));
+  rename(from, to);
+  if (next && next.binding?.holder_gen === 2) process.kill(process.pid, "SIGKILL");
+};
+syncBuiltinESMExports();
+`;
+
+test("#15447: a process killed between the two .hold writes — the next one finishes the receipt, both seats return", async (t) => {
+  const { srv, dir, up, key } = await left(t, "killed-2", { beside: true });
+  const hook = join(dir, "crash.mjs");
+  writeFileSync(hook, CRASH);
+  const dying = await up({ NODE_OPTIONS: `--import=${hook}` });
+  dying.request("iskron/resume", { key }).catch(() => {});
+  await dying.exited;
+  assert.deepEqual(gens(dir).sort(), [1, 2], "the records lie at mixed generations");
+  const b = await up();
+  const r = await b.request("iskron/resume", { key });
+  assert.equal(r.result?.resumed, true, `${JSON.stringify(r)}\n${b.stderr()}`);
+  assert.deepEqual(
+    resumesOf(srv)
+      .at(-1)
+      .resume.previous.map((p) => p.holder_gen),
+    [2, 2],
+    "the return starts from the finished receipt",
+  );
+  assert.deepEqual(gens(dir), [3, 3]);
+  assert.deepEqual(filesOf(dir, ".receipt.json"), []);
+  assert.equal(srv.state.registers.slice(-2).length, 2);
+  const beside = b.heard.some((m) => m.params?.data?.kind === "beside");
+  assert.ok(beside, `the seat beside is back\n${b.stderr()}`);
+});
+
+test("#15447: a saved receipt whose former binding is no longer the record's is not applied", async (t) => {
+  const { dir, up, key } = await left(t, "past-r", { beside: true });
+  const [one, two] = readHoldFiles(dir);
+  const seatOf = (h, more) => ({
+    key: h.data.key,
+    previous: { ...h.data.binding, spawned_for: null, ...more },
+    holder_gen: 6,
+  });
+  const client_key = clientKey();
+  const ops = join(dir, "operation-keys");
+  mkdirSync(ops, { recursive: true });
+  const receipt = {
+    client_key,
+    server: one.data.server,
+    seats: [seatOf(one, {}), seatOf(two, { holder_gen: 5 })],
+  };
+  writeFileSync(join(ops, `${client_key}.receipt.json`), JSON.stringify(receipt));
+  const b = await up();
+  const r = await b.request("iskron/resume", { key });
+  assert.equal(r.result?.resumed, true, `${JSON.stringify(r)}\n${b.stderr()}`);
+  assert.deepEqual(gens(dir), [2, 2], "an ordinary return from the records as they were");
+  assert.deepEqual(filesOf(dir, ".receipt.json"), []);
 });
 
 test("#15447 ws/{token}: direct socket fallback performs disk resume with hello.resume and stops on 1008 holder_changed", async (t) => {

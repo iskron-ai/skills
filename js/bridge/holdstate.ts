@@ -34,6 +34,8 @@ export const H = scoped(() => ({
   unheard: false,
   /** this opening's hello came: hearing is proven until the socket drops, is left or reopened — the ring may forget the hello (RING) */
   proven: false,
+  /** the connection's last confirmed hello, whole; dropped with the socket (the ring keeps twenty frames) */
+  hello: null as Frame | null,
   /** key of a place whose socket was released but binding remembered, until hello proves hearing (deaf.ts) */
   deafKey: null as string | null,
   /** places of other graphs on the channel at the 4001: the server remembers the binding, no hearing (deaf.ts) */
@@ -65,9 +67,9 @@ export const H = scoped(() => ({
 
 let holderSeqCounter = 0;
 
-/** The hello frame proves holding: from the ring if already here, else awaited up to the timeout. */
+/** The hello frame proves holding: this connection's if already here, else awaited up to the timeout. */
 export function awaitHello(timeoutMs: number): Promise<Frame | null> {
-  const seen = H.door?.ring.find((r) => r.frame?.type === "hello")?.frame ?? null;
+  const seen = H.hello ?? H.door?.ring.find((r) => r.frame?.type === "hello")?.frame ?? null;
   if (seen) return Promise.resolve(seen);
   return new Promise((resolve) => {
     const done = (f: Frame | null): void => {

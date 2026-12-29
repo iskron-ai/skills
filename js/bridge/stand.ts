@@ -142,15 +142,16 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   const fault = asked ? nameFault(asked) : null;
   if (asked && fault) return (lines.push(sw().badName(asked, fault, NAME_MAX)), fail());
   // @owner/slug before any server call (#5838, #8677; hearing.ts), its rN with it (mind-realm.ts).
-  realm = await withShortKnown(await seatRealm(realm));
+  realm = await seatRealm(realm);
+  // The owner's role — only on the human's word (owner.ts, #6550 p.2): no graph list is read for it.
+  const notOwner = await ownerRefusal(realm, karta);
+  if (notOwner) return (lines.push(notOwner), fail());
+  realm = await withShortKnown(realm);
   let launch = await resolveStandLaunch(a, realm, realmList);
   if (launch.error && !launch.cold) return (lines.push(launch.error), fail());
   const done = (isError = false): Promise<JsonRpcMessage> =>
     standAnswer(msg, lines, realm, launch.basis, isError, createdHere);
   const cwd = askedCwd ?? (runWorktreeForBasis(launch.basis, isDirectory) || sessionCwd());
-  // The owner's role — only on the human's word (owner.ts, #6550 p.2).
-  const notOwner = await ownerRefusal(realm, karta);
-  if (notOwner) return (lines.push(notOwner), done(true));
   // A subagent's satellite seat (satellite.ts, #6002): only on a satellite bridge, and only it there.
   const gate = await satelliteGate(a, realm, karta, asked);
   if (gate && !gate.ok) return (lines.push(gate.refusal), done(true));

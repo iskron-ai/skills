@@ -13,6 +13,7 @@ import { test } from "node:test";
 
 import { OpenClawDeliverer } from "../watchdog/openclaw-http.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
+import { names } from "./fake-addresses.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { ask, ME, ME_SEAT, MY_KARTA, roomFrame } from "./room-frames.mjs";
 
@@ -145,6 +146,9 @@ function readSeenFiles(authDir) {
     return [];
   }
 }
+
+/** Whether .seen marks the frame: by its delivery address (deliveryKey), never by the fake's own id. */
+const seenIn = (dir, id) => names(readSeenFiles(dir).join("\n"), id);
 
 const word = (entry_id, text = `СЛОВО-${entry_id}`, to = MY_SEAT) => {
   const f = roomFrame("said", { entry_id, key: "said", stack: "interrupt", body: text });
@@ -297,10 +301,7 @@ test("watchdog-openclaw: retries on 503/502/429 and marks .seen only after 2xx w
   // До 2xx кадр ещё пробуется и НЕ помечен в .seen
   await waitFor(() => hook.attempts.length >= 2, "at least two 503 attempts");
   assert.equal(hook.received.length, 0, "no 2xx yet");
-  assert.ok(
-    !readSeenFiles(dir).includes(askFrame.id),
-    ".seen must not be marked before 2xx response",
-  );
+  assert.ok(!seenIn(dir, askFrame.id), ".seen must not be marked before 2xx response");
 
   // После серии 503/502/429 приходит 200: кадр доставлен полностью и помечен в .seen
   await waitFor(() => hook.received.length === 1, "delivered after retries", 5000);
@@ -309,7 +310,7 @@ test("watchdog-openclaw: retries on 503/502/429 and marks .seen only after 2xx w
   assert.ok(hook.attempts.every((a) => a.idempotencyKey === hook.attempts[0].idempotencyKey));
   assert.match(hook.received[0].json.message, /canary/);
   assert.match(hook.received[0].json.message, /сначала проверить на стенде/);
-  await waitFor(() => readSeenFiles(dir).includes(askFrame.id), ".seen marked after 2xx");
+  await waitFor(() => seenIn(dir, askFrame.id), ".seen marked after 2xx");
 
   // Перезапуск сторожа и повторный кадр с тем же id не дают дублей
   wd.proc.kill("SIGKILL");
@@ -337,14 +338,14 @@ test("watchdog-openclaw: survives OpenClaw restart (ECONNREFUSED) and SIGKILL be
   await sendRoom(fake, f1);
   await new Promise((r) => setTimeout(r, 250));
   assert.equal(hook.received.length, 0);
-  assert.ok(!readSeenFiles(dir).includes(f1.id), ".seen stays clean while OpenClaw is down");
+  assert.ok(!seenIn(dir, f1.id), ".seen stays clean while OpenClaw is down");
 
   // OpenClaw поднялся обратно на том же порту (сначала 503, потом 200)
   hook.pushStatus(503, 200);
   await hook.restart();
   await waitFor(() => hook.received.length === 1, "frame delivered once OpenClaw is back", 5000);
   assert.match(hook.received[0].json.message, /Кадр во время рестарта OpenClaw/);
-  assert.ok(readSeenFiles(dir).includes(f1.id));
+  assert.ok(seenIn(dir, f1.id));
 
   // Теперь OpenClaw отвечает 503, а самого сторожа убивают SIGKILL до 2xx -> повторный запуск доставляет кадр
   hook.pushStatus(503, 503, 503, 503, 503, 503);
@@ -356,7 +357,7 @@ test("watchdog-openclaw: survives OpenClaw restart (ECONNREFUSED) and SIGKILL be
   );
   wd.proc.kill("SIGKILL");
   await wd.done;
-  assert.ok(!readSeenFiles(dir).includes(f2.id), ".seen must stay unmarked after SIGKILL mid-503");
+  assert.ok(!seenIn(dir, f2.id), ".seen must stay unmarked after SIGKILL mid-503");
 
   // Очищаем очередь отказов: при рестарте сторожа кадр приходит из кольца и доставляется
   const hook2 = await startFakeOpenClaw(t);
@@ -368,7 +369,7 @@ test("watchdog-openclaw: survives OpenClaw restart (ECONNREFUSED) and SIGKILL be
   const firstKey = hook.attempts.find((a) => a.json?.message?.includes("[302]"))?.idempotencyKey;
   assert.ok(firstKey, "first attempt has an idempotency key");
   assert.equal(hook2.received[0].idempotencyKey, firstKey);
-  assert.ok(readSeenFiles(dir).includes(f2.id));
+  assert.ok(seenIn(dir, f2.id));
 });
 
 test("watchdog-openclaw: launchd standalone mode holds the seat across OpenClaw restarts and resumes cleanly", async (t) => {
@@ -408,7 +409,7 @@ test("watchdog-openclaw: launchd standalone mode holds the seat across OpenClaw 
   await sendRoom(fake, fAsk);
   await new Promise((r) => setTimeout(r, 250));
   assert.equal(fake.state.ws.size, 1, "standing stays held while OpenClaw restarts");
-  assert.ok(!readSeenFiles(dir).includes(fAsk.id), ".seen unmarked before 2xx");
+  assert.ok(!seenIn(dir, fAsk.id), ".seen unmarked before 2xx");
 
   // OpenClaw возвращается: 503 -> 200
   hook.pushStatus(503, 200);
@@ -418,7 +419,7 @@ test("watchdog-openclaw: launchd standalone mode holds the seat across OpenClaw 
   assert.match(hook.received[0].json.message, /\[401\]/);
   assert.match(hook.received[0].json.message, /canary/);
   assert.match(hook.received[0].json.message, /сначала проверить на стенде/);
-  assert.ok(readSeenFiles(dir).includes(fAsk.id), ".seen marked after 2xx");
+  assert.ok(seenIn(dir, fAsk.id), ".seen marked after 2xx");
 
   // Штатный перезапуск самого watchdog-openclaw под launchd (SIGTERM -> старт заново)
   wd.proc.kill("SIGTERM");
@@ -506,11 +507,11 @@ test("watchdog-openclaw: handles 504 + Retry-After and redacts token even across
   const f = word(601, "После 504 и 401");
   await sendRoom(fake, f);
   await waitFor(() => hook.attempts.length >= 2, "504 and 401 attempts");
-  assert.ok(!readSeenFiles(dir).includes(f.id), ".seen must stay unmarked after 504/401");
+  assert.ok(!seenIn(dir, f.id), ".seen must stay unmarked after 504/401");
   await waitFor(() => hook.received.length === 1, "delivered after 504 and 401", 5000);
   assert.equal(hook.attempts[0].status, 504);
   assert.equal(hook.attempts[1].status, 401);
-  assert.ok(readSeenFiles(dir).includes(f.id), ".seen marked after 200");
+  assert.ok(seenIn(dir, f.id), ".seen marked after 200");
   assert.ok(!wd.err.includes(HOOK_TOKEN), "full token never appears in stderr");
   assert.ok(
     !wd.err.includes(HOOK_TOKEN.slice(0, 8)),
@@ -552,7 +553,7 @@ test("watchdog-openclaw: standalone launchd SIGTERM and SIGKILL mid-503 preserve
   await sendRoom(fake, askMidRestart);
   await waitFor(() => hook.attempts.length >= 2, "two 503 attempts before SIGTERM", 5000);
   assert.equal(hook.received.length, 0);
-  assert.ok(!readSeenFiles(dir).includes(askMidRestart.id), ".seen unmarked before SIGTERM");
+  assert.ok(!seenIn(dir, askMidRestart.id), ".seen unmarked before SIGTERM");
 
   wd1.proc.kill("SIGTERM");
   const r1 = await wd1.done;
@@ -580,7 +581,7 @@ test("watchdog-openclaw: standalone launchd SIGTERM and SIGKILL mid-503 preserve
   assert.match(hook.received[0].json.message, /\[701\]/);
   assert.match(hook.received[0].json.message, /canary/);
   assert.match(hook.received[0].json.message, /сначала проверить на стенде/);
-  await waitFor(() => readSeenFiles(dir).includes(askMidRestart.id), ".seen marked after 200");
+  await waitFor(() => seenIn(dir, askMidRestart.id), ".seen marked after 200");
 
   // 2. Теперь SIGKILL посреди ECONNREFUSED -> следующий запуск досылает новый кадр без дубля старого
   await new Promise((resolve) => hookUp.close(() => resolve()));
@@ -589,7 +590,7 @@ test("watchdog-openclaw: standalone launchd SIGTERM and SIGKILL mid-503 preserve
   await new Promise((r) => setTimeout(r, 250));
   wd2.proc.kill("SIGKILL");
   await wd2.done;
-  assert.ok(!readSeenFiles(dir).includes(fKill.id), ".seen unmarked after SIGKILL");
+  assert.ok(!seenIn(dir, fKill.id), ".seen unmarked after SIGKILL");
 
   const hookUp2 = createServer((req, res) => {
     let body = "";
@@ -608,7 +609,7 @@ test("watchdog-openclaw: standalone launchd SIGTERM and SIGKILL mid-503 preserve
   t.after(() => wd3.proc.kill("SIGKILL"));
   await waitFor(() => hook.received.length === 2, "outbox delivered word after SIGKILL", 10_000);
   assert.match(hook.received[1].json.message, /Пережил SIGKILL в outbox/);
-  await waitFor(() => readSeenFiles(dir).includes(fKill.id), ".seen marked for fKill");
+  await waitFor(() => seenIn(dir, fKill.id), ".seen marked for fKill");
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(hook.received.length, 2, "no duplicates from outbox after 2xx");
 });
@@ -730,6 +731,76 @@ test("openclaw: legacy outbox receives a persistent key before retry", async (t)
   assert.ok(saved);
   await waitFor(() => hook.attempts.length === 1, "legacy attempt");
   assert.equal(hook.attempts[0].idempotencyKey, saved);
+});
+
+/** A deliverer over an outbox file, its marks and notes collected. */
+function delivererAt(t, hook, path, opts = {}) {
+  const marked = [];
+  const notes = [];
+  const d = new OpenClawDeliverer({
+    hookUrl: `${hook.url}/hooks/agent`,
+    token: HOOK_TOKEN,
+    agentId: "main",
+    sessionKey: "test",
+    retryMs: 20,
+    maxRetryMs: 40,
+    timeoutMs: 1000,
+    outboxPath: path,
+    note: (line) => notes.push(line),
+    ...opts,
+  });
+  t.after(() => d.stop());
+  return { d, marked, notes };
+}
+
+test("openclaw: a former build's item keeps its own key on every repeat, a new item takes the agreed form", async (t) => {
+  const hook = await startFakeOpenClaw(t, { statuses: [503, 503] });
+  const dir = mkdtempSync(join(tmpdir(), "openclaw-former-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "outbox.json");
+  const former = "5f0c2b1e-6f7a-4c0e-9a57-0d8a1f3e2b11";
+  writeFileSync(path, JSON.stringify([{ message: "old", keys: ["id-o"], idempotencyKey: former }]));
+  const { d, marked } = delivererAt(t, hook, path);
+  d.adoptOutbox(
+    path,
+    () => false,
+    (keys) => marked.push(...keys),
+  );
+  d.enqueue("new", ["id-n"], () => marked.push("id-n"));
+  await waitFor(() => marked.length === 2, "both taken");
+  assert.deepEqual(
+    hook.attempts.slice(0, 3).map((a) => a.idempotencyKey),
+    [former, former, former],
+  );
+  assert.match(hook.attempts[3].idempotencyKey, /^k_[A-Za-z0-9_-]{21}[AQgw]$/);
+});
+
+// #15410: 409 request_in_flight — the same item is still being taken: wait and repeat under its key.
+test("openclaw: 409 in flight is waited out and repeated under the same key; a bare 409 is a refusal said aloud", async (t) => {
+  const hook = await startFakeOpenClaw(t, {
+    statuses: [
+      { status: 409, body: JSON.stringify({ errors: [{ rule: "request_in_flight" }] }) },
+      { status: 409, headers: { "retry-after": "0" }, body: "{}" },
+      200,
+      { status: 409, body: JSON.stringify({ error: "conflict" }) },
+      200,
+    ],
+  });
+  const dir = mkdtempSync(join(tmpdir(), "openclaw-409-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { d, marked, notes } = delivererAt(t, hook, join(dir, "outbox.json"));
+  d.enqueue("one", ["id-1"], () => marked.push("id-1"));
+  await waitFor(() => marked.length === 1, "taken after the wait");
+  assert.equal(hook.attempts.length, 3);
+  assert.equal(new Set(hook.attempts.map((a) => a.idempotencyKey)).size, 1);
+  d.enqueue("two", ["id-2"], () => marked.push("id-2"));
+  d.enqueue("three", ["id-3"], () => marked.push("id-3"));
+  await waitFor(() => marked.includes("id-3"), "the queue goes on");
+  assert.deepEqual(marked, ["id-1", "id-3"], "a refused item is not marked delivered");
+  assert.ok(
+    notes.some((n) => n.includes("409")),
+    notes.join("\n"),
+  );
 });
 
 test("openclaw: same outbox adopted during retry does not duplicate id-less item", async (t) => {

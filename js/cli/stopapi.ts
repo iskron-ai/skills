@@ -3,7 +3,7 @@
 import { ensureAuth } from "../bridge/auth.ts";
 import { CFG } from "../bridge/config.ts";
 import { errorMessage } from "../bridge/errors.ts";
-import { operationKey } from "../bridge/operation-key.ts";
+import { endOperation, operationKey } from "../bridge/operation-key.ts";
 import { loadStore } from "../bridge/store.ts";
 import { STOP_CLI, type StopCliWords } from "../delivery/index.ts";
 import { type Init, ruleOf } from "../shared/api/door.ts";
@@ -48,7 +48,7 @@ async function ask(
   realm: string,
   token: string,
   json: boolean,
-): Promise<{ status: number; text: string; rule: string | null }> {
+): Promise<{ status: number; text: string; rule: string | null; body: unknown }> {
   const res = await door({
     headers: {
       authorization: `Bearer ${token}`,
@@ -58,8 +58,21 @@ async function ask(
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const rule = res.ok ? null : await ruleOf(res.clone());
-  return { status: res.status, text: (await res.text().catch(() => "")).slice(0, 300), rule };
+  const text = await res.text().catch(() => "");
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    /* an answer without a body is an answer still */
+  }
+  return { status: res.status, text: text.slice(0, 300), rule, body };
 }
+
+/** Whether the api's answer settles the order: 408, 429 and 5xx leave it unknown or not yet judged. */
+const settles = (status: number): boolean => status !== 408 && status !== 429 && status < 500;
+
+/** An order nobody finished yet; an api that names no state has just laid it. */
+const OPEN = new Set(["", "issued", "accepted"]);
 
 /** The order (or the revoke) and its outcome in words; true — the seat goes. */
 export async function stopSeat(p: PlaceSnapshot, id: string, base: string, token: string) {
@@ -68,19 +81,28 @@ export async function stopSeat(p: PlaceSnapshot, id: string, base: string, token
     const { realm } = seatFields(id);
     if (p.standing_id !== id || !positiveSeq(p.holder_gen))
       return { ok: false, said: sw().noId(p.name) };
+    // The key outlives only a lost answer: that gesture is repeated under it (#15410). Once the api
+    // answered, the person's next stop is another gesture and lays another order.
+    const gesture = [base, id, p.holder_gen, "person_request"] as const;
     const stop = {
       reason_code: "person_request",
-      client_key: operationKey(CFG.authDir, base, id, p.holder_gen, "person_request"),
+      client_key: operationKey(CFG.authDir, ...gesture),
       holder_gen: p.holder_gen,
     };
-    const order = await ask((i) => stopStanding(base, id, stop, i), realm, token, true);
+    const order = await ask((i) => stopStanding(base, id, stop, i), realm, token, true).catch(
+      (e: Error) => {
+        // The api keeps no result under this key any more: no repeat of it will ever name one.
+        if (e.message === "stop_result_unconfirmed") endOperation(CFG.authDir, ...gesture);
+        throw e;
+      },
+    );
+    if (settles(order.status)) endOperation(CFG.authDir, ...gesture);
     if (order.status >= 200 && order.status < 300) {
-      let orderId = "";
-      try {
-        orderId = orderKey(JSON.parse(order.text));
-      } catch {
-        /* an answer without a body still issued the order */
-      }
+      const orderId = orderKey(order.body);
+      const { state } = (order.body ?? {}) as { state?: unknown };
+      const at = typeof state === "string" ? state : "";
+      if (at === "stopped") return { ok: true, said: sw().gone(seat) };
+      if (!OPEN.has(at)) return { ok: false, said: sw().over(seat, orderId, at) };
       return { ok: true, said: sw().ordered(seat, orderId) };
     }
     if (order.status === 410) return { ok: true, said: sw().gone(seat) };

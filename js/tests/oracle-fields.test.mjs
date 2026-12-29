@@ -314,7 +314,8 @@ test("calls over a schema without properties: no key on the wire, the pair still
       intention: "цель",
       text: "материал",
       provenance: "p",
-      idempotency_key: "probe-key-2",
+      // The agreed form (#15410): another one is refused by the bridge before the schema matters.
+      idempotency_key: "k_probeKeyProbeKeyProbeA",
     },
   });
   assert.ok(!r.result?.isError, `${textOf(r)}\n${b.stderr}`);

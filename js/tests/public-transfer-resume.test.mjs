@@ -626,10 +626,42 @@ function opKeyFiles(dir) {
   return readdirSync(odir).filter((f) => f.endsWith(".resume.json"));
 }
 
-async function prepareOriginAToB(t, { name, harnessSession, spawnedFor, mux = true }) {
+/** Words of the server on the origin's open connection: `send(n)` — n of them, till the last is taken. */
+function traffic(origin) {
+  const at = {};
+  origin.state.onSubscribe = (_msg, _ch, _isMux, _socket, sendObj) => (hello) => {
+    Object.assign(at, { sendObj, hello, seq: 0 });
+    return hello;
+  };
+  return {
+    async send(n) {
+      const { channel_seq, sub, standings } = at.hello;
+      const { realm, standing_seq } = standings[0];
+      const before = origin.state.acks.length;
+      for (let i = 0; i < n; i++)
+        at.sendObj({
+          type: "message",
+          realm,
+          channel_seq,
+          sub,
+          seq: ++at.seq,
+          frame_seq: 1000 + at.seq,
+          to: { realm, standing_seq },
+          body: `слово ${at.seq}`,
+        });
+      for (const until = Date.now() + 5000; origin.state.acks.length < before + n;) {
+        assert.ok(Date.now() < until, `acked ${origin.state.acks.length - before} of ${n}`);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    },
+  };
+}
+
+async function prepareOriginAToB(t, { name, harnessSession, spawnedFor, mux = true, words = 0 }) {
   const db = createSharedDb();
   const originA = await startOrigin(db, { mux, sessChar: "a" });
   const originB = await startOrigin(db, { mux, sessChar: "b" });
+  const wordsOnA = words ? traffic(originA) : null;
   t.after(async () => {
     await originA.stop();
     await originB.stop();
@@ -666,8 +698,9 @@ async function prepareOriginAToB(t, { name, harnessSession, spawnedFor, mux = tr
     previous,
   };
   writeFileSync(join(dirA, "transfer.json"), JSON.stringify(plan), { mode: 0o600 });
+  await wordsOnA?.send(words);
   const prepared = await bA.request("iskron/transfer", { phase: "prepare" });
-  assert.equal(prepared.result?.phase, "await_hello");
+  assert.equal(prepared.result?.phase, "await_hello", JSON.stringify(prepared));
   const receipt = prepared.result.receipt;
   assert.equal(receipt.previous_holder_gen, 1);
   assert.equal(receipt.holder_gen, 2);
@@ -731,6 +764,34 @@ test("#15408 A16a (with ISKRON_HARNESS_SESSION): Origin-B transfer arrival sends
   assert.equal(originB.state.acks.length, 1, "pending message delivered and ACKed once");
   for (const raw of [...originB.state.wsRawIn, ...originB.state.wsRawOut])
     assert.equal(UUID_RE.test(raw), false, `UUID leaked on wire: ${raw}`);
+});
+
+// The door keeps its last twenty frames; the connection's hello is needed for as long as it lives.
+test("#15408: a seat with twenty-five words behind its hello is still prepared and verified", async (t) => {
+  const { originB, dirB, bA, holdA, plan, receipt, token } = await prepareOriginAToB(t, {
+    name: "xfer-busy",
+    harnessSession: "shared-session-busy",
+    spawnedFor: null,
+    words: 25,
+  });
+  await bA.stop();
+  stageOriginBHold(dirB, holdA, originB, token, 2);
+  writeFileSync(join(dirB, "transfer.json"), JSON.stringify({ ...plan, receipt }), { mode: 0o600 });
+  const wordsOnB = traffic(originB);
+  const bB = spawnBridge(originB.mcpUrl, dirB, { ISKRON_HARNESS_SESSION: "shared-session-busy" });
+  t.after(() => bB.stop());
+  await bB.init();
+  const res = await bB.request("iskron/resume", { key: holdA.data.key });
+  assert.equal(res.result?.resumed, true, JSON.stringify(res));
+  await wordsOnB.send(25);
+  const verified = await bB.request("iskron/transfer", { phase: "verify" });
+  assert.deepEqual(verified.result, { phase: "confirmed" }, JSON.stringify(verified));
+  // The hello goes with its socket: nothing is confirmed by the former connection's.
+  originB.state.onSubscribe = () => "handled";
+  for (const s of originB.state.sockets) s.destroy();
+  await new Promise((r) => setTimeout(r, 300));
+  const dropped = await bB.request("iskron/transfer", { phase: "verify" });
+  assert.equal(dropped.error?.message, "unconfirmed_channel_transfer", JSON.stringify(dropped));
 });
 
 test("#15408 A16b (without ISKRON_HARNESS_SESSION, spawned_for, direct ws): Origin-B confirms holder_gen=2 even if .hold carried previous gen=1", async (t) => {

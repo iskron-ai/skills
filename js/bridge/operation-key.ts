@@ -5,10 +5,23 @@ import { join } from "node:path";
 
 import { clientKey, isClientKey } from "../shared/client-key.ts";
 
+const dirOf = (home: string): string => join(home, "operation-keys");
+const nameOf = (identity: unknown[]): string =>
+  createHash("sha256").update(JSON.stringify(identity)).digest("base64url");
+
+/** The operation's outcome is known: the next one of the same identity is another, with its own key. */
+export function endOperation(home: string, ...identity: unknown[]): void {
+  try {
+    unlinkSync(join(dirOf(home), nameOf(identity)));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+}
+
 export function operationKey(home: string, ...identity: unknown[]): string {
-  const dir = join(home, "operation-keys");
+  const dir = dirOf(home);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const path = join(dir, createHash("sha256").update(JSON.stringify(identity)).digest("base64url"));
+  const path = join(dir, nameOf(identity));
   const read = () => {
     const key = readFileSync(path, "utf8");
     if (!isClientKey(key)) throw new Error("invalid_saved_operation_key");

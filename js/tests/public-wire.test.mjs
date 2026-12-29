@@ -6,6 +6,9 @@ import { readCaseHistory } from "../bridge/orchestra-case-read.ts";
 import { ORCHESTRA_SESSION_ID } from "../bridge/orchestra-session.ts";
 import { takeCall } from "../bridge/orchestra-take.ts";
 
+// The receipt's form here ({realm, room, entry_id}, 201) is taken from no named observation: this
+// repository and the commits that laid this probe name no recorded answer of a live server. It is
+// the bridge's own reading of the contract (#15405), so this probe proves the bridge's check, not the server's answer.
 test("take requires an exact receipt before launch", async (t) => {
   const calls = [];
   let reply = { realm: "r6", room: 42, entry_id: 8 };

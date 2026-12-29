@@ -52,6 +52,7 @@ import { restoreSatelliteParent } from "./placefields.ts";
 import { type RegisterMove, registerMove } from "./ratelimit.ts";
 import { learnRealm } from "./realms.ts";
 import { MAIN_SEAT } from "./registergate.ts";
+import { finishReturn } from "./resume-repeat.ts";
 import { recordsFor, type ResumeSelector } from "./resumepick.ts";
 import { resumeWords } from "./resumewords.ts";
 import { seatProof } from "./seatproof.ts";
@@ -104,9 +105,12 @@ export async function resumeFromDisk(
   if (led && led !== key) return null;
   if (await localSocketAlive(localSocketPathOf(key))) return null;
   const session = channelSession();
+  const { serverUrl, authDir } = CFG;
+  const arrival = prepareTransferArrival(key, rec, serverUrl, authDir, session);
+  // What an earlier process left of this return is finished first; no answer to it — no own request.
+  if (!arrival && !(await finishReturn(key, serverUrl, authDir, session))) return null;
   const attempt: DiskResumeAttempt | TransferArrivalAttempt =
-    prepareTransferArrival(key, rec, CFG.serverUrl, CFG.authDir, session) ??
-    prepareDiskResume(key, rec, CFG.serverUrl, CFG.authDir, session);
+    arrival ?? prepareDiskResume(key, readHoldRecord(key) ?? rec, serverUrl, authDir, session);
   if (rec.binding.realm && rec.realm.startsWith("@")) learnRealm(rec.binding.realm, rec.realm);
   adoptMark(rec);
   const prev = state.standing;

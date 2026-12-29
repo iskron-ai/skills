@@ -100,7 +100,7 @@ export function openHolder(
       },
       onEvicted: (code) => {
         standingLog(`evicted ${key}: close ${code}`);
-        H.evictedKey = key;
+        Object.assign(H, { evictedKey: key, hello: null });
         for (const d of deps.doors()) seatLeft(d.address);
         dropOwnHoldRecord(key, url);
         E.next?.(key, url, code);

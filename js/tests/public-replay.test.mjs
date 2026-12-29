@@ -20,15 +20,25 @@ test("pending effects keep their original key across restarts and distinguish gr
   const row = { message: "hello", keys: ["r1/c2/f1"], idempotencyKey: first };
   saveOutbox(path, [row]);
   assert.equal(loadOutbox(path)[0].idempotencyKey, key("r1", "say"));
-  for (const old of [
-    "12345678123412341234123456789012",
-    "12345678-1234-4234-8234-123456789012",
-    undefined,
+  // A former build's key stays its item's own: the hook may have taken the item under it, and a new
+  // key would deliver it twice. It is a random retry key to a local hook, not a database id.
+  for (const old of ["12345678123412341234123456789012", "12345678-1234-4234-8234-123456789012"]) {
+    writeFileSync(path, JSON.stringify([{ ...row, idempotencyKey: old }]));
+    assert.equal(loadOutbox(path)[0].idempotencyKey, old);
+  }
+  // An item with none was never sent under one.
+  writeFileSync(path, JSON.stringify([{ ...row, idempotencyKey: undefined }]));
+  assert.match(loadOutbox(path)[0].idempotencyKey, /^k_[A-Za-z0-9_-]{21}[AQgw]$/);
+  for (const broken of [
+    "{",
+    JSON.stringify({ items: [] }),
+    JSON.stringify([row, { keys: [] }]),
+    JSON.stringify([{ ...row, idempotencyKey: 7 }]),
+    JSON.stringify([{ ...row, idempotencyKey: "a\nb" }]),
   ]) {
-    const saved = JSON.stringify([{ ...row, idempotencyKey: old }]);
-    writeFileSync(path, saved);
-    assert.throws(() => loadOutbox(path), { message: "outbox_migration_required" });
-    assert.equal(readFileSync(path, "utf8"), saved);
+    writeFileSync(path, broken);
+    assert.throws(() => loadOutbox(path), { message: "outbox_unreadable" });
+    assert.equal(readFileSync(path, "utf8"), broken, "kept as it was");
   }
 });
 test("a lost stop result, pending repeat or wrong generation never proves the seat ended", async (t) => {

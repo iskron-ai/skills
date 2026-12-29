@@ -144,12 +144,8 @@ test("operator prepares over the old MCP session and verifies only the new local
       currentUrl: url,
       proven: true,
       holder: { alive: true },
-      door: {
-        address: next.standing,
-        standingId: "r5/s12",
-        holderGen: holder_gen,
-        ring: [{ frame: { ...hello, standings: [{ ...next, holder_gen }] } }],
-      },
+      hello: { ...hello, standings: [{ ...next, holder_gen }] },
+      door: { address: next.standing, standingId: "r5/s12", holderGen: holder_gen },
     });
   };
   t.after(() => {
@@ -159,6 +155,7 @@ test("operator prepares over the old MCP session and verifies only the new local
       currentUrl: null,
       door: null,
       holder: null,
+      hello: null,
       proven: false,
     });
   });
@@ -186,10 +183,10 @@ test("operator prepares over the old MCP session and verifies only the new local
     { mode: 0o600 },
   );
   assert.deepEqual((await run("verify")).result, { phase: "confirmed" });
-  delete H.door.ring[0].frame.channel_seq;
+  delete H.hello.channel_seq;
   assert.ok((await run("verify")).error);
-  H.door.ring[0].frame.channel_seq = previous.channel_seq;
-  H.door.ring[0].frame.standings[0].holder_gen = 2;
+  H.hello.channel_seq = previous.channel_seq;
+  H.hello.standings[0].holder_gen = 2;
   assert.ok((await run("verify")).error);
   assert.equal(calls.length, 1);
 });

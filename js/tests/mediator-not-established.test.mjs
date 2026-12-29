@@ -241,21 +241,29 @@ test("a call refused before it left is resent", async (t) => {
   assert.match(r.stderr(), refused);
 });
 
-test("a client key the gateway would not take is replaced by the bridge's, aloud", async (t) => {
+// #15410: a key of a wrong form is refused before the effect. Replaced by a fresh one, two repeats of
+// one call of the client's would run as two actions.
+test("a client key of a wrong form is refused by the bridge, nothing sent; an empty one is stamped", async (t) => {
   const r = await rig(t, async () => false);
   for (const [id, bad] of [
     [3, "has space"],
     [4, "x".repeat(129)],
     [5, "client-key-1"], // the former free form: no k_ and 16 bytes behind it
   ]) {
-    await within(r.ask(id, { idempotency_key: bad }), 5000, "bad key");
-    const sent = r.oracle.at(-1).params.arguments.idempotency_key;
-    assert.notEqual(sent, bad, "the invalid client key is not sent");
-    assert.match(sent, /^k_[A-Za-z0-9_-]{21}[AQgw]$/);
+    const reply = await within(r.ask(id, { idempotency_key: bad }), 5000, "bad key");
+    assert.equal(reply.result?.isError, true, JSON.stringify(reply));
+    const { text } = reply.result.content[0];
+    assert.match(text, /k_ и 22 знака base64url/, "the form is named");
+    assert.match(text, /можно не передавать/);
+    assert.match(text, /Ничего не отправлено/);
+    assert.ok(!text.includes(bad), "no echo of the key");
   }
-  const said = () => r.stderr().match(/iskron_oracle: invalid idempotency_key replaced/g) ?? [];
+  assert.equal(r.oracle.length, 0, "nothing reached the gateway");
+  const said = () => r.stderr().match(/idempotency_key of a wrong form refused/g) ?? [];
   for (let i = 0; i < 50 && said().length < 3; i++) await sleep(20);
-  assert.equal(said().length, 3, "every replacement is said");
+  assert.equal(said().length, 3, "every refusal is in the journal");
+  await within(r.ask(6, { idempotency_key: "" }), 5000, "empty key");
+  assert.match(r.oracle.at(-1).params.arguments.idempotency_key, /^k_[A-Za-z0-9_-]{21}[AQgw]$/);
 });
 
 test("a gateway whose schema does not declare the key is sent none", async (t) => {
