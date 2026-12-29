@@ -40,6 +40,14 @@ test("the REALITY.md errand of a narrow session points at iskron_oracle", () => 
     const narrowReality = REALITY_MIGRATE[lang].notice("@nks/nks-dev", "1506", "931", true);
     assert.match(narrowReality, ORACLE_STD_FOOT, narrowReality);
     assert.doesNotMatch(narrowReality, /ahara\/utpatti/, narrowReality);
+    // The errand names the oracle's public fields in order, not the wire pair
+    // (graph @nks/nks-dev, #15557): intention=why, text=what, provenance as is.
+    assert.match(
+      narrowReality,
+      /intention="[^"]+", text="[^"]+", provenance="[^"]+"\)/,
+      narrowReality,
+    );
+    assert.doesNotMatch(narrowReality, /\b(?:what|why)="/, narrowReality);
     const wideReality = REALITY_MIGRATE[lang].notice("@nks/nks-dev", "1506", "931", false);
     assert.match(wideReality, /ahara\/utpatti/, wideReality);
 

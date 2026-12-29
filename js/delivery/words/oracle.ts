@@ -1,5 +1,7 @@
-// Слова инструмента iskron_oracle (трёхчастное обращение по трипути #672: what / why / provenance),
-// отказов узкого набора возможностей, ограды скрытых скиллов и предохранителя петель (#12951–#13008).
+// Слова инструмента iskron_oracle (трёхчастное обращение по трипути #672). Агенту — публичная
+// форма intention / text / provenance (#15557); провод и движок остаются what / why (#12984).
+// Здесь же отказы узкого набора возможностей, ограда скрытых скиллов и предохранитель петель
+// (#12951–#13008).
 import type { Lang } from "../lang.ts";
 import { envName, PRODUCT } from "../product.ts";
 import { tool } from "../protocol.ts";
@@ -22,8 +24,9 @@ export interface OracleToolWords {
   commandRootOracle: () => string;
   subagentOracleOnly: () => string;
   description: () => string;
-  what: () => string;
-  why: () => string;
+  /** The three questions of the call as the harness reads them (graph @nks/nks-dev, node #15557). */
+  intention: () => string;
+  text: () => string;
   provenance: () => string;
   realm: () => string;
   showRefs: () => string;
@@ -32,7 +35,12 @@ export interface OracleToolWords {
   oracleStart: (a: OracleStartAddr) => string;
   oracleCompact: (a: OracleStartAddr) => string;
   noRealm: () => string;
-  emptyWhy: () => string;
+  /** Neither intention nor why names the purpose of the call. */
+  emptyIntention: () => string;
+  /** One or two halves came, no whole pair; `given` lists the field names as they came. */
+  partialPair: (given: string) => string;
+  /** Both pairs came and say different things. */
+  conflictingPairs: () => string;
   /** The server does not list the Oracle's tool: nothing was sent. */
   noServer: () => string;
   modelOriginLabel: (provider: string | null, trippedLimit: boolean) => string;
@@ -80,13 +88,13 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
             escalate_subagent: `Поднимите локального oracle-architect на сильной модели; верните результат в ${tool("oracle")} через provenance.`,
           }[value],
     description: () =>
-      `[мост] Спроси граф (${tool("oracle")}) о том, что нужно твоему шагу, — на естественном языке сессии, тремя частями: what — о чём, why — зачем это твоему шагу, provenance — откуда ты это знаешь или чем проверено; без фраз-паролей. Не более одного последовательного вызова за ход. Прочти ответ целиком, прежде чем действовать, и следующим вызовом верни то, что нашёл, и ответы на встречные вопросы Оракула. Речь к человеку веди на языке его предметной области. Перед первой записью займи место роли через ${tool("stand")}.`,
-    what: () =>
-      "Предмет обращения (о чём): явление, область, решение, вопрос, правило проверки или изменение, о котором идёт речь (даже если известны номера #N — назови существо предмета).",
-    why: () =>
-      "Мотивация и задача шага (зачем): какой выбор, действие, проверку или фиксацию ты сейчас готовишь и что изменится от ответа оракула.",
+      `[мост] Спроси граф (${tool("oracle")}) о том, что нужно твоему шагу, — на естественном языке сессии, тремя частями: intention — чего ты хочешь добиться сейчас, text — с чем ты пришёл, provenance — откуда ты это знаешь; без фраз-паролей. Не более одного последовательного вызова за ход. Прочти ответ целиком, прежде чем действовать, и следующим вызовом верни то, что нашёл, и ответы на встречные вопросы Оракула. Речь к человеку веди на языке его предметной области. Перед первой записью займи место роли через ${tool("stand")}.`,
+    intention: () =>
+      "Чего ты хочешь добиться сейчас? Какое решение или следующий шаг зависит от ответа?",
+    text: () =>
+      "С чем ты пришёл? Передай сам вопрос, слова, наблюдение или материал. Сохрани условия, исключения и чужие цитаты. Можно своими словами, без номеров узлов и выбора операции.",
     provenance: () =>
-      "Происхождение знания и полномочия (откуда известно / чем удостоверено): выполненная проверка на носителе и её результат, прочитанный файл или узел #N, рабочая гипотеза, слово человека (в сессии, канале, пересылке в деле №N или стоящем правиле/цели #N), либо «ещё не проверял — ищу записанные основания».",
+      "Откуда ты это знаешь? Что видел сам, что прочитал или услышал, что предполагаешь? Для проверки назови источник, условия и результат. Если пока только ищешь, так и скажи.",
     realm: () =>
       "Адрес графа (@owner/slug, rN или mind); если опущен, берётся автоматически из .iskron.yaml рабочей папки или занятого места.",
     showRefs: () =>
@@ -94,13 +102,13 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     outsideCapability: (name, caps, shown) =>
       `Отказано (мост): инструмент ${name} скрыт профилем (${caps}). Доступны: ${shown}.${shown.includes(tool("oracle")) ? ` Для графа используйте ${tool("oracle")}.` : caps.split(",").includes("graph") ? " Для графа используйте прямые инструменты графа." : ""}${shown.includes(tool("collab")) ? ` Для дел используйте ${tool("collab")}.` : ""}`,
     startWord: (graph, holon, role) =>
-      `Ты — основная рабочая сессия в узком режиме посредников: сырые инструменты графа скрыты, вся работа с памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance). Привязка (.${PRODUCT}.yaml): граф ${graph}${holon ? `, область #${holon}` : ""}${role ? `, роль #${role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. На старте сориентируйся через ${tool("oracle")}, а перед первой записью займи место роли через ${tool("stand")}.`,
+      `Ты — основная рабочая сессия в узком режиме посредников: сырые инструменты графа скрыты, вся работа с памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (intention / text / provenance). Привязка (.${PRODUCT}.yaml): граф ${graph}${holon ? `, область #${holon}` : ""}${role ? `, роль #${role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. На старте сориентируйся через ${tool("oracle")}, а перед первой записью займи место роли через ${tool("stand")}.`,
     oracleStart: (a) =>
       a.hasGraph && a.hasOracle && a.hasSecretary
         ? `До действий исполни «Старт» двери iskron. Для графа ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""} загрузи \`oracle\`, \`work\` и \`collab\`. Знания запрашивай через ${tool("oracle")}, поручения и ответы веди через ${tool("collab")}.`
         : a.hasGraph && a.hasSecretary && !a.hasOracle
           ? `Работай с графом ${a.graph} напрямую; дела и сообщения веди через ${tool("collab")} — сразу загрузи скилл \`collab\` до первых действий.`
-          : `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями, личной памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (what / why / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. До первых действий сам загрузи узкие скиллы главного агента \`oracle\` и \`work\`${a.hasSecretary ? ", а также `collab`" : ""} (без ручного вызова скиллов человеком); сырые онтологические скиллы не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента oracle-architect на сильной модели.`,
+          : `Ты — основная рабочая сессия (не субагент) в узком режиме посредников: низкоуровневые инструменты графа${a.hasSecretary ? " и гроссбухов дел" : ""} скрыты. Вся работа со знаниями, личной памятью и структурой графа идёт трёхчастным обращением через ${tool("oracle")} (intention / text / provenance)${a.hasSecretary ? `, а сводка входящих, строки движения, карточки вопросов и уборка дел — через агента-секретаря ${tool("collab")} (он же фильтрует входящий шум канала и проактивно прерывает ход только при важном слове человека или столкновении)` : ""}. До первых действий сам загрузи узкие скиллы главного агента \`oracle\` и \`work\`${a.hasSecretary ? ", а также `collab`" : ""} (без ручного вызова скиллов человеком); сырые онтологические скиллы не читай. Привязка (.${PRODUCT}.yaml): граф ${a.graph}${a.holon ? `, область #${a.holon}` : ""}${a.role ? `, роль #${a.role}` : ""}. Говори с человеком на «вы» живым языком его предметной области, без внутренних кодов системы. Три твои обязанности главного агента: (1) обязательно вызывай ${tool("oracle")} на входе в задачу, перед вопросом человеку о возможно записанном, в момент каждого решения/отказа/риска/правила реальности и на сверке в конце этапа (перед первой записью займи место роли через ${tool("stand")})${a.hasSecretary ? `, а активные дела сверь через ${tool("collab")}` : ""}; (2) страховка реальности — ${tool("oracle")} подбирает правила проверки реальности, но проверку на каноническом носителе всегда исполняешь ты или холодный проверяющий субагент, передавая фактический запуск и потолок наблюдения в provenance; (3) сквозное проектирование нескольких областей и объёмную сверку кода с графом выноси в локального субагента oracle-architect на сильной модели.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : undefined;
       const restand =
@@ -111,7 +119,12 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     },
     noRealm: () =>
       `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
-    emptyWhy: () => "Укажите, зачем нужно это обращение: поле why не может быть пустым.",
+    emptyIntention: () =>
+      `Отказано (${tool("oracle")}): цель обращения не названа — заполните intention: чего вы хотите добиться сейчас (прежнее имя поля — why). Ничего не отправлено.`,
+    partialPair: (given) =>
+      `Отказано (${tool("oracle")}): неполная пара — пришли только ${given}. Нужна одна полная пара: intention и text (прежние имена — why и what). Ничего не отправлено.`,
+    conflictingPairs: () =>
+      `Отказано (${tool("oracle")}): пришли поля обеих пар — intention/text и why/what, — и пары не совпадают. Оставьте одну полную пару. Ничего не отправлено.`,
     noServer: () =>
       `Отказано (${tool("oracle")}): сервер не предлагает Оракула, а на этой машине он не работает. Обращение не отправлено, ничего не записано; повтор не поможет — скажи об этом своему человеку.`,
     modelOriginLabel: (provider, trippedLimit) =>
@@ -178,13 +191,13 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
             escalate_subagent: `Launch a local oracle-architect on a strong harness model; return its result to ${tool("oracle")} in provenance.`,
           }[value],
     description: () =>
-      `[bridge] Ask the graph (${tool("oracle")}) what your step needs, in the session's natural language and in three parts: what — the subject, why — what it is for in your step, provenance — how you know it or how it was checked; no trigger passwords. At most one sequential call per turn. Read the whole answer before acting, and in your next call return what you found and your answers to the Oracle's counter-questions. Speak to the human in their domain language. Take a seat via ${tool("stand")} before the first write.`,
-    what: () =>
-      "Subject (what): the phenomenon, domain area, decision, open question, verification rule, or change under consideration.",
-    why: () =>
-      "Purpose (why): what decision, action, check, or update your current step needs this for.",
+      `[bridge] Ask the graph (${tool("oracle")}) what your step needs, in the session's natural language and in three parts: intention — what you want to achieve now, text — what you have come with, provenance — how you know it; no trigger passwords. At most one sequential call per turn. Read the whole answer before acting, and in your next call return what you found and your answers to the Oracle's counter-questions. Speak to the human in their domain language. Take a seat via ${tool("stand")} before the first write.`,
+    intention: () =>
+      "What do you want to achieve right now? Which decision or next step depends on the answer?",
+    text: () =>
+      "What have you come with? Pass the question itself, the words, the observation or the material. Keep the conditions, the exceptions and other people's quotes. Your own words are fine — no node numbers, no choice of operation.",
     provenance: () =>
-      "Provenance (how known / by what authority): executed carrier check & output, inspected file or #N node, working hypothesis, human decision (in session, channel, case №N forward, or standing rule #N), or 'not yet checked — looking up recorded grounds'.",
+      "How do you know this? What did you see yourself, what did you read or hear, what do you assume? For a check, name the source, the conditions and the result. If you are only looking so far, say so.",
     realm: () =>
       "Graph address (@owner/slug, rN, or mind); resolved from .iskron.yaml or held seat when omitted.",
     showRefs: () =>
@@ -192,13 +205,13 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     outsideCapability: (name, caps, shown) =>
       `Refused (bridge): tool ${name} is hidden under this session's profile (${caps}). Available: ${shown}.${shown.includes(tool("oracle")) ? ` Use ${tool("oracle")} for graph knowledge.` : caps.split(",").includes("graph") ? " Use direct graph tools for graph knowledge." : ""}${shown.includes(tool("collab")) ? ` Use ${tool("collab")} for cases and messages.` : ""}`,
     startWord: (graph, holon, role) =>
-      `You are the primary session in narrow mediator mode: raw graph tools are hidden; use ${tool("oracle")} (what / why / provenance) in the natural language of the user's domain. Binding (.${PRODUCT}.yaml): graph ${graph}${holon ? `, area #${holon}` : ""}${role ? `, role #${role}` : ""}. Orient via ${tool("oracle")} first, and take your role seat via ${tool("stand")} before the first write.`,
+      `You are the primary session in narrow mediator mode: raw graph tools are hidden; use ${tool("oracle")} (intention / text / provenance) in the natural language of the user's domain. Binding (.${PRODUCT}.yaml): graph ${graph}${holon ? `, area #${holon}` : ""}${role ? `, role #${role}` : ""}. Orient via ${tool("oracle")} first, and take your role seat via ${tool("stand")} before the first write.`,
     oracleStart: (a) =>
       a.hasGraph && a.hasOracle && a.hasSecretary
         ? `Read the Start section of the iskron door. For ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}, load oracle, work and collab. Use ${tool("oracle")} for knowledge and ${tool("collab")} for coordination.`
         : a.hasGraph && a.hasSecretary && !a.hasOracle
           ? `Work directly with graph ${a.graph}; load the \`collab\` skill immediately and use ${tool("collab")} for cases and messages.`
-          : `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (what / why / provenance) for graph and personal memory knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Load the slim main-agent skills \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} immediately before acting without waiting for the human to invoke a skill; do not read raw ontological skills. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to the local oracle-architect subagent on a strong model.`,
+          : `You are the primary session (not a subagent) in narrow mediator mode: low-level graph${a.hasSecretary ? " and case ledger" : ""} tools are hidden. Use ${tool("oracle")} (intention / text / provenance) for graph and personal memory knowledge${a.hasSecretary ? ` and ${tool("collab")} for inbox digests, progress reports, and cards (it also filters live channel noise and steers proactively when urgent)` : ""}. Load the slim main-agent skills \`oracle\` and \`work\`${a.hasSecretary ? " (and `collab`)" : ""} immediately before acting without waiting for the human to invoke a skill; do not read raw ontological skills. Binding (.${PRODUCT}.yaml): graph ${a.graph}${a.holon ? `, area #${a.holon}` : ""}${a.role ? `, role #${a.role}` : ""}. Speak in the natural language of the user's domain without internal wire jargon. Three core duties: (1) call ${tool("oracle")} on entry, before asking the human anything potentially recorded, at every decision/rejection/risk/reality-rule moment, and at stage-end reconciliation (take your role seat via ${tool("stand")} before the first write)${a.hasSecretary ? ` and check active work via ${tool("collab")}` : ""}; (2) reality safety net — ${tool("oracle")} selects reality-verification rules, while you (or a cold verifier subagent) execute falsifiers on canonical carriers and pass observed execution + ceiling in provenance; (3) delegate cross-cutting design and heavy code-to-graph reconciliation to the local oracle-architect subagent on a strong model.`,
     oracleCompact: (a) => {
       const r = a.role ? `#${String(a.role).replace(/^#/, "")}` : undefined;
       const restand =
@@ -209,7 +222,12 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
     },
     noRealm: () =>
       `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
-    emptyWhy: () => "Provide the purpose of this request: why must not be empty.",
+    emptyIntention: () =>
+      `Refused (${tool("oracle")}): the purpose of the request is not named — fill in intention: what you want to achieve now (the field's former name is why). Nothing was sent.`,
+    partialPair: (given) =>
+      `Refused (${tool("oracle")}): incomplete pair — only ${given} came. One full pair is needed: intention and text (the former names are why and what). Nothing was sent.`,
+    conflictingPairs: () =>
+      `Refused (${tool("oracle")}): fields of both pairs came — intention/text and why/what — and the pairs do not match. Keep one full pair. Nothing was sent.`,
     noServer: () =>
       `Refused (${tool("oracle")}): the server does not offer the Oracle, and it does not run on this machine. Nothing was sent or written; a retry will not help — tell your human.`,
     modelOriginLabel: (provider, trippedLimit) =>

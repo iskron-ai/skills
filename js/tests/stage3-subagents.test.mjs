@@ -337,6 +337,13 @@ test("architect role projects its narrow satellite", () => {
   assert.match(opencode, /"iskron_\*": false/);
   assert.match(opencode, /iskron_oracle: true/);
   assert.match(opencode, /iskron_stand: true/);
+  // The oracle's public fields are intention, text, provenance (graph @nks/nks-dev, #15557):
+  // the role names them in that order and does not teach the wire pair what/why.
+  for (const lang of ["ru", "en"]) {
+    const rendered = renderClaudeRole(role, lang, []);
+    assert.match(rendered, /`intention`, `text`, `provenance`/, `${lang}: public oracle fields`);
+    assert.doesNotMatch(rendered, /`what`|`why`/, `${lang}: wire names what/why are not taught`);
+  }
 });
 
 test("built satellite delegates to server oracle and preserves errors", async (t) => {
