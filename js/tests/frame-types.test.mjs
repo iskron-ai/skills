@@ -23,5 +23,10 @@ test("a socket frame of an unknown type is passed to no one; the mail after it a
     await waitFor("the mail", () => s.heard("the mail after it") > 0);
     await sleep(300);
     assert.equal(s.heard("UNKNOWN-TYPE"), 0, "the service word went to the harness");
+    assert.equal(
+      mux.sent("subscribe").length,
+      1,
+      "the service word cost the seat its subscription",
+    );
   });
 });

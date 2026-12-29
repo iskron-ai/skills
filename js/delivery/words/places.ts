@@ -21,13 +21,13 @@ export const PLACES: Readonly<Record<Lang, PlacesWords>> = {
     graph: () => "граф",
     unmatched: (frame, standingId, to, realm, several, key) =>
       `ДЕЛАТЕЛЬ: кадр ${frame} (to_standing_id ${standingId}, ${to}, граф ${realm}) ` +
-      `не сопоставлен ни одному месту моста (${several ? "подходят несколько" : "не подходит ни одно"}) — отдан основному месту ${key}; сверь адрес кадра.`,
+      `не сопоставлен ни одному месту моста (${several ? "подходят несколько" : "не подходит ни одно"}) — никому не отдан, основному месту ${key} он чужой; сверь адрес кадра.`,
   },
   en: {
     anotherSeat: () => "another seat of the graph",
     graph: () => "graph",
     unmatched: (frame, standingId, to, realm, several, key) =>
       `DOER: frame ${frame} (to_standing_id ${standingId}, ${to}, graph ${realm}) ` +
-      `matches no seat of the bridge (${several ? "several fit" : "none fits"}) — given to the main seat ${key}; check the frame's address.`,
+      `matches no seat of the bridge (${several ? "several fit" : "none fits"}) — given to no one, it is not the main seat ${key}'s; check the frame's address.`,
   },
 };

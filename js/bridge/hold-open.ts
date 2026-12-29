@@ -9,11 +9,11 @@ import { notify } from "./doorout.ts";
 import { takeSpool } from "./handoff.ts";
 import { confirmBinding } from "./hold-binding.ts";
 import { channelSession, dropOwnHoldRecord } from "./holdrecord.ts";
-import { drainWhenFree, E, type Frame, H } from "./holdstate.ts";
+import { drainWhenFree, E, type Frame, H, returnEnded } from "./holdstate.ts";
 import { deadWord, holdWords } from "./holdwords.ts";
 import { routeNamed, withSeatRealm } from "./lifeseat.ts";
 import { holdChannel } from "./muxhold.ts";
-import { learnFromHello, type Place } from "./places.ts";
+import { learnFromHello, type Place, strayOf } from "./places.ts";
 import { standingLog } from "./store.ts";
 import { log } from "./streams.ts";
 import { commitTransferArrival, type TransferArrivalAttempt } from "./transfer-arrival.ts";
@@ -58,9 +58,17 @@ export function openHolder(
           }
           return ok;
         }
-        return confirmBinding(key, url, hello, session);
+        if (!confirmBinding(key, url, hello, session)) return false;
+        // The hello names every seat: those beside are bound to a new address of the channel by it too.
+        for (const d of deps.doors()) if (d.key !== key) confirmBinding(d.key, url, hello, session);
+        return true;
       },
       onDropped: deps.expectHello,
+      // A seat beside comes back after the main one: its frame waits for that, not refused (#7602).
+      settled: (frame) => {
+        const primary = deps.held();
+        return primary && strayOf(frame, primary) ? returnEnded() : undefined;
+      },
       onFrame: function onFrame(raw, frame) {
         const full = stampOrigin(frame);
         if (full?.type === "life_check") return E.life?.(full);
@@ -74,11 +82,11 @@ export function openHolder(
         }
         if (full?.type === "hello") learnFromHello(full, primary);
         const { door: d, note } = routeNamed(full?.type === "hello" ? null : full, primary);
-        if (!d) return false;
         if (note) {
           log(note);
-          d.broadcast({ kind: "note", text: note });
+          (d ?? primary.door).broadcast({ kind: "note", text: note });
         }
+        if (!d) return false;
         deps.deliverTo(d, raw, frame, withSeatRealm(full, d, primary));
         E.pulse?.(full?.type === "hello" ? "hello" : "frame");
         if (full?.type === "hello") drainWhenFree(() => takeSpool(key, deps.held, onFrame));

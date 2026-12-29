@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Frame } from "../shared/channel.ts";
+import { seatKey } from "../shared/public-address.ts";
 import { standingsDirOf } from "../shared/standings.ts";
 import { realmList, resolveAgainstLed, short } from "./call.ts";
 import { harnessName } from "./client.ts";
@@ -65,8 +66,7 @@ const listedAs = (hello: Frame | null, rec: HoldRecord, primary: HoldRecord) =>
 /** The record's seat id from hello — its graph, role and name, exactly one with an id; null — not known. */
 function idFromHello(hello: Frame | null, rec: HoldRecord, primary: HoldRecord): string | null {
   const fits = listedAs(hello, rec, primary).filter((e) => sameRealm(e.realm, rec.realm));
-  const id = fits.length === 1 ? fits[0]?.standing_id : null;
-  return typeof id === "string" && id ? id : null;
+  return fits.length === 1 ? seatKey(fits[0]) || null : null;
 }
 
 /**

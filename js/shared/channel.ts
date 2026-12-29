@@ -17,6 +17,7 @@ import * as diagnostics from "node:diagnostics_channel";
 
 import { CHANNEL, envName } from "../delivery/index.ts";
 import {
+  ChannelSeats,
   DEAD_WS_REFUSALS,
   deadTokenAdvice,
   type HelloStanding,
@@ -30,7 +31,7 @@ import {
 import { completeMessage, normalizeMessage, shortMessage } from "./complete-message.ts";
 import { namedSocket } from "./http.ts";
 import { words } from "./lang.ts";
-import { positiveSeq, seatKey } from "./public-address.ts";
+import { seatKey } from "./public-address.ts";
 
 export { deadTokenAdvice, type HelloStanding, type ResumeRequest, type ResumeSeat, serviceUp };
 
@@ -164,8 +165,9 @@ export interface HoldOptions {
   sessionId?: () => string | null;
   resume?: () => ResumeRequest | null;
   onResumeRefused?: (code: string) => void;
-  /** Every frame: raw text and parsed JSON, if it parsed. */
-  /** Synchronous dispatch. Explicit false leaves a message pending for replay. */
+  /** A message of a seat still on its way back: what to wait for before its dispatch (the socket has no ack). */
+  settled?: (frame: Frame) => Promise<void> | undefined;
+  /** Every frame: raw text and parsed JSON. Synchronous; an explicit false leaves a message pending for replay. */
   onFrame: (raw: string, frame: Frame | null) => unknown;
   /** Dead token: holding is over, no return with the same token. Called once. */
   onDeadToken: (code: number) => void;
@@ -194,6 +196,8 @@ export interface Holder {
   handOff(onFrame: (raw: string) => void, onGone: (code: number) => void): void;
   /** Accepted for sending; false — not accepted. `sent` runs only after socket send succeeds. */
   send(text: string, sent?: (at: number) => void): boolean;
+  /** A seat of the open channel by its register receipt; null — it ended, the next hello may lack it (#15404). */
+  seat(key: string, gen: number | null): void;
   /** Whether the socket is alive (open or opening). */
   readonly alive: boolean;
   /** Last sign of the service (ping or frame), epoch ms; 0 — none. An open attempt is not a sign. */
@@ -238,13 +242,12 @@ export function holdSocket(o: HoldOptions): Holder {
     watch = null;
   };
 
-  let prior: { channel: number; seats: Map<string, number> } | undefined;
+  let seats: ChannelSeats | undefined; // from the last hello on
   function open(): void {
     if (stopped) return;
     const startedAt = Date.now(); // from construction, NOT in onopen — see channel.md
     const sock = namedSocket(o.url);
     let confirmed: number | undefined;
-    let seats = new Map<string, number>();
     let pending = Promise.resolve();
     let blocked = false;
     let sentSession: string | null = null;
@@ -295,7 +298,7 @@ export function holdSocket(o: HoldOptions): Holder {
       if (frame?.type === "hello") {
         const list = Array.isArray(frame.standings) ? frame.standings : null;
         if (
-          !validDirectHello(frame, prior) ||
+          !validDirectHello(frame, seats) ||
           !list ||
           (o.confirmHello && !o.confirmHello(frame, sentSession))
         ) {
@@ -311,17 +314,14 @@ export function holdSocket(o: HoldOptions): Holder {
           return;
         }
         confirmed = frame.channel_seq;
-        seats = new Map(list.map((s) => [seatKey(s), Number(s.holder_gen)]));
-        prior = { channel: confirmed as number, seats };
+        seats = new ChannelSeats(confirmed as number, list);
         rolloutTold = false;
         watchLife(Number(frame.ping_interval_seconds) * 1000);
       }
       if (!confirmed || !frame || frame.channel_seq !== confirmed) return;
-      if (
-        ["life_check", "standing_ended", "stop"].includes(String(frame.type)) &&
-        (!positiveSeq(frame.holder_gen) || seats.get(seatKey(frame)) !== frame.holder_gen)
-      )
-        return;
+      const control = ["life_check", "standing_ended", "stop"].includes(String(frame.type));
+      if (control && !seats?.current(frame)) return;
+      if (frame.type === "standing_ended") seats?.note(seatKey(frame), null);
       if (frame.type === "message") {
         const part = frame;
         pending = pending
@@ -330,7 +330,8 @@ export function holdSocket(o: HoldOptions): Holder {
             const message = shortMessage(part) ? await completeMessage(o.url, part) : part;
             if (stopped || ws !== sock || gone) return;
             normalizeMessage(message);
-            if (!seats.has(seatKey(message.to))) throw new Error("invalid_delivery_address");
+            if (!handing) await o.settled?.(message); // whose seat it is, the consumer judges by its doors
+            if (stopped || ws !== sock || gone) return;
             const clean = JSON.stringify(message);
             if (handing) handing.onFrame(clean);
             else if (o.onFrame(clean, message) === false) throw new Error("delivery_unconfirmed");
@@ -486,6 +487,7 @@ export function holdSocket(o: HoldOptions): Holder {
       sent?.(Date.now());
       return true;
     },
+    seat: (key, gen) => seats?.note(key, gen),
     get alive() {
       return !stopped && !!ws && (ws.readyState === 0 || ws.readyState === 1);
     },

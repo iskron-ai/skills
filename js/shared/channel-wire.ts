@@ -15,7 +15,6 @@ export interface HelloStanding {
   realm?: string;
   secretary?: { realm: string; standing_seq: number } | null;
   standing?: string;
-  standing_id?: string;
 }
 
 export async function serviceUp(socketUrl: string): Promise<{ version?: string } | null> {
@@ -63,13 +62,50 @@ export function subscribeFrame(
   };
 }
 
+/**
+ * The seats of an open channel with their holders' generations (graph @nks/nks-dev, node
+ * #15404): hello names them all, a register receipt adds or renews one, a seat that ended need
+ * not stand in the next hello.
+ */
+export class ChannelSeats {
+  readonly channel: number;
+  readonly seats: Map<string, number>;
+  private readonly over = new Set<string>();
+  constructor(channel: number, list: Array<{ holder_gen?: number }>) {
+    this.channel = channel;
+    this.seats = new Map(list.map((s) => [seatKey(s), Number(s.holder_gen)]));
+  }
+  note(key: string, gen: number | null): void {
+    if (gen === null) return void this.over.add(key);
+    this.seats.set(key, gen);
+    this.over.delete(key);
+  }
+  /**
+   * A control frame of a seat's present holder. A life check of a seat the channel never named
+   * passes too: it is answered "unknown" (graph @nks/nks-dev, node #11362).
+   */
+  current(frame: Record<string, unknown>): boolean {
+    const key = seatKey(frame);
+    if (!positiveSeq(frame.holder_gen) || !key) return false;
+    const gen = this.seats.get(key);
+    return gen === frame.holder_gen || (gen === undefined && frame.type === "life_check");
+  }
+  /** Every seat that has not ended stands in the list under the same holder. */
+  standIn(list: Array<{ holder_gen?: number }>): boolean {
+    return [...this.seats].every(
+      ([key, gen]) =>
+        this.over.has(key) || list.some((s) => seatKey(s) === key && s.holder_gen === gen),
+    );
+  }
+}
+
 export function validDirectHello(
   frame: {
     public_addresses?: unknown;
     channel_seq?: unknown;
     standings?: Array<{ realm?: string; standing_seq?: number; holder_gen?: number }>;
   },
-  prior: { channel: number; seats: Map<string, number> } | undefined,
+  prior: ChannelSeats | undefined,
 ): boolean {
   const channel = frame.channel_seq;
   const list = Array.isArray(frame.standings) ? frame.standings : null;
@@ -80,10 +116,6 @@ export function validDirectHello(
     list.length > 0 &&
     !list.some((s) => !heldSeat(s, channel)) &&
     new Set(list.map(seatKey)).size === list.length &&
-    (!prior ||
-      (prior.channel === channel &&
-        ![...prior.seats].some(
-          ([key, gen]) => !list.some((s) => seatKey(s) === key && s.holder_gen === gen),
-        )))
+    (!prior || (prior.channel === channel && prior.standIn(list)))
   );
 }

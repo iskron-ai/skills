@@ -199,8 +199,12 @@ test("a delayed refusal from an old sub never drops the newer mark", async () =>
     await muxCarrying(fake, mux, [chan]);
     const mark = (await a.rpc("iskron/person_said", {})).result.person_said_at;
     await waitFor("the mark ticked", () => ticked(mux, mark) === 1);
+    // The mark went under this sub; the channel is subscribed anew before its refusal arrives.
+    const old = mux.subOf(chan);
+    mux.endSub(chan, 4002, "expired");
+    await waitFor("a new sub", () => mux.subOf(chan) > old);
     const code = "person_said_at_in_future";
-    mux.inject(chan, { type: "error", code, reason: code, sub: "an-old-sub" });
+    mux.inject(chan, { type: "error", code, reason: code, sub: old });
     await sleep(300);
     const r = await a.rpc("iskron/person_said", { observed_at: ago(mark, 60_000) });
     assert.equal(r.result.person_said_at, mark, "the mark is not rolled back");

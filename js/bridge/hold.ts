@@ -4,6 +4,7 @@
 // One socket per channel, places of several graphs on it (#5838, places.ts).
 // The busy text is written by the doer beside the socket (#4231) and published by the bridge.
 import { statusUrl as deriveStatusUrl } from "../shared/api/channel.ts";
+import { apiBase } from "../shared/api/door.ts";
 import { isDirectWord } from "../shared/channel.ts";
 import { isGraphInbox } from "../shared/graph-inbox.ts";
 import { deliveryKeys, isLifeCheck, noteSeen } from "../shared/seen.ts";
@@ -201,8 +202,9 @@ export function addPlace(
 export const standingIdIn = (realm: string): string | null =>
   (extraIn(realm)?.door ?? H.door)?.standingId ?? null;
 
-/** The register receipt names both the place and its current holder. */
+/** The register receipt names both the place and its current holder; the open channel carries it from now. */
 export function noteStandingId(realm: string, id: string | null, gen: number): void {
+  if (id) H.holder?.seat(id, gen);
   const d =
     extraIn(realm)?.door ??
     (state.standing && !otherRealm(realm, state.standing.realm) ? H.door : null);
@@ -275,8 +277,10 @@ export function holdStanding(
   if (url === H.currentUrl && key === H.currentKey && H.holder?.alive) return key;
   // Another name: the old place's record is dropped, else a cwd resume would raise it (#5140); the same place again: places beside stay on the channel (#5838).
   const same = !!H.currentKey && H.currentKey === key;
-  // Ordinary connect has no transfer proof (#15408). Keep the socket and its queue.
-  if (same && H.currentUrl && H.currentUrl !== url) throw new Error("unconfirmed_channel_transfer");
+  // Another service address is a transfer, and a connect has no proof of it (#15408): keep the socket
+  // and its queue. A new secret of the same service is the seat's own reopening (#4917).
+  if (same && H.currentUrl && apiBase(H.currentUrl) !== apiBase(url))
+    throw new Error("unconfirmed_channel_transfer");
   const previous = same && bbWakePossible(key) ? H.door : null;
   const replay = previous?.unmarkedMessages() ?? [];
   releaseStanding(holdWords().newSocket(), !!H.currentKey && H.currentKey !== key, same);

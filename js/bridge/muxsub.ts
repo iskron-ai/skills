@@ -41,7 +41,11 @@ export interface Sub {
   sub: string | null;
   nextSeq: number;
   generations: Map<string, number>;
+  /** Seats that ended since the last hello: the next one need not name them. */
+  over: Set<string>;
   gap?: Frame;
+  /** Unsubscribed by the bridge itself at a gap, to subscribe again: the server's 1000 is awaited. */
+  left?: boolean;
   /** hello came on the current connection. */
   live: boolean;
   /** The holder let it go: unsubscribed or about to be. */
@@ -125,6 +129,7 @@ export function newSub(secret: string, o: HoldOptions): Sub {
     sub: null,
     nextSeq: 1,
     generations: new Map(),
+    over: new Set(),
     live: false,
     closed: false,
     standings: [],
@@ -139,6 +144,22 @@ export function newSub(secret: string, o: HoldOptions): Sub {
     seen: new Set(),
     early: [],
   };
+}
+
+/**
+ * A seat of the live channel by its register receipt (graph @nks/nks-dev, node #15404): hello
+ * names it only on the next subscription. null — it ended: that hello need not name it.
+ */
+export function noteSeat(s: Sub, key: string, gen: number | null): void {
+  if (!s.channel) return; // before the first hello: it names every seat
+  s.standings = s.standings.filter((k) => k !== key);
+  if (gen === null) s.over.add(key);
+  else {
+    s.generations.set(key, gen);
+    s.over.delete(key);
+    s.standings.push(key);
+  }
+  s.seats = s.standings.length;
 }
 
 /** True — the id is new to the subscription and is now remembered. */
@@ -162,14 +183,23 @@ export function deliver(s: Sub, f: Frame): boolean {
   s.heardAt = Date.now();
   const id = deliveryKey(f);
   if (f.type === "life_check" || f.type === "standing_ended" || f.type === "stop") {
-    if (
-      !positiveSeq(f.holder_gen) ||
-      s.generations.get(standingKey(f.realm, f.standing_seq)) !== f.holder_gen
-    )
-      return false;
+    const key = standingKey(f.realm, f.standing_seq);
+    const gen = s.generations.get(key);
+    // A check of a seat the channel never named is answered "unknown" (lifeanswer.ts, #11362).
+    const foreign = gen === undefined && !!key && f.type === "life_check";
+    if (!positiveSeq(f.holder_gen) || (gen !== f.holder_gen && !foreign)) return false;
+    if (f.type === "standing_ended") noteSeat(s, key, null);
     const seat = asSeatFrame(f);
     if (s.handing) s.handing.onFrame(seat.raw);
     else s.o.onFrame(seat.raw, seat.frame);
+    return false;
+  }
+  // Only messages stand in the numbered prefix (#15406): another service word is no gap in it — the
+  // holder judges its type (frametypes.ts, #14554), as on a socket per seat.
+  if (f.type !== "message") {
+    const word = asSeatFrame(f);
+    if (s.handing) s.handing.onFrame(word.raw);
+    else s.o.onFrame(word.raw, word.frame);
     return false;
   }
   if (
