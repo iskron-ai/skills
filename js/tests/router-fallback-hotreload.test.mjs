@@ -40,7 +40,7 @@ import { setupBridge } from "../extension/tools.ts";
 import { setDevOracleMode } from "../shared/dev-oracle.ts";
 import { writeServerFlowMode } from "../shared/flow-mode.ts";
 import { newScope, runIn } from "../shared/scope.ts";
-import { versionDoor } from "./fake-addresses.mjs";
+import { sessionId, versionDoor } from "./fake-addresses.mjs";
 import { alive, daemonPids } from "./mux-kit.mjs";
 import { FILE, NODE, textOf, until } from "./ownseat-kit.mjs";
 import { entrance } from "./status-kit.mjs";
@@ -538,6 +538,7 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
   const innerCallSessions = [];
   let sessionCounter = 0;
   let onOracleCall = null;
+  const hotSid = (n) => sessionId(`hot-sid-${n}`);
 
   const mcpSrv = createServer(async (req, res) => {
     if (versionDoor(req, res)) return;
@@ -566,7 +567,7 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
     if (msg.method === "initialize") {
       const caps = req.headers["x-capabilities"] ? String(req.headers["x-capabilities"]) : null;
       seenCapsHeaders.push(caps);
-      const sid = `hot-sid-${++sessionCounter}`;
+      const sid = hotSid(++sessionCounter);
       res.writeHead(200, { "content-type": "application/json", "mcp-session-id": sid });
       res.end(
         JSON.stringify({
@@ -693,11 +694,11 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
   });
   assert.ok(!oracleUnderPat2.result?.isError, `${textOf(oracleUnderPat2)}\n${bridge.stderr}`);
   await until(
-    () => deletedSessions.some((d) => d.sid === "hot-sid-1"),
+    () => deletedSessions.some((d) => d.sid === hotSid(1)),
     `expected HTTP DELETE for hot-sid-1 on standalone PAT rotation, got ${JSON.stringify(deletedSessions)}`,
   );
   assert.ok(
-    innerCallSessions.some((c) => c.sid === "hot-sid-2" && c.auth === `Bearer ${PAT_2}`),
+    innerCallSessions.some((c) => c.sid === hotSid(2) && c.auth === `Bearer ${PAT_2}`),
     `expected inner calls under hot-sid-2 with PAT_2, got ${JSON.stringify(innerCallSessions)}`,
   );
 
@@ -711,12 +712,13 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
     arguments: { realm: "r5", node_id: "4057" },
   });
   assert.ok(!okLook.result?.isError, `${textOf(okLook)}\n${bridge.stderr}`);
-  assert.match(
+  const lookSid = new RegExp(`OK iskron_look under (sess_\\S+) \\(Bearer ${PAT_3}\\)`).exec(
     textOf(okLook),
-    new RegExp(`OK iskron_look under hot-sid-(?:[3-9]|\\d{2,}) \\(Bearer ${PAT_3}\\)`),
-  );
+  )?.[1];
+  const reopened = Array.from({ length: sessionCounter }, (_, i) => hotSid(i + 1)).slice(2);
+  assert.ok(reopened.includes(lookSid), `a session opened after hot-sid-2: ${textOf(okLook)}`);
   await until(
-    () => deletedSessions.some((d) => d.sid === "hot-sid-2"),
+    () => deletedSessions.some((d) => d.sid === hotSid(2)),
     `expected HTTP DELETE for hot-sid-2 on capability hot-reload, got ${JSON.stringify(deletedSessions)}`,
   );
   await until(
@@ -776,7 +778,7 @@ test("hot-reload closes replaced MCP session via letGo (DELETE + seatsession cle
     })}\n`,
   );
   await until(() => emitted.some((m) => m.id === 1), "session initialized");
-  const activeSid = `hot-sid-${sessionCounter}`;
+  const activeSid = hotSid(sessionCounter);
   seatBoundIn(activeSid, "seat-midcall-13250");
   assert.equal(seatSessionOf("seat-midcall-13250"), activeSid);
 
@@ -924,7 +926,7 @@ test("real thin ↔ daemon seam hot-reloads dev-oracle.json and rotated <authDir
     }
     const msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (msg.method === "initialize") {
-      const sid = `seam-sid-${++sidSeq}`;
+      const sid = sessionId(`seam-sid-${++sidSeq}`);
       res.writeHead(200, { "content-type": "application/json", "mcp-session-id": sid });
       res.end(
         JSON.stringify({
@@ -944,7 +946,7 @@ test("real thin ↔ daemon seam hot-reloads dev-oracle.json and rotated <authDir
       res.end();
       return;
     }
-    const sid = String(req.headers["mcp-session-id"] ?? `seam-sid-${sidSeq}`);
+    const sid = String(req.headers["mcp-session-id"] ?? sessionId(`seam-sid-${sidSeq}`));
     if (msg.method === "tools/list") {
       res.writeHead(200, { "content-type": "application/json", "mcp-session-id": sid });
       res.end(
@@ -1031,12 +1033,18 @@ test("real thin ↔ daemon seam hot-reloads dev-oracle.json and rotated <authDir
     arguments: { realm: "r5", node_id: "4057" },
   });
   assert.ok(!seamLook1.result?.isError, `${textOf(seamLook1)}\n${thin.stderr}`);
-  assert.match(textOf(seamLook1), new RegExp(`SEAM_OK iskron_look seam-sid-2 Bearer ${PAT_ROT}`));
+  assert.match(
+    textOf(seamLook1),
+    new RegExp(`SEAM_OK iskron_look ${sessionId("seam-sid-2")} Bearer ${PAT_ROT}`),
+  );
   await until(
     () => thin.notifications.some((n) => n.method === "notifications/tools/list_changed"),
     "thin bridge received tools/list_changed over daemon seam",
   );
-  await until(() => deleted.includes("seam-sid-1"), "daemon closed replaced seam-sid-1 via DELETE");
+  await until(
+    () => deleted.includes(sessionId("seam-sid-1")),
+    "daemon closed replaced seam-sid-1 via DELETE",
+  );
 
   // 3. Kill daemonPid1 so the ALREADY-RUNNING thin bridge must raise/reattach to a new daemon using rotated <authDir>/token!
   //    Previously thin froze startup patSha (PAT_INIT), causing the new daemon (reading PAT_ROT) to refuse thin!

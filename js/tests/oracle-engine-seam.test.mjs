@@ -18,7 +18,7 @@ import { extractMemoryHookDialogue } from "../bridge/memory-sync.ts";
 import { swapPendingTurnWatermark } from "../bridge/memory-turn-ledger.ts";
 import { latestPersonMark } from "../bridge/turn-person.ts";
 import { sanitizeMediatorProse, stripSurfaceRefs } from "../delivery/oracle-surface.ts";
-import { versionDoor } from "./fake-addresses.mjs";
+import { sessionId, versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
 // Seam tests for graph @nks/nks-dev #13312, #13536 v2, #13537 v1 (case №6677).
@@ -447,7 +447,7 @@ test("localOracleReply passes tier=person only for root mind with this turn's pe
       );
     }
     const msg = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    if (msg.method === "initialize") res.setHeader("mcp-session-id", "seam-probe");
+    if (msg.method === "initialize") res.setHeader("mcp-session-id", sessionId("seam-probe"));
     const result =
       msg.method === "initialize"
         ? {

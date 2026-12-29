@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { MIND_FENCE } from "../delivery/words/mindfence.ts";
-import { launchEnv, versionDoor } from "./fake-addresses.mjs";
+import { launchEnv, sessionId, versionDoor } from "./fake-addresses.mjs";
 import { startBridge, textOf } from "./ownseat-kit.mjs";
 
 const CORPUS_PATH = fileURLToPath(new URL("../../fixtures/oracle-golden/v1.json", import.meta.url));
@@ -50,7 +50,7 @@ async function startFakeServer(t, fixture) {
     const msg = JSON.parse(Buffer.concat(chunks).toString() || "{}");
     let result = { content: [{ type: "text", text: "ok" }] };
     if (msg.method === "initialize") {
-      res.setHeader("mcp-session-id", `og-${fixture.id}`);
+      res.setHeader("mcp-session-id", sessionId(`og-${fixture.id}`));
       result = { ...INIT, serverInfo: { name: "og", version: "1" } };
     } else if (msg.method === "tools/list") {
       const names = ["iskron_batch", "iskron_look", "iskron_realm"];

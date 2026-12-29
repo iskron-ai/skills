@@ -438,6 +438,9 @@ test("3. prepare --roles projects home subagent roles without model pin, preserv
         USERPROFILE: homeDir,
         XDG_CONFIG_HOME: join(homeDir, ".config"),
         ISKRON_BRIDGE_AUTH_DIR: authDir,
+        // The satellite probe raises the role file's own command, which names no server: it asks
+        // the fake too, never the deployment.
+        ISKRON_BRIDGE_URL: fake.mcpUrl,
         ISKRON_BRIDGE_TOKEN: "nks_pat_roles_doc",
         ISKRON_BRIDGE_NO_UPDATE: "1",
         ISKRON_BRIDGE_DAEMON: "0",

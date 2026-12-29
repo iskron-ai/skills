@@ -19,7 +19,10 @@ for (const inspectDrift of [false, true])
       const beside = await rpc(
         link,
         "tools/call",
-        { name: "iskron_stand", arguments: { realm: "@nks/other", karta: 931, name: "cc-beside" } },
+        {
+          name: "iskron_stand",
+          arguments: { realm: "@nks/drugoy", karta: 931, name: "cc-beside" },
+        },
         20,
       );
       assert.ok(!beside.result?.isError, JSON.stringify(beside));
