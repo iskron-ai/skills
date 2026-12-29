@@ -220,19 +220,23 @@ test("dsh: the continuation registers on the ownerless invite its seat left, not
 test("the tape: the first seat of the continuation's pair takes the row, no other seat after it", () => {
   const key = `r5|${ROOM}|1`;
   const run = { realm: "r5", room: ROOM, invite: 1, karta: 931, harness: "dsh", state: "launched" };
-  const hears = (seat, invite) => {
+  const hears = (seat, invite, n = 7) => {
     const standing_seq = Number(seat.split("/s")[1]);
     const standing = { realm: "r5", standing_seq, channel_seq: 1, holder_gen: 1, standing: "@t:a" };
     const [room, seq] = [Number(ROOM), Number(ROOM)];
     const spawned_for = { room, invite };
-    foldTape("r5", [{ standing, room: { realm: "r5", seq }, spawned_for }], { [key]: run });
+    const said = { n, cause: "idle_due", rooms: [] };
+    foldTape("r5", [{ standing, room: { realm: "r5", seq }, spawned_for, ...said }], {
+      [key]: run,
+    });
     return run.standing_id;
   };
   assert.equal(hears(SEAT, 1), SEAT);
   assert.equal(hears(OTHER_SEAT, 1), SEAT, "another seat on the same pair");
   run.pair = 4;
   assert.equal(hears(OTHER_SEAT, 1), SEAT, "another seat on the pair left behind");
-  assert.equal(hears(NEXT_SEAT, 4), NEXT_SEAT);
+  assert.equal(hears(NEXT_SEAT, 4, 1), NEXT_SEAT);
+  assert.equal(run.n, 1, "the new seat's signals are counted from its own first");
   assert.equal(hears(OTHER_SEAT, 4), NEXT_SEAT, "another seat on the continuation's pair");
   assert.equal(hears(SEAT, 1), NEXT_SEAT, "a late signal of the ended seat");
 });
