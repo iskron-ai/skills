@@ -120,6 +120,7 @@ async function pluginRestart(t, resolver) {
   const old = oldRelease(join(scratch, "home", "release", "iskron.mjs"));
   if (!old) return t.skip("the v7.5.0 tag is not in this clone");
   const fake = await startFakeNks({ pat: PAT, evictSameAddress: true });
+  await fake.control({ past: true }); // the server of that release's day (#15408)
   pastRelease(fake, old, old); // the past release names no sender (#9972)
   const [dir, home, cwd] = ["auth", "home", "cwd"].map((d) => join(scratch, d));
   for (const d of [dir, cwd]) mkdirSync(d, { recursive: true });
@@ -175,6 +176,7 @@ async function pluginRestart(t, resolver) {
   const [rec] = record();
   assert.equal(rec?.session, SESSION, "the record names the session that stood");
   if (resolver) await fake.control({ bareOwnOnly: true });
+  await fake.control({ past: false }); // сервер перешёл на публичные адреса — за ним обновление
 
   // Обновление: новая сборка в дом — демон уходит к преемнику; прежний тонкий мост
   // переподхватывается и возвращает место себе, а плагин уже поднял новый мост сессии.
@@ -229,6 +231,7 @@ async function besideBack(t, resolver) {
   const old = oldRelease(join(scratch, "home", "release", "iskron.mjs"), "v7.10.0");
   if (!old) return t.skip("the v7.10.0 tag is not in this clone");
   const fake = await startFakeNks({ pat: PAT, evictSameAddress: true });
+  await fake.control({ past: true }); // the server of that release's day (#15408)
   pastRelease(fake, old, old); // the past release names no sender (#9972)
   const [dir, home, cwd] = ["auth", "home", "cwd"].map((d) => join(scratch, d));
   for (const d of [dir, cwd]) mkdirSync(d, { recursive: true });
@@ -286,6 +289,7 @@ async function besideBack(t, resolver) {
   await waitFor("the beside word", () => kinds().includes(`beside:${besideKey}`));
   const connects = fake.state.counts.connect;
   if (resolver) await fake.control({ bareOwnOnly: true });
+  await fake.control({ past: false }); // сервер перешёл на публичные адреса — за ним обновление
 
   // Ветка в дом под старшей версией — демон выпуска уходит к её преемнику.
   const newer = readFileSync(BRIDGE, "utf8").replace(
@@ -315,7 +319,9 @@ async function besideBack(t, resolver) {
   assert.equal(fake.state.writes.at(-1)?.author, "two", JSON.stringify(fake.state.writes));
   assert.equal(fake.state.writes.length, before + 1);
   assert.equal(fake.state.counts.unattributed, 0, JSON.stringify(fake.state.writes));
-  assert.equal(fake.state.counts.connect, connects, "no new connect");
+  // The release's record proves no holder on public addresses (#15447): the seat is connected anew
+  // under its name — once; the seat beside comes by register alone.
+  assert.equal(fake.state.counts.connect, connects + 1, "one connect, of the main seat");
   const drugoy = [...fake.state.channels.values()].filter((c) => c.places.has("@nks/drugoy"));
   assert.equal(drugoy.length, 1, `one seat in drugoy on the board: ${why()}`);
   assert.equal(fake.state.counts.bare_refused ?? 0, 0, `no bare name refused: ${why()}`);

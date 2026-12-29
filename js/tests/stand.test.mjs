@@ -4888,12 +4888,13 @@ test("satellite: connect and register carry satellite_of = the caller's place id
   const inner = fake.state.places.get(`931:${caller}`).id;
   const ID = fake.state.addresses.seatKey(inner);
   assert.match(ID, /^r5\/s\d+$/);
+  const NUMBER = ID.split("/")[1]; // the tool reads the caller as sN in the call's graph
   // What the bridge SENT — the raw tools/call, before the fake drops what the schema lacks.
   const mine = sentToChannel(fake).filter((x) => x.name === `${caller}.sub-1`);
   const connect = mine.find((x) => x.action === "connect");
   const register = mine.find((x) => x.action === "register");
-  assert.equal(connect?.satellite_of, ID, JSON.stringify(mine));
-  assert.equal(register?.satellite_of, ID, JSON.stringify(mine));
+  assert.equal(connect?.satellite_of, NUMBER, JSON.stringify(mine));
+  assert.equal(register?.satellite_of, NUMBER, JSON.stringify(mine));
   // The platform keeps it: since mcp 0.92.0 iskron_channel declares satellite_of (the
   // surface snapshot says so, r5 #6102), and the satellite's connect and register reach
   // /channels with the caller's place id — the fake passes it on by the same schema.

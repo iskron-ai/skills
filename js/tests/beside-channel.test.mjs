@@ -96,6 +96,52 @@ test("dispatcher: repeated gaps on one frame do not end the seat; once it reads 
   });
 });
 
+// The process is killed and the agent stands by name (LAB, case №7297): the seat beside comes back
+// with the main one, as through iskron/resume (#7602) — a word to each arrives once, both stand.
+for (const [way, w] of Object.entries(WAYS))
+  test(`${way}: a stand by name after the process was killed brings the seat beside back too`, async () => {
+    await withMux(
+      async ({ fake, mux, dir, full }) => {
+        const main = { realm: "nks-dev", karta: 931, name: "main-k" };
+        const a = await full();
+        ok(await a.stand(main), "the main seat");
+        ok(await a.stand({ realm: "drugoy", karta: 48, name: "side-k" }), "the seat beside");
+        const channel_id = channelOf(fake, "main-k");
+        const at = { fake, mux, channel_id };
+        await waitFor("both bound", () =>
+          ["main-k--931--_nks_nks-dev", "side-k--48--_nks_drugoy"].every(
+            (k) => holdRecord(dir, k)?.binding,
+          ),
+        );
+        await a.stop();
+        await sleep(300);
+
+        const b = await full();
+        ok(await b.stand(main), "the stand by name");
+        const heard = (text) => b.all.filter((m) => JSON.stringify(m).includes(text)).length;
+        await w.say(at, "side-k", "слово соседу после смерти");
+        await w.say(at, "main-k", "слово основному после смерти");
+        await waitFor(
+          "both words",
+          () => heard("слово соседу после смерти") && heard("слово основному после смерти"),
+          15_000,
+        ).catch((e) => assert.fail(`${e.message}\n${b.stderr}`));
+        await sleep(1500);
+        assert.equal(heard("слово соседу после смерти"), 1, "once, to its own seat");
+        assert.equal(heard("слово основному после смерти"), 1);
+        assert.equal(heard("не сопоставлен"), 0, b.stderr);
+        assert.equal(heard('"kind":"dead"'), 0, b.stderr);
+        assert.ok(heard('"kind":"beside"'), "the seat beside stands");
+        const write = await b.rpc("tools/call", {
+          name: "iskron_channel",
+          arguments: { action: "list", realm: "drugoy" },
+        });
+        ok(write, "a call into the second graph");
+      },
+      { mode: w.mode, own: false },
+    );
+  });
+
 const registersIn = (fake, slug) =>
   fake.state.calls.filter(
     (c) =>

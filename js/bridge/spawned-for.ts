@@ -3,6 +3,8 @@ import { SPAWNED_FOR_ENV } from "../delivery/index.ts";
 import { envOf, scoped, sessionCwd } from "../shared/scope.ts";
 import {
   isEmptySpawnPlaceholder,
+  legacyMark,
+  legacySpawn,
   mergeSpawn,
   parseSpawn,
   sameSpawn,
@@ -12,6 +14,7 @@ import {
 } from "../shared/spawned-for.ts";
 import { foreignThread, ownThread } from "./bbrun.ts";
 import { CFG } from "./config.ts";
+import { holdRecordsWhere } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { LIVE, readRuns, writeRuns } from "./orchestra-runs.ts";
 import { sameTreePath } from "./orchestra-tree-path.ts";
@@ -22,10 +25,32 @@ import { log } from "./streams.ts";
 export const parseBridgeSpawn = (value: unknown, realm: unknown): SpawnedFor =>
   parseSpawn(value, shortRealm(realm) ?? realm);
 
+/**
+ * A launch an earlier build raised, living on over the update: its environment names the case by
+ * the database's own id. While the launch's seat is on this machine — its record of that build, or
+ * the name that build made of the pair — the pair is not known here: hello of the returned seat
+ * names it (hold-binding.ts). With no such seat the environment is refused, as any broken one.
+ */
+function earlierLaunch(env: string): boolean {
+  const pair = legacySpawn(env);
+  if (!pair) return false;
+  const mark = `.run-${legacyMark(pair.room, pair.invite)}`;
+  const seats = holdRecordsWhere((r) => {
+    const own = r.spawned_for as { room?: unknown; invite?: unknown } | undefined;
+    const same = String(own?.room).toLowerCase() === pair.room && own?.invite === pair.invite;
+    return same || String(r.name).endsWith(mark);
+  });
+  return seats.length > 0;
+}
+
+/** The pair of a launch environment; undefined — an earlier build's launch (earlierLaunch). */
+const envPair = (env: string): SpawnedFor | undefined =>
+  earlierLaunch(env) ? undefined : spawnJson(env);
+
 /** Validate the launch environment pair synchronously when present. */
 export function validateLaunchEnv(): void {
   const env = CFG.satellite ? undefined : envOf(SPAWNED_FOR_ENV);
-  if (env !== undefined) spawnJson(env);
+  if (env !== undefined) envPair(env);
 }
 
 /** Whether a non-argument launch source (env, remembered pair, or live BB run) applies. */
@@ -195,7 +220,7 @@ export function launchPair(a: Record<string, unknown>): SpawnedFor | undefined {
   const bbPair = inherited && env === undefined ? bbLaunchBasis(a) : undefined;
   return mergeSpawn(
     explicit,
-    inherited && env !== undefined ? spawnJson(env) : bbPair,
+    inherited && env !== undefined ? envPair(env) : bbPair,
     S.target === target ? S.pair : undefined,
   );
 }

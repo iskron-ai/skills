@@ -73,8 +73,9 @@ export function satelliteParent() {
 /** Old pause records leave the caller unknown (#15127). */
 export function restoreSatelliteParent(parent: ReturnType<typeof satelliteParent>): void {
   if (!CFG.satellite) return;
+  // An earlier build kept the caller by the database's own id: it is never sent (#8930).
   if (typeof parent?.address === "string" && typeof parent.id === "string")
-    noteSatelliteOf(parent.address, parent.id);
+    noteSatelliteOf(parent.address, /^r\d+\/s\d+$/.test(parent.id) ? parent.id : null);
   else noteSatelliteOf("", null);
 }
 

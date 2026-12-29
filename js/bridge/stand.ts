@@ -14,6 +14,7 @@ import { isAbsolute } from "node:path";
 import { tool } from "../delivery/index.ts";
 import { scoped, sessionCwd } from "../shared/scope.ts";
 import { wirePair } from "../shared/spawned-for.ts";
+import { besideFormer } from "./besideback.ts";
 import { alive, type BoardEntry, listens, nameOf, readBoard } from "./board.ts";
 import {
   type AskedHearing,
@@ -26,6 +27,7 @@ import {
   unresolvedRefusal,
 } from "./call.ts";
 import { resolveStandLaunch } from "./claimdelivery.ts";
+import { ofEarlierBuild } from "./earlierbuild.ts";
 import {
   askedHearing,
   boardHearing,
@@ -47,8 +49,8 @@ import {
   standingIdIn,
   wasEvicted,
 } from "./hold.ts";
-import { keyOf, noteSeatBase } from "./holdrecord.ts";
-import { stoppedDuring, stoppedSince, stopsNow } from "./holdstate.ts";
+import { keyOf, noteSeatBase, readHoldRecord } from "./holdrecord.ts";
+import { stoppedDuring, stoppedSince, stopsNow, withSpoolHeld } from "./holdstate.ts";
 import { knock, resetKnocks } from "./knock.ts";
 import { takeReturnFailed } from "./launchreturn.ts";
 import { heardOnReturn, returnToStanding } from "./leave.ts";
@@ -98,12 +100,14 @@ const ledName = (): string => state.standing?.name ?? "";
 export { isDirectory, STAND_TOOL_NAME, standTool } from "./standtool.ts";
 export { isStandCall } from "./standwords.ts";
 
-/** Every answer of the stand call passes the stop guard (standundo.ts, #7439). */
+/** Every answer of the stand call passes the stop guard (standundo.ts, #7439); a frame of a seat
+ * beside waits for the whole of it, as in a return from disk (#7602). */
 export const runStand = (msg: JsonRpcMessage): Promise<JsonRpcMessage> =>
   guardStand(msg, () =>
-    stopGuard(msg, async () =>
-      standOnce(await previousRole(msg, provisional.takesProvisional(msg))),
-    ),
+    stopGuard(msg, async () => {
+      const call = await previousRole(msg, provisional.takesProvisional(msg));
+      return withSpoolHeld(() => standOnce(call));
+    }),
   );
 
 async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
@@ -266,10 +270,7 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
     const seat = await seatFor(realm, karta, base, hearing, beside, cwd, root);
     const choice = seat.choice;
     byRecord = seat.resumed;
-    if ("refusal" in choice) {
-      lines.push(choice.refusal);
-      return done(true);
-    }
+    if ("refusal" in choice) return (lines.push(choice.refusal), done(true));
     name = choice.name;
     ownSession = choice.own;
     own = entries.filter((e) => ofSeat(e, karta, name));
@@ -324,12 +325,12 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
     byRecord ??
     (fresh && !listensElsewhere ? await resumeFromDiskOrRefusal(realm, karta, name) : null);
   if (resumed && "refusal" in resumed) return (lines.push(resumed.refusal), done(true));
+  // Its record, the earlier build's too (earlierbuild.ts): the seats beside it come back with it (#7602).
+  const rec = resumed || fresh ? readHoldRecord(keyOf(realm, karta, name)) : null;
+  const former = resumed || (rec && ofEarlierBuild(rec)) ? rec : null;
   // The return by record met the owner's 4001: the agent is stopped — the stop word, no connect after it (#7439).
   const stopped = stoppedSince(stopsBefore, keyOf(realm, karta, name));
-  if (stopped) {
-    lines.push(stopped);
-    return done(true);
-  }
+  if (stopped) return (lines.push(stopped), done(true));
   const extra: string[] = []; // lines after the answer's header
   // This bridge held the socket before the call (own register, return from disk): no hello wait.
   let socketBefore = false;
@@ -356,6 +357,7 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
     const { r, waitS } = await throughRateLimitAnswer(register, move, seat);
     if (!r) return (lines.push(move.stopped() ?? ""), done(true)); // stopped before the register (#7439)
     if (r.isError) return (lines.push(refusedWord("register", r, realm)), done(true));
+    await besideFormer(former, move);
     heardHere = true;
     socketBefore = true;
     // A return does not republish the record's busy line (#6017): a fresh mark would pass old words as current.
@@ -367,10 +369,7 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
     // the same call again picks a seat beside (#6706).
     await heardOnReturn(); // no hello — the address may have turned: socket released (leave.ts)
     const stoppedBack = stoppedSince(stopsBefore, keyOf(realm, karta, name)); // the return met the owner's 4001
-    if (stoppedBack) {
-      lines.push(stoppedBack);
-      return done(true);
-    }
+    if (stoppedBack) return (lines.push(stoppedBack), done(true));
     if (!holdsStanding(realm, karta, name) && !R.again) {
       R.again = true;
       try {
@@ -427,6 +426,7 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
       lines.push(await registerRefused(move, r, realm, taken, prior, addr, freshClaim, !!basis));
       return done(true);
     }
+    await besideFormer(former, move);
     resetKnocks(realm, karta, name);
     createdHere = !!taken && !mine && !ownSession && !reopening && !prior;
     heardHere = true;

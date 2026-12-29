@@ -116,6 +116,13 @@ export const registerRecord = (rec: HoldRecord, move: RegisterMove, seat: MoveSe
     seat,
   );
 
+/** The same for a main seat the stand tool brought back by name, `former` — its record. */
+export async function besideFormer(former: HoldRecord | null, move: RegisterMove): Promise<void> {
+  if (!former || CFG.satellite || !besideRecords(former.url, former).length) return;
+  await awaitHello(4000); // a connect's hello may still be on its way: it names the seats
+  await besideBack(former.url, former, move);
+}
+
 /**
  * Register again the seats beside the main seat just returned from disk at `url`; the
  * register answer puts each on the channel (standing.ts), and its `beside` word tells the

@@ -7,8 +7,6 @@
 // in the daemon's memory while a row waits for it. A row without the proof is not led: no step of a
 // tact or of the exit observer sees it, its tree stays, it is named, and a call that may be its own
 // raises nobody. An ended row holds nothing back.
-import { createHash } from "node:crypto";
-
 import { ORCHESTRA } from "../delivery/index.ts";
 import { realmRaised } from "../shared/api/orchestra.ts";
 import { words } from "../shared/lang.ts";
@@ -20,6 +18,7 @@ import {
   seatKey,
 } from "../shared/public-address.ts";
 import { seatName } from "../shared/seat.ts";
+import { legacyMark } from "../shared/spawned-for.ts";
 import { platformCall } from "./orchestra-inherit.ts";
 import {
   caseNo,
@@ -42,11 +41,6 @@ type Runs = Record<string, Run>;
 /** The clocks of the server (the call) and of this machine (the launch) may differ so much. */
 const SKEW_MS = 60_000;
 const LIMIT = 200;
-
-/** The mark an earlier build ended a launch's seat name with: launchSuffix of its
- * shared/spawned-for.ts, since 8.27.0 (#12942). Seats stood before it carry none. */
-export const legacyMark = (room: string, invite: number): string =>
-  createHash("sha256").update(`${room.toLowerCase()}|${invite}`).digest("hex").slice(0, 12);
 
 const markOf = (address: string): string | null =>
   /\.run-([0-9a-f]{12})$/.exec(seatName(address))?.[1] ?? null;

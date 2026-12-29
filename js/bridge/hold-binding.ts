@@ -56,7 +56,10 @@ export function bindingOf(rec: HoldRecord, hello: Frame): HoldRecord["binding"] 
         return;
       }
     } else if (s.spawned_for != null) {
-      return;
+      if (old) return;
+      // A seat just taken by connect keeps the launch it was stood for: hello names its pair, and a
+      // record that proves nothing yet learns it (confirmBinding).
+      parseSpawn(s.spawned_for, s.realm);
     }
   } catch {
     return;
@@ -67,6 +70,12 @@ export function bindingOf(rec: HoldRecord, hello: Frame): HoldRecord["binding"] 
     channel_seq: s.channel_seq,
     holder_gen: s.holder_gen,
   };
+}
+
+/** The launch hello names for the bound seat; bindingOf has parsed it. */
+function pairIn(hello: Frame, at: NonNullable<HoldRecord["binding"]>): HoldRecord["spawned_for"] {
+  const s = hello.standings?.find((x) => seatKey(x) === seatKey(at));
+  return s?.spawned_for == null ? undefined : parseSpawn(s.spawned_for, at.realm);
 }
 
 export function confirmBinding(
@@ -83,6 +92,11 @@ export function confirmBinding(
   const token = channelTokenOf(url);
   if (token && session !== undefined) noteChannelSession(token, session);
   if (!rec.binding || (session !== undefined && rec.channel_session !== (session ?? undefined)))
-    writeHoldRecord(key, { ...rec, binding, channel_session: session ?? undefined });
+    writeHoldRecord(key, {
+      ...rec,
+      binding,
+      spawned_for: rec.spawned_for ?? pairIn(hello, binding),
+      channel_session: session ?? undefined,
+    });
   return true;
 }
