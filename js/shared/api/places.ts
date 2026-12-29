@@ -117,13 +117,15 @@ export interface MyStanding {
   ended_cause?: unknown;
 }
 
-/** GET /places/v1/me/standings?standing={id} — the account's seat by its id. */
+/** GET /places/v1/me/standings?standing=sN&realm=rN — the account's seat by its id: the query
+ * names the graph itself, the header alone is refused 422 (#15404). */
 export function myStanding(
   base: string,
   id: string,
   init: Init,
 ): Promise<Answer<Listed<MyStanding> | null>> {
-  const url = `${areaRoot(base, "places")}/me/standings?standing=s${seatFields(id).standing_seq}`;
+  const { realm, standing_seq } = seatFields(id);
+  const url = `${areaRoot(base, "places")}/me/standings?standing=s${standing_seq}&realm=${realm}`;
   return ask(url, "GET", scope(id, init));
 }
 
@@ -153,7 +155,7 @@ export function seatHoldsOf(v: unknown, id: string): SeatHolds | "gone" | null {
   return { cases: h.cases, lines: h.open_lines.length, asked: h.asked_of.length };
 }
 
-/** GET /places/v1/me/standings?status=active&standing={id}&holds=true — by the account's key. */
+/** GET /places/v1/me/standings?status=active&standing=sN&realm=rN&holds=true — by the account's key. */
 export function seatHolds(
   base: string,
   id: string,
@@ -162,6 +164,7 @@ export function seatHolds(
   const q = new URLSearchParams({
     status: "active",
     standing: `s${seatFields(id).standing_seq}`,
+    realm: seatFields(id).realm,
     holds: "true",
   });
   const url = `${areaRoot(base, "places")}/me/standings?${q}`;

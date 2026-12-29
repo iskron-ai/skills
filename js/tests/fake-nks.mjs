@@ -1960,8 +1960,17 @@ export async function startFakeNks(opts = {}) {
           a.channel = seatRef ?? "unknown";
           delete a.standing;
         }
-        const parent = /^(?:(r[1-9]\d*)\/)?s([1-9]\d*)$/.exec(String(a.satellite_of ?? ""));
-        if (parent) a.satellite_of = book.seatIn(parent[1] ?? a.realm, Number(parent[2]));
+        // Запустивший назван только sN в графе вызова; rN/sN и @хэндл:имя тул отвергает
+        // (наблюдено на стенде, MCP 0.184.2).
+        const parent = /^s([1-9]\d*)$/.exec(String(a.satellite_of ?? ""));
+        if (a.satellite_of != null && !parent) {
+          const result = refused(
+            "Ошибка: iskron_channel: неверный адрес standing. Укажи место sN, канал cN или положительный безопасный номер по назначению.",
+            "Fehler: iskron_channel: ungültige Adresse.",
+          );
+          return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
+        }
+        if (parent) a.satellite_of = book.seatIn(a.realm, Number(parent[1]));
         // Резолвер после выпуска (решение #8200, вопрос #8677): имя без префикса — только свой
         // граф учётки (@tester/…); голый слаг чужого — 404, как у api.
         const bare = String(a.realm ?? "").trim();

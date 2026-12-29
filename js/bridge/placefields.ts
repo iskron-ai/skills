@@ -8,6 +8,7 @@ import { hostname } from "node:os";
 
 import { BRIDGE_NAME, SERVER_LOCALE } from "../delivery/index.ts";
 import { lang } from "../shared/lang.ts";
+import { seatArgs } from "../shared/public-address.ts";
 import { scoped } from "../shared/scope.ts";
 import { VERSION } from "../shared/version.ts";
 import { ownThread } from "./bbrun.ts";
@@ -174,7 +175,8 @@ export function placeFields(
     ...(model ? { model } : {}),
     // Seat language (#6080): asked only where the layer names a locale; otherwise the server default decides.
     ...(locale ? { locale } : {}),
-    ...(CFG.satellite && satelliteOfId ? { satellite_of: satelliteOfId } : {}),
+    // The caller by its sN: the tool reads it in the call's graph and refuses rN/sN (#15404).
+    ...(CFG.satellite && satelliteOfId ? { satellite_of: seatArgs(satelliteOfId).standing } : {}),
     attrs: {
       ...extra,
       // What the bridge answers itself: "life" — the server's life_check (lifeanswer.ts).

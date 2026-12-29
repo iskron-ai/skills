@@ -21,7 +21,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { personApi, seatAddress } from "./stand-person.mjs";
+import { personApi, seatAddress, seatNumber } from "./stand-person.mjs";
 
 const arg = (n, d) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : d);
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -51,6 +51,9 @@ copyFileSync(oldFile, homeCopy);
 function envBase() {
   const e = { ...process.env, HOME: home, ISKRON_BRIDGE_URL: URL_, ISKRON_BRIDGE_DAEMON_HOME_CHECK_MS: "2000" };
   for (const k of ["ISKRON_BRIDGE_TOKEN", "ISKRON_BRIDGE_AUTH_DIR", "ISKRON_BRIDGE_NO_UPDATE", "ISKRON_BRIDGE_PATH"]) delete e[k];
+  // The caller's own thread, session and call never ride into the run (#4522).
+  for (const k of Object.keys(e)) if (k === "BB_THREAD_ID" || k === "ISKRON_SPAWNED_FOR" || k.startsWith("OPENCODE")) delete e[k];
+  e.ISKRON_ORCHESTRA_DEFAULT = "0";
   return e;
 }
 const vOld = versionOf(oldFile);
@@ -168,6 +171,9 @@ try {
   const c = await S2.call("iskron_stand", { realm, karta: `#${k1}`, name: n2, model: "stand-run" });
   const held = [a, b, c].filter(Boolean);
   check(held.every((x) => !x.error), `old release: ${held.length} seats held`, held.map((x) => x.text.split("\n")[0].slice(0, 70)).join(" | "));
+  // A socket held without a hello is deaf: the old release does not speak the server's format.
+  const deaf = [a, c].map((x) => x.text.split("\n").find((l) => /^hello /.test(l)) ?? "no hello line").filter((l) => !/^hello получен/.test(l));
+  check(!deaf.length, "old release: the main seats hear (hello)", deaf.join(" | "));
   check(/v7\.9\.0|through the machine's bridge daemon/.test(S1.stderr()), "old release: the sessions go through the machine daemon", (S1.stderr().match(/through the machine's bridge daemon[^\n]*/) || [""])[0]);
   const heldBefore = standingsLog().split("\n").filter((l) => / held /.test(l)).length;
 
@@ -187,7 +193,8 @@ try {
   const log = standingsLog().split("\n");
   for (const n of [n1, n2]) {
     const own = log.filter((l) => l.includes(`${n}--`));
-    check(own.some((l) => /handed over|resumed-from-disk/.test(l)), `${n}: resumed by the successor (standings.log)`, own.filter((l) => /handed|resumed/.test(l)).join(" | "));
+    // The old daemon's «handed over» alone is no return: the successor's own line must follow it.
+    check(own.some((l) => /resumed-from-disk/.test(l) && Date.parse(l.slice(0, 24)) > tUp), `${n}: resumed by the successor (standings.log)`, own.filter((l) => /handed|resumed/.test(l)).join(" | "));
     check(!own.some((l) => / stopped | released /.test(l) && Date.parse(l.slice(0, 24)) > tUp), `${n}: not released or stopped by the update`);
   }
   // The seat beside in another graph: the successor returns it with the main seat by its holding
@@ -224,7 +231,7 @@ try {
   const who = await S1.call("iskron_me", { action: "whoami" });
   check(!who.error, "s1: a graph call after the update", who.text.split("\n")[0]);
   const st = await S2.call("iskron_stand", { realm, karta: `#${k1}`, status: "after the update" });
-  check(!st.error && !/рядом|beside/i.test(st.text), "s2: busy line on its own seat after the update, no seat beside", st.text.split("\n")[0]);
+  check(!st.error && st.text.split("\n")[0].includes(n2) && !/рядом|beside/i.test(st.text), "s2: busy line on its own seat after the update, no seat beside", st.text.split("\n")[0]);
   const before = S1.notes.length;
   const sent = await person.send(realm, k1, seatAddress(await list(realm, k1), n1), "stand-run: after the update");
   let heard = false;
@@ -239,9 +246,7 @@ try {
   // The seat beside first: a founding seat with a neighbour is refused 409 (node #5085).
   for (const [r, k, n] of [...(realm2 ? [[realm2, k2, n1b]] : []), [realm, k1, n1], [realm, k1, n2]]) {
     const brd = await list(r, k);
-    const line = brd.split("\n");
-    const i = line.findIndex((l) => l.includes(`:${n} —`));
-    const id = i === -1 ? null : line.slice(i, i + 8).map((l) => l.match(/^\s+id ([0-9a-f-]{36})/)?.[1]).find(Boolean);
+    const id = seatNumber(brd, n);
     if (!id) continue;
     const rv = await person.revoke(r, id);
     check(!rv.error, `cleanup: ${n} taken off`, rv.text.slice(0, 160));
