@@ -83,6 +83,9 @@ export interface Run {
     bin?: string;
     taken: string;
     unsure?: boolean;
+    /** The take itself was not confirmed (`taken` — its first try): no tree is laid yet, the
+     * repeat takes, lays and launches. */
+    untaken?: boolean;
   };
   /** The bb thread that called this agent, and the title of its own (#14523): local alone, kept
    * for a repeat of the launch and for the platform's call after this run's end. */
