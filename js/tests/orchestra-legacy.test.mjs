@@ -100,6 +100,27 @@ function fakeBb(m) {
   return { bin, told: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []) };
 }
 
+/** One reading of the sleeping rows by a launcher whose bb is `bin`. */
+function wakeStep(m, bin, runs = m.runs()) {
+  const own = {
+    launcher: "own",
+    host: null,
+    adapter: "bb",
+    limit: 5,
+    harnesses: { opencode: { models: ["m"], bb: { provider: "acp-opencode", bin } } },
+    checkouts: {},
+    callers: [],
+    clone: null,
+  };
+  const cards = {
+    account: "tester",
+    own: new Map([["own", own]]),
+    elsewhere: new Map(),
+    refused: [],
+  };
+  return stepDormant(m.dir, m.base, TOKEN, runs, cards, undefined, undefined, undefined, ["r5"]);
+}
+
 test("a sleeping launch wakes on the word to its seat, in the same thread", async (t) => {
   const me = seat(7, nameOf(CASE, 9));
   const m = await machine(t, {}, { tape: [...coming] });
@@ -112,42 +133,52 @@ test("a sleeping launch wakes on the word to its seat, in the same thread", asyn
     { id: 13, kind: "said", to_standing: me, author: "@tester:lead" },
   ];
   await m.tact();
-  const own = {
-    launcher: "own",
-    host: null,
-    adapter: "bb",
-    limit: 5,
-    harnesses: { opencode: { models: ["m"], bb: { provider: "acp-opencode", bin: bb.bin } } },
-    checkouts: {},
-    callers: [],
-    clone: null,
-  };
-  const cards = {
-    account: "tester",
-    own: new Map([["own", own]]),
-    elsewhere: new Map(),
-    refused: [],
-  };
   const runs = m.runs();
   if (runs[KEY]?.state === "dormant")
     assert.deepEqual(
       [runs[KEY].dormant.seats, runs[KEY].dormant.karta, runs[KEY].dormant.asks],
       [["r5/s7"], "r5#931", { 11: "r5/s7" }],
     );
-  const said = await stepDormant(
-    m.dir,
-    m.base,
-    TOKEN,
-    runs,
-    cards,
-    undefined,
-    undefined,
-    undefined,
-    ["r5"],
-  );
+  const said = await wakeStep(m, bb.bin, runs);
   assert.deepEqual(bb.told(), ["thread tell thr_1 --mode queue --message-file - --json"], said);
   assert.deepEqual([m.runs()[KEY].state, m.runs()[KEY].wakes], ["launched", 1]);
 });
+
+// The cursors of the child cases lay under the cases' database ids: whose they are cannot be told,
+// so what was written before the sleep is known by its moment (#4949).
+for (const [what, { word, last = 5, wakes }] of [
+  ["a word the run had before its sleep does not wake it again", { word: 20, wakes: false }],
+  ["a word after the sleep wakes it", { word: 1, wakes: true }],
+  ["a word of no known moment wakes it", { word: null, wakes: true }],
+  ["a word the earlier build still owed wakes it", { word: 20, last: 0, wakes: true }],
+])
+  test(`the child cases of a sleeping launch: ${what}`, async (t) => {
+    const me = seat(7, nameOf(CASE, 9));
+    const other = { realm: "r5", standing_seq: 8 };
+    const m = await machine(t, {}, { tape: [...coming] });
+    const bb = fakeBb(m);
+    const old = slept(bb.bin);
+    old.dormant.children[OTHER].last = last;
+    writeFileSync(m.file, JSON.stringify({ runs: { [oldKey()]: old } }));
+    m.world.entries = [
+      { id: 9, kind: "invite", to_karta_seq: 931, author: "@tester:lead" },
+      { id: 10, kind: "joined", in_reply_to: 9, author_standing: me, author_karta_seq: 931 },
+      { id: 12, kind: "progress", author_standing: me, line: { key: "work", verdict: "partial" } },
+    ];
+    const outcome = { author_standing: other, line: { key: "part", verdict: "ok" } };
+    const at = word === null ? {} : { at: ago(word * MIN) };
+    m.world.children = {
+      43: [
+        { id: 1, kind: "opened", author_standing: me, at: ago(30 * MIN) },
+        { id: 2, kind: "progress", ...outcome, ...at },
+      ],
+    };
+    await m.tact();
+    assert.ok(m.runs()[KEY], "moved");
+    for (let i = 0; i < 2; i++) await wakeStep(m, bb.bin);
+    assert.equal(bb.told().length, wakes ? 1 : 0);
+    if (!wakes) assert.equal(m.runs()[KEY].dormant.children["r5/№43"].cursor, 2);
+  });
 
 const stoppingRow = (at) =>
   row({
@@ -264,6 +295,39 @@ test("without the mark in the seat's name nothing is linked: named once, told by
     assert.match(status, /earlier build|прежней сборки/);
     for (const said of [first.said, second.said, status]) assert.doesNotMatch(said, UUID);
   }
+});
+
+test("a former tree's path is told without its key, a present one whole", async (t) => {
+  const tree = (n, operation) =>
+    treeOf(`/repo/one/.worktrees/orchestra-${operation}`, {
+      operation,
+      state: "retained",
+      why: "tree_dirty_retained",
+      checked: ago(0),
+      invite: n,
+    });
+  const op = `op_${"b".repeat(22)}`;
+  const of = (n, operation, over = {}) => {
+    const t = tree(n, operation);
+    return row({ invite: n, worktree: t.path, tree: t, ...over });
+  };
+  const ended = { state: "ended", end: { cause: "other", at: ago(MIN) } };
+  const m = await machine(t, {
+    [oldKey(CASE, 9)]: of(9, OTHER),
+    [oldKey(CASE, 10)]: of(10, OTHER, ended),
+    [oldKey(CASE, 11)]: of(11, op, ended),
+  });
+  // What the earlier build's last tact said lies beside the cursors until the next one.
+  const saved = { realms: {}, lead: `${FULL} case ${CASE} invite 9: /repo/x-${OTHER}` };
+  writeFileSync(join(m.dir, "run", "orchestra-cursors.json"), JSON.stringify(saved));
+  assert.doesNotMatch(orchestraStatus(m.dir, []).said, UUID, "before the first tact");
+  const got = await m.tact();
+  const status = orchestraStatus(m.dir, []).said;
+  const state = readFileSync(join(m.dir, "run", "orchestra-cursors.json"), "utf8");
+  for (const said of [got.said, status, state]) assert.doesNotMatch(said, UUID);
+  assert.match(got.said, /\/repo\/one\/\.worktrees\/orchestra-…/);
+  assert.match(status, /tree_dirty_retained: \/repo\/one\/\.worktrees\/orchestra-…/);
+  assert.ok(status.includes(`/repo/one/.worktrees/orchestra-${op}`), status);
 });
 
 test("one mark under two names proves no seat: the launch is not linked", async (t) => {

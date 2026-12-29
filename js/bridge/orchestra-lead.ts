@@ -43,6 +43,7 @@ import { roleRefusal } from "./orchestra-role.ts";
 import { readRuns, type Run, syncClosed, writeRuns } from "./orchestra-runs.ts";
 import { takeBackRows, withoutRealms } from "./orchestra-runs-delta.ts";
 import type { TactFailure } from "./orchestra-scope.ts";
+import { SEAT_UNREAD, seatsUntold, wholeSeats } from "./orchestra-seat-whole.ts";
 import {
   type Reading,
   readTape,
@@ -94,11 +95,13 @@ export function leadAct(
     const legacy = await bindLegacyRuns(authDir, base, token, names.short, read, gone);
     const disk = readRuns(authDir);
     let runs = disk;
-    const fold = (skip: Set<string>): void => {
-      for (const r of reads)
-        if (!skip.has(r.realm)) foldTape(r.realm, r.signals as Record<string, unknown>[], runs);
-    };
     const said: string[] = legacy.told();
+    const fold = async (skip: Set<string>): Promise<void> => {
+      for (const { realm, signals } of reads.filter((r) => !skip.has(r.realm)))
+        foldTape(realm, await wholeSeats(base, token, realm, signals, runs), runs);
+      for (const r of seatsUntold(runs))
+        said.push(w().leadRow(r.realm, r.room, r.invite, SEAT_UNREAD));
+    };
     try {
       const owned: OpenOrder[] = [];
       const demands = await readDemands(base, token, read, read, undefined, owned, invited);
@@ -115,7 +118,7 @@ export function leadAct(
         ),
       );
       if (demands.errors.some((e) => !e.realm) || unled.length === read.length) {
-        fold(unread);
+        await fold(unread);
         said.push(
           w().leadIncomplete(demands.errors.map((e) => `${e.source}:${e.code}`).join(", ")),
         );
@@ -125,7 +128,7 @@ export function leadAct(
       // below — no expiry, stop, reap, close, cleanup or continuation — and lie as they lay.
       // So is a row whose public address is not proven: no call of it is raised either.
       runs = withoutRealms(authDir, disk, unread, unboundRow);
-      fold(unread);
+      await fold(unread);
       const frozen = Object.entries(disk).filter(([, r]) => unread.has(r.realm) || unboundRow(r));
       const led = boundary.filter((r) => !unread.has(r));
       demands.start = demands.start.filter((row) => !unread.has(String(row.realm)));

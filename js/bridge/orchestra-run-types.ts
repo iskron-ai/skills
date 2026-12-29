@@ -41,6 +41,9 @@ export interface Run {
     /** The open cases this run's seats opened under the call's case (#14776), by case id: the
      * platform's mark of the last entry seen and our cursor in the case's own numbering. */
     children?: Record<string, { last: number; cursor: number }>;
+    /** The row came from an earlier build, whose cursors named the child cases by ids of the
+     * database: a case with no cursor here is read as passed up to this moment. */
+    children_since?: string;
     /** Entry share could not be read; retry once the journal is available. */
     share_pending?: boolean;
     /** An OpenCode run slept on such a failure before its exit stop: the live state it
@@ -245,6 +248,9 @@ export interface Run {
   own_revoke?: string;
   standing_id?: string;
   holder_gen?: number;
+  /** The last signal of the call whose seat address is incomplete and is not read whole yet
+   * (orchestra-seat-whole.ts); told — a tact has named it. */
+  seat_unread?: { signal: Record<string, unknown>; told?: boolean };
   /** A headless run's seats the tape named with its pair but not yet proven its own (#12904):
    * by seat id, each with its composition so far. A bridge of the run's own process tree seen
    * holding one binds it as `standing_id` (orchestra-headless-seat.ts); the rest are not ours. */

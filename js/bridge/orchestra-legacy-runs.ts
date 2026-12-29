@@ -27,6 +27,7 @@ import {
   publicRow,
   receiptMoved,
   type SeatSignal,
+  told,
 } from "./orchestra-legacy-row.ts";
 import type { ShortName } from "./orchestra-names.ts";
 import { terminalState } from "./orchestra-run-end.ts";
@@ -92,7 +93,7 @@ function note(realm: string, seats: Tape["seats"], s: SeatSignal): void {
   };
   if (!was) seats.set(key, seat);
   seat.gen = Math.max(seat.gen, standing.holder_gen);
-  // As the fold reads it (orchestra-quench.ts runOf): a signal of another case is not the call's.
+  // As the fold reads it (orchestra-quench.ts signalOwner): a signal of another case is not the call's.
   if (!Number.isFinite(n) || caseAddress(s.room) !== `${realm}|${pair.room}`) return;
   if (!seat.last || n >= Number(seat.last.n)) seat.last = s;
   if (s.cause === "idle_due" || s.cause === "idle_warned") return;
@@ -182,7 +183,7 @@ export const legacyLine = (r: Run): string =>
     r.realm,
     caseNo(r),
     r.invite,
-    words(ORCHESTRA).legacyRun(r.karta, r.state, r.at, r.worktree),
+    words(ORCHESTRA).legacyRun(r.karta, r.state, r.at, told(r.worktree)),
   );
 
 /**

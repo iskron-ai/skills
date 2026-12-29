@@ -8,6 +8,7 @@ import { seamRunDir } from "../shared/seam-entrance.ts";
 import { writeOwned } from "./doorfiles.ts";
 import { foldTape } from "./orchestra-quench.ts";
 import { LIVE, readRuns, type Run, writeRuns } from "./orchestra-runs.ts";
+import { wholeSeats } from "./orchestra-seat-whole.ts";
 import { ORCHESTRA_SESSION_HEADER, ORCHESTRA_SESSION_ID } from "./orchestra-session.ts";
 import { realmList, tactBoundary } from "./orchestra-tact.ts";
 import { realmIndexOf, shortIn } from "./realmindex.ts";
@@ -86,7 +87,10 @@ export async function bindExecRaised(
   const runs = readRuns(authDir);
   const owned = Object.fromEntries(Object.entries(runs).filter(([, run]) => run.exec || run.tree));
   // Registry fsync precedes cursor advancement; a failed write replays the page safely.
-  for (const read of reads) foldTape(read.realm, read.items, owned);
+  for (const read of reads) {
+    const items = await wholeSeats(base, token, read.realm, read.items, owned);
+    foldTape(read.realm, items, owned);
+  }
   writeRuns(authDir, runs);
   for (const { realm, key, cursor } of reads) {
     const at = cursor || (cursors[key] ?? null);
