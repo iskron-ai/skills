@@ -58,6 +58,7 @@ async function seat(releases, fn, { client = "opencode-iskron", target = VERSION
       ...source.env,
       ...homeEnv(home),
       PATH: "/usr/bin:/bin",
+      ISKRON_DOCTOR_APPS: "",
       XDG_STATE_HOME: "",
       XDG_CONFIG_HOME: join(home, "config"),
       ISKRON_BRIDGE_NO_UPDATE: "",
@@ -266,8 +267,11 @@ test("seat: a set another process laid while this one asked for the release is t
         if (asked || !url.startsWith("/raw/") || !url.includes("/skills/")) return;
         asked = true;
         assert.equal((await install(s.home, s.source)).code, 0);
+        // The second writer still has a link to lay, but the first changed the texts.
+        write(join(s.home, ".cursor", "settings.json"), "{}");
       };
       assert.match(first(await s.stand()), /^SKILLS UPDATED.*reread the entry/);
+      assert.ok(existsSync(join(s.home, ".cursor", "skills", "iskron", "SKILL.md")));
       assert.equal(asked, true);
     },
     { up: legacy },

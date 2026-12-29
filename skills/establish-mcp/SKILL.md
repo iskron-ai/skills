@@ -22,9 +22,11 @@ description: "Подключение и обслуживание iskron-bridge (
 
 Сервер удалённый; на машину ставится только эта поставка, и она несёт свой транспорт — **мост iskron-bridge** (команда `iskron` в PATH; сам файл — `~/.iskron-bridge/iskron-bridge.mjs`, а в поставке — `scripts/iskron.mjs`). Один бинарь несёт stdio-MCP-мост, сторожей стояния и служебные подкоманды; их перечень и флаги печатает `iskron --help`. Мост держит грант сам (один вход на всю машину) и привязку стояния: только он держит место, слух канала и подпись записей местом — без него записи агента уходят без автора. Прямое подключение сервера коннектором — запасной путь веб-клиента, и называется он всегда с ценой (ниже, «Мост не поднять»).
 
-Мост приходит сам: плагин Claude Code и плагин Codex несут его записью MCP (`claude mcp list` → `plugin:iskron:iskron`; `codex mcp list` → `iskron`, `command node`, `Auth: Unsupported` — так и должно быть, грант у моста свой), в pi его поднимает расширение пакета, в OpenCode — плагин поставки. Все shell-подкоманды (`doctor`, `update`, `prepare`, `use` и др.) и человек, и агент зовут командой `iskron` из PATH; абсолютный путь к файлу моста (`~/.iskron-bridge/iskron-bridge.mjs`) нужен только в статических JSON-конфигах регистрации stdio-MCP.
+Мост приходит сам: плагин Claude Code и плагин Codex несут его записью MCP (`claude mcp list` → `plugin:iskron:iskron`; `codex mcp list` → `iskron`, `command node`, `Auth: Unsupported` — так и должно быть, грант у моста свой), в pi его поднимает расширение пакета, в OpenCode — плагин поставки.
 
 ## Первый ход — doctor
+
+Проверь, есть ли `iskron` в PATH. Если команды нет, во всех примерах (`doctor`, `prepare`, `update` и др.) замени `iskron` на `node ~/.iskron-bridge/iskron-bridge.mjs`, предварительно проверив файл. До первого запуска плагина его может ещё не быть. Тогда возьми полный путь к `skills/establish-mcp/scripts/iskron.mjs` из установленного пакета (у Claude Code и Codex проверь запись MCP) и выполни `node "<полный путь>" doctor`. Нет и пакета — перейди к установке. Вход в браузере выполняет человек из своего терминала или по ссылке плагина.
 
 **Локальный автоподъём агентов (`bb`, `dsh` и др.):** раздел «Оркестратор моста» ниже (Orca не требуется; ручной рецепт только для Orca — `references/orca.md`).
 
@@ -45,7 +47,7 @@ curl -fsSL https://github.com/iskron-ai/skills/releases/latest/download/install.
 curl -fsSL https://github.com/iskron-ai/skills/releases/latest/download/install.sh | sh
 ```
 
-Windows, ключи, где что ложится — `SETUP.md`, шаг 1. Мост уже в доме — то же делает `iskron install`. Руками (`cp`) мост и плагин OpenCode в дом не клади: их кладут и снимают только `install`, `update` и `uninstall`, по своему учёту и со сверкой с выпуском. Для всех shell-подкоманд (`doctor`, `update`, `prepare`, `use` и др.) и человек, и агент зовут команду `iskron` из PATH. Полный путь к файлу моста нужен только в статических JSON-конфигах регистрации stdio-MCP (где у GUI-клиентов может не быть пользовательского PATH) — регистрируй его в **пользовательском** конфиге харнеса, не проектном, ни `iskron`, ни путь внутрь версионированной установки в конфиг не пиши:
+Windows, ключи и ветки клиентов — [подробный справочник к SETUP.md](https://github.com/iskron-ai/skills/blob/main/SETUP-DETAILS.md). Мост уже в доме — то же делает `iskron install`. Руками мост и плагин OpenCode в дом не клади: их кладут и снимают только `install`, `update` и `uninstall`. В статическом JSON регистрации stdio-MCP укажи абсолютный путь к домашнему мосту в **пользовательском** конфиге харнеса. Путь внутрь версионированной установки годится лишь для разового запуска:
 
 ```sh
 claude mcp add --scope user iskron-bridge -- node ~/.iskron-bridge/iskron-bridge.mjs     # Claude Code без плагина

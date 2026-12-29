@@ -119,7 +119,7 @@ test("raise: without a matching launcher, harness, model or checkout nothing is 
     invite(3, { ...GOOD, harness: "claude" }),
     invite(4, { ...GOOD, model: "other/model" }),
     invite(5, GOOD, "github.com/probe/unmapped"),
-    invite(6, GOOD, null),
+    invite(6, GOOD, " "),
     invite(7, { ...GOOD, harness: "" }),
   ]);
   const r = await o.step();
@@ -542,11 +542,39 @@ test("raise: a home raises its role even when the call names no repository", asy
   );
 });
 
-test("raise: a call with no repository and no home is still no_checkout", async (t) => {
-  const o = await leading(t);
+test("raise: no repository or home registers a temporary folder with Orca", async (t) => {
+  const o = await leading(t, {
+    env: {
+      FAKE_ORCA_REQUIRE_FOLDER: "1",
+      FAKE_ORCA_TREE_UNSEEN: "1",
+      ISKRON_ORCA_TREE_WAIT_MS: "0",
+    },
+  });
+  await o.queue([invite(9, GOOD, null)]);
+  const plan = await cli(o.dir, ["step", "--dry-run"]);
+  assert.match(plan.out, /\/tmp\/iskron-/, plan.out);
+  const first = await o.step();
+  const path = o.runs()[`${REALM}|${ROOM}|9`].worktree;
+  assert.ok(path.startsWith(join(realpathSync("/tmp"), "iskron-")));
+  t.after(() => rmSync(path, { recursive: true, force: true }));
+  assert.match(first.out, /orca_tree_unseen, retry/, first.out);
+  const registration = join(o.dir, "orca.log.folder");
+  assert.equal(readFileSync(registration, "utf8"), path);
+  rmSync(registration);
+  await o.queue([]);
+  const r = await o.step();
+  assert.match(r.out, /invite 9: launched/, r.out);
+  assert.ok(o.launches()[0].includes(`path:${path}`));
+});
+
+test("raise: Orca folder refusal removes the temporary directory before launch", async (t) => {
+  const o = await leading(t, { env: { FAKE_ORCA_FOLDER_REFUSED: "1" } });
   await o.queue([invite(9, GOOD, null)]);
   const r = await o.step();
-  assert.match(r.out, /invite 9: no_checkout/, r.out);
+  const run = o.runs()[`${REALM}|${ROOM}|9`];
+  assert.match(r.out, /orca_folder_unavailable/, r.out);
+  assert.equal(run.tree.state, "removed");
+  assert.equal(existsSync(run.worktree), false);
   assert.equal(o.launches().length, 0);
 });
 

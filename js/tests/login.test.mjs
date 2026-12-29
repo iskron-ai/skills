@@ -27,8 +27,18 @@ async function setup(t, opts = {}) {
   /** One run of the command; next() — its next --json event, end — its exit. */
   const login = (...args) => {
     const env = { ...process.env };
+    const agentPty = args[0] === "test-agent-pty";
+    if (agentPty) {
+      args.shift();
+      env.OPENCODE_SESSION_ID = "test-session";
+    }
     for (const k of ["ISKRON_BRIDGE_URL", "ISKRON_BRIDGE_TOKEN"]) delete env[k];
     const argv = [BRIDGE, "login", "--no-browser", "--auth-dir", dir, "--lang", "en", ...args];
+    if (agentPty)
+      argv.unshift(
+        "--import",
+        "data:text/javascript,process.stdin.isTTY=process.stdout.isTTY=true",
+      );
     const p = spawn(NODE, argv, { env, stdio: ["ignore", "pipe", "pipe"] });
     procs.push(p);
     let out = "";
@@ -60,6 +70,14 @@ async function setup(t, opts = {}) {
   return { fake, dir, login, store };
 }
 const click = async (url) => (await fetch(url, { redirect: "follow" })).text();
+
+test("login: agent PTY gives the person the command without starting a flow", async (t) => {
+  const m = await setup(t);
+  const result = await m.login("test-agent-pty").end;
+  assert.equal(result.code, 3, result.out + result.err);
+  assert.ok(result.err.includes(`node ${JSON.stringify(BRIDGE)} login`), result.err);
+  assert.doesNotMatch(result.out, /127\.0\.0\.1/);
+});
 
 test("login --json: the link, the person's click, done; the next run is already in", async (t) => {
   const m = await setup(t);

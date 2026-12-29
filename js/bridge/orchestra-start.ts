@@ -9,6 +9,7 @@ import { refuseRun } from "./orchestra-relaunch-refuse.ts";
 import { runBriefMode } from "./orchestra-run-mode.ts";
 import { type Run, writeRuns } from "./orchestra-runs.ts";
 import { type Take } from "./orchestra-take.ts";
+import { prepareTemporary } from "./orchestra-temporary.ts";
 import { prepareTree } from "./orchestra-tree.ts";
 import { unlaunched } from "./orchestra-unlaunched.ts";
 
@@ -77,7 +78,10 @@ export async function startRun(
   runs[key] = run;
   let treeWhy: string | null;
   try {
-    treeWhy = await prepareTree(authDir, runs, key, worktree);
+    treeWhy =
+      !home && !repository
+        ? prepareTemporary(authDir, runs, key)
+        : await prepareTree(authDir, runs, key, worktree);
   } catch {
     treeWhy = "tree_prepare_unverified";
   }

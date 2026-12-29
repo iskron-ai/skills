@@ -456,7 +456,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.47.0";
+var VERSION = "8.48.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -6208,6 +6208,11 @@ var entryOf2 = (e) => ({
   } : {}
 });
 
+// js/opencode/shared-server.ts
+function sharedServer(argv = process.argv) {
+  return argv.includes("serve") && argv.includes("--service");
+}
+
 // js/opencode/marker.ts
 var ownSeat = (p) => p?.name && p.realm && p.karta ? { realm: p.realm, karta: String(p.karta), name: p.name } : null;
 var PREFIX2 = "opencode-lost";
@@ -6216,8 +6221,9 @@ var START_SLACK_MS = 1e3;
 var hash = (s) => createHash5("sha256").update(s).digest("hex").slice(0, 12);
 var tagOf = (home) => home ? hash(`${home.directory}\0${home.workspace ?? ""}`) : "any";
 var tagIn = (f) => /^opencode-lost\.@([^.]+)\./.exec(f)?.[1] ?? null;
+var markerPid = (f) => Number(/\.(\d+)\.[^.]+\.json$/.exec(f)?.[1]);
 var otherLive = (f, path2) => {
-  const pid = Number(/\.(\d+)\.[^.]+\.json$/.exec(f)?.[1]);
+  const pid = markerPid(f);
   if (!pid || pid === process.pid) return false;
   const started = processStart(pid);
   if (started === null) return false;
@@ -6296,12 +6302,15 @@ function takeLostMarker(authDir2, home) {
     return null;
   }
   const mine = tagOf(home);
+  const bb = process.env.BB_THREAD_ID?.trim() && !process.env.OPENCODE_SESSION_ID?.trim() && !sharedServer();
+  const previous = /* @__PURE__ */ new Set();
   const read5 = [];
   for (const f of files) {
     const tag = tagIn(f);
     if (tag !== null && tag !== mine) continue;
     if (otherLive(f, join16(authDir2, f))) continue;
     const lost = readOwn(join16(authDir2, f), tag, home);
+    if (lost && bb && markerPid(f) !== process.pid) previous.add(lost);
     if (lost) read5.push({ tagged: tag !== null, lost });
   }
   const eraOf2 = (e, lost) => e.stoodAt ?? (Date.parse(lost.at) || 0);
@@ -6318,13 +6327,15 @@ function takeLostMarker(authDir2, home) {
   }
   for (const { e, lost } of best.values()) {
     if (lost.at > at4) at4 = lost.at;
-    entries2.push(entryOf2(e));
+    const entry = entryOf2(e);
+    if (previous.has(lost) && !entry.child && !entry.moved) entry.waitForTurn = true;
+    entries2.push(entry);
   }
   if (!entries2.length) return null;
   const when = new Date(at4);
   const hhmm = Number.isNaN(when.getTime()) ? at4 : when.toTimeString().slice(0, 5);
   const word2 = (of) => {
-    const where = of.filter((e) => !e.child && !e.moved).map((e) => e.key ?? e.dir ?? e.session).join(", ");
+    const where = of.filter((e) => !e.child && !e.moved && !e.waitForTurn).map((e) => e.key ?? e.dir ?? e.session).join(", ");
     return where ? words(OPENCODE_KEEP).lostWord(hhmm, where) : null;
   };
   return {
@@ -7615,7 +7626,8 @@ var runIdentity = (r) => JSON.stringify([
     r.tree.commonDir,
     r.tree.baseOID,
     r.tree.identity,
-    r.tree.incarnation
+    r.tree.incarnation,
+    ...r.tree.temporary ? [r.tree.temporary] : []
   ] : void 0,
   r.exec ? [r.karta, r.launcher, r.model, r.repository, r.worktree, r.exec.server, r.exec.model] : void 0
 ]);
@@ -9854,6 +9866,10 @@ var Door = class {
   /** The socket at the path is this door's, not one a successor laid over it. */
   get ownsSocket() {
     return !!this.stamps.sock && stampOf(this.socketPath) === this.stamps.sock;
+  }
+  get superseded() {
+    const now2 = stampOf(keyFilePathOf(this.authDir, this.key));
+    return !!this.stamps.key && !!now2 && now2 !== this.stamps.key;
   }
   push(raw, frame) {
     this.ring.push({ raw, frame });
@@ -13311,6 +13327,41 @@ var RELEASES_PAGE_URL = process.env[envName("BRIDGE_RELEASES_PAGE_URL")]?.trim()
 var RAW_URL = process.env[envName("BRIDGE_RAW_URL")]?.trim() || `https://raw.githubusercontent.com/${SKILL_SET}`;
 var TAG_TTL_MS = 60 * 60 * 1e3;
 
+// js/shared/regex.ts
+var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// js/cli/installnames.ts
+var PRODUCT_PATTERN = escapeRe(PRODUCT);
+var PRODUCT_RE = new RegExp(PRODUCT_PATTERN);
+var PLUGIN_KEY_RE = new RegExp(`^${escapeRe(PLUGIN_NAME)}@`);
+var BRIDGE_FILE_RE = new RegExp(escapeRe(BRIDGE_FILE));
+
+// js/cli/satform.ts
+var P2 = PRODUCT_PATTERN;
+var HOME_DIR_RE = new RegExp(escapeRe(HOME_DIR));
+var EVAL_PATH_RE = new RegExp(`['"\`]([^'"\`]*${P2}[^'"\`]*\\.mjs)['"\`]`);
+var SHELL_PATH_RE = new RegExp(
+  `"([^"]*${P2}[^"]*\\.mjs)"|'([^']*${P2}[^']*\\.mjs)'|(\\S*${P2}\\S*\\.mjs)`
+);
+var ARG_PATH_RE = new RegExp(`${P2}[^\\\\/]*\\.mjs$`, "i");
+
+// js/cli/satprobe.ts
+var PROBE_MS = Number(process.env[envName("DOCTOR_PROBE_MS")]) || 3e4;
+
+// js/cli/subagents.ts
+var PLATFORM_ENV = envName("DOCTOR_PLATFORM");
+var BRIDGE_RE = new RegExp(
+  `${escapeRe(BRIDGE_NAME)}|(^|[\\\\/"'\\s])${PRODUCT_PATTERN}[^\\\\/"'\\s]*\\.mjs`
+);
+var TEMPLATE_PARENTS = [
+  `mcp__${BRIDGE_NAME}`,
+  `mcp__plugin_${PLUGIN_NAME}_${PRODUCT}`,
+  `mcp__${PRODUCT}`
+];
+
+// js/cli/clientprograms.ts
+var APPS_ENV = envName("DOCTOR_APPS");
+
 // js/bridge/skillrefresh.ts
 var S10 = scoped(() => ({ refreshing: null }));
 
@@ -13362,7 +13413,7 @@ function headers() {
   if (token) h.authorization = `Bearer ${token}`;
   return h;
 }
-var P2 = scoped(() => ({ timer: null, step: 0 }));
+var P3 = scoped(() => ({ timer: null, step: 0 }));
 
 // js/bridge/spool.ts
 import { appendFileSync as appendFileSync4, mkdirSync as mkdirSync18, readFileSync as readFileSync28, unlinkSync as unlinkSync14 } from "node:fs";
@@ -13477,7 +13528,7 @@ var ORCHESTRA_SESSION_ID = randomUUID5();
 var FRESHEN_MS = Number(process.env[envName("HOLD_FRESHEN_MS")]) || HOLD_RECORD_MAX_AGE_MS / 12;
 
 // js/bridge/pauserecord.ts
-var P3 = scoped(() => ({
+var P4 = scoped(() => ({
   kind: null,
   /** the pause answer for a repeated request (already paused, seat released) */
   answer: null,
@@ -13488,14 +13539,14 @@ var P3 = scoped(() => ({
   write: null,
   connect: null
 }));
-var suspended = () => P3.kind !== null;
+var suspended = () => P4.kind !== null;
 
 // js/bridge/latehold.ts
 function holdLate(seat2, url, statusUrl2) {
   const key3 = keyOf(seat2.realm, seat2.karta, seat2.name ?? "");
   if (suspended()) {
-    P3.turned = { url, statusUrl: statusUrl2 };
-    P3.write?.();
+    P4.turned = { url, statusUrl: statusUrl2 };
+    P4.write?.();
   } else {
     const was = readHoldRecord(key3, true);
     writeHoldRecord(key3, {
@@ -13524,9 +13575,6 @@ var kept4 = scoped(() => ({ api: null }));
 // js/bridge/satellite.ts
 var SATELLITE_TTL_S = Number(process.env[envName("BRIDGE_SATELLITE_TTL")]) || 300;
 var claims = scoped(() => /* @__PURE__ */ new Set());
-
-// js/shared/regex.ts
-var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // js/bridge/moment.ts
 var WRITE_TOOL = new RegExp(`^${escapeRe(TOOL_PREFIX)}(add_[a-z_]+|batch)$`);
@@ -15530,7 +15578,7 @@ function createKeeper(doors3) {
       const seen2 = /* @__PURE__ */ new Set();
       for (const e of entries2) {
         if (stopped) break;
-        if (e.child || !e.session || seen2.has(e.session)) continue;
+        if (e.child || e.waitForTurn || !e.session || seen2.has(e.session)) continue;
         seen2.add(e.session);
         if (doors3.ended(e.session) || !await doors3.exists(e.session) || doors3.ended(e.session))
           continue;
@@ -17727,14 +17775,9 @@ async function inSlot(slot2, call2) {
   }
 }
 
-// js/opencode/shared-server.ts
-function sharedServer(argv = process.argv) {
-  return argv.includes("serve") && argv.includes("--service");
-}
-
 // js/opencode/spawnslot.ts
 function createSpawnSlot(d) {
-  const P4 = words(PLUGIN);
+  const P5 = words(PLUGIN);
   const W11 = words(OPENCODE);
   const shared = sharedServer();
   return function spawn4(args = []) {
@@ -17753,7 +17796,7 @@ function createSpawnSlot(d) {
     };
     slot2.bridge = new Bridge(
       d.path,
-      (line) => d.say(P4.bridgeLine(line), "info"),
+      (line) => d.say(P5.bridgeLine(line), "info"),
       (method2, params) => {
         if (method2 === "notifications/tools/list_changed") return d.relist(slot2);
         if (method2 !== "notifications/message" || params?.logger !== LOGGERS.channel) return;
@@ -17830,15 +17873,15 @@ async function setupTools(ctx, say, onChannel, rootOf, flushUsage2 = async () =>
 }, closed = () => false, halted = async () => null, launchBasis2 = () => void 0, claiming = () => false, verifyClaim = () => {
 }, evidenceFor = () => void 0) {
   const W11 = words(OPENCODE);
-  const P4 = words(PLUGIN);
+  const P5 = words(PLUGIN);
   const found = findBridge();
   if (!found.path) {
-    say(P4.noBridge(found.tried.join(", ")), "error");
+    say(P5.noBridge(found.tried.join(", ")), "error");
     return idleHalf();
   }
   const path2 = found.path;
   const builds = buildsLine(path2, import.meta.url);
-  const profile = bbProfile(homeOf(ctx)?.directory, (m) => say(P4.profileUnread(m), "warning"));
+  const profile = bbProfile(homeOf(ctx)?.directory, (m) => say(P5.profileUnread(m), "warning"));
   const hostEnv = { ...await hostEnvOf(ctx), ...profileEnv(profile) };
   await wireNotes(ctx);
   const slots = new OwnedSlots();
@@ -18545,7 +18588,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
 }, opening = async () => {
 }, delayed = () => false) {
   const W11 = words(OPENCODE);
-  const P4 = words(PLUGIN);
+  const P5 = words(PLUGIN);
   setSectionsLayout(!!process.env.BB_THREAD_ID?.trim());
   const unshare = shareLineage(parents);
   const halts = createHalts(
@@ -18805,8 +18848,8 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
       handRiders(own, put, noteOwn);
     },
     stopWord(session2) {
-      const word2 = halts.wordOf(session2, P4.stoppedAny());
-      return word2 === null ? null : markFrame(P4.stoppedTurn(word2));
+      const word2 = halts.wordOf(session2, P5.stoppedAny());
+      return word2 === null ? null : markFrame(P5.stoppedTurn(word2));
     },
     onEvent(session2, params, child = false) {
       const ev = params?.data;
@@ -18830,7 +18873,7 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
           carryGraphReceipt(frame, ev.seen, authDir());
           if (frame?.type === "hello") {
             pile(session2, child, frame);
-            return say(P4.listening(), "info");
+            return say(P5.listening(), "info");
           }
           if (frame?.type === "status" || frame?.type === "life_check" || isLifeCheck(frame))
             return;
@@ -18860,10 +18903,10 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
         }
         // A child's bridge word goes only to it (child): it is not the root's (#6625).
         case "dead":
-          loud(session2, P4.dead(String(ev.code)), child);
+          loud(session2, P5.dead(String(ev.code)), child);
           return;
         case "stopped":
-          stopped(session2, P4.stopped(ev.text ?? ""), child, ev);
+          stopped(session2, P5.stopped(ev.text ?? ""), child, ev);
           return;
         case "stale":
           return batch(session2, child, ev, W11.staleBatch());
@@ -18897,13 +18940,13 @@ function setupChannel(ctx, say, freshestRoot, parents = /* @__PURE__ */ new Map(
           say(W11.released(ev.key ?? "", ev.text ?? ""), "warning");
           return;
         case "evicted":
-          loud(session2, P4.evicted(String(ev.code)), child);
+          loud(session2, P5.evicted(String(ev.code)), child);
           return;
         case "alive":
-          loud(session2, P4.alive(ev.version ?? ""), child);
+          loud(session2, P5.alive(ev.version ?? ""), child);
           return;
         case "note":
-          if (ev.text) say(P4.note(ev.text), "warning");
+          if (ev.text) say(P5.note(ev.text), "warning");
           return;
         default:
           return;
@@ -19838,7 +19881,7 @@ function graphOfSlot(value, joins) {
 }
 
 // js/shared/cover.ts
-function formOf2(pairs, cover = COVER) {
+function formOf3(pairs, cover = COVER) {
   const W11 = words(ROOT_SEAT);
   const listed = (keys2) => keys2.map((k) => `'${k}'`).join(", ");
   const found = formsIn(pairs, cover);
@@ -19872,7 +19915,7 @@ function seatOfBlock(block, cover = COVER, flatKeys = false) {
 }
 function seatOfPairs(pairs, cover = COVER) {
   const W11 = words(ROOT_SEAT);
-  const of = formOf2(pairs, cover);
+  const of = formOf3(pairs, cover);
   if ("why" in of) return of;
   const keys2 = of.form;
   const graph = pairs.get(keys2.graph)?.trim();
@@ -19928,7 +19971,7 @@ function contractOf(text5, cover = COVER) {
     );
   });
   if (pairs) {
-    const form = formOf2(pairs, cover);
+    const form = formOf3(pairs, cover);
     const count = Object.values(cover.forms).filter(
       (f) => pairs.has(f.graph) || pairs.has(f.role)
     ).length;
@@ -20010,8 +20053,15 @@ import { spawn as spawn3 } from "node:child_process";
 import { closeSync as closeSync3, existsSync as existsSync11, openSync as openSync3, readSync, statSync as statSync14 } from "node:fs";
 import { homedir as homedir12 } from "node:os";
 import { basename as basename8, join as join40 } from "node:path";
+
+// js/shared/orchestra-folder.ts
+var ORCHESTRA_WORKTREE_RE = new RegExp(
+  String.raw`(?:^|[/\\])(?:\.worktrees[/\\]orchestra-[^/\\]+|${RUNTIME_PREFIX}-[a-f0-9-]{36})(?:[/\\]|$)`,
+  "i"
+);
+
+// js/shared/memory-hook-spawn.ts
 var defaultAuthDir4 = () => envOf(envName("BRIDGE_AUTH_DIR"))?.trim() || join40(homedir12(), HOME_DIR);
-var ORCHESTRA_WORKTREE_RE = /(?:^|[/\\])\.worktrees[/\\]orchestra-[^/\\]+(?:[/\\]|$)/i;
 var STAND_TOOL3 = tool("stand");
 function readBytesAt(path2, start, len) {
   const buf = Buffer.alloc(len);

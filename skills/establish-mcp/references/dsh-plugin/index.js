@@ -450,7 +450,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.47.0";
+var VERSION = "8.48.0";
 
 // js/delivery/words/absorb.ts
 var ABSORB = {
@@ -5800,7 +5800,8 @@ var runIdentity = (r) => JSON.stringify([
     r.tree.commonDir,
     r.tree.baseOID,
     r.tree.identity,
-    r.tree.incarnation
+    r.tree.incarnation,
+    ...r.tree.temporary ? [r.tree.temporary] : []
   ] : void 0,
   r.exec ? [r.karta, r.launcher, r.model, r.repository, r.worktree, r.exec.server, r.exec.model] : void 0
 ]);
@@ -8059,6 +8060,10 @@ var Door = class {
   /** The socket at the path is this door's, not one a successor laid over it. */
   get ownsSocket() {
     return !!this.stamps.sock && stampOf2(this.socketPath) === this.stamps.sock;
+  }
+  get superseded() {
+    const now2 = stampOf2(keyFilePathOf(this.authDir, this.key));
+    return !!this.stamps.key && !!now2 && now2 !== this.stamps.key;
   }
   push(raw, frame) {
     this.ring.push({ raw, frame });
@@ -11467,6 +11472,41 @@ var RELEASES_PAGE_URL = process.env[envName("BRIDGE_RELEASES_PAGE_URL")]?.trim()
 var RAW_URL = process.env[envName("BRIDGE_RAW_URL")]?.trim() || `https://raw.githubusercontent.com/${SKILL_SET}`;
 var TAG_TTL_MS = 60 * 60 * 1e3;
 
+// js/shared/regex.ts
+var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// js/cli/installnames.ts
+var PRODUCT_PATTERN = escapeRe(PRODUCT);
+var PRODUCT_RE = new RegExp(PRODUCT_PATTERN);
+var PLUGIN_KEY_RE = new RegExp(`^${escapeRe(PLUGIN_NAME)}@`);
+var BRIDGE_FILE_RE = new RegExp(escapeRe(BRIDGE_FILE));
+
+// js/cli/satform.ts
+var P2 = PRODUCT_PATTERN;
+var HOME_DIR_RE = new RegExp(escapeRe(HOME_DIR));
+var EVAL_PATH_RE = new RegExp(`['"\`]([^'"\`]*${P2}[^'"\`]*\\.mjs)['"\`]`);
+var SHELL_PATH_RE = new RegExp(
+  `"([^"]*${P2}[^"]*\\.mjs)"|'([^']*${P2}[^']*\\.mjs)'|(\\S*${P2}\\S*\\.mjs)`
+);
+var ARG_PATH_RE = new RegExp(`${P2}[^\\\\/]*\\.mjs$`, "i");
+
+// js/cli/satprobe.ts
+var PROBE_MS = Number(process.env[envName("DOCTOR_PROBE_MS")]) || 3e4;
+
+// js/cli/subagents.ts
+var PLATFORM_ENV = envName("DOCTOR_PLATFORM");
+var BRIDGE_RE = new RegExp(
+  `${escapeRe(BRIDGE_NAME)}|(^|[\\\\/"'\\s])${PRODUCT_PATTERN}[^\\\\/"'\\s]*\\.mjs`
+);
+var TEMPLATE_PARENTS = [
+  `mcp__${BRIDGE_NAME}`,
+  `mcp__plugin_${PLUGIN_NAME}_${PRODUCT}`,
+  `mcp__${PRODUCT}`
+];
+
+// js/cli/clientprograms.ts
+var APPS_ENV = envName("DOCTOR_APPS");
+
 // js/bridge/skillrefresh.ts
 var S10 = scoped(() => ({ refreshing: null }));
 
@@ -11518,7 +11558,7 @@ function headers() {
   if (token) h.authorization = `Bearer ${token}`;
   return h;
 }
-var P2 = scoped(() => ({ timer: null, step: 0 }));
+var P3 = scoped(() => ({ timer: null, step: 0 }));
 
 // js/bridge/spool.ts
 import { appendFileSync as appendFileSync4, mkdirSync as mkdirSync14, readFileSync as readFileSync24, unlinkSync as unlinkSync12 } from "node:fs";
@@ -11633,7 +11673,7 @@ var ORCHESTRA_SESSION_ID = randomUUID4();
 var FRESHEN_MS = Number(process.env[envName("HOLD_FRESHEN_MS")]) || HOLD_RECORD_MAX_AGE_MS / 12;
 
 // js/bridge/pauserecord.ts
-var P3 = scoped(() => ({
+var P4 = scoped(() => ({
   kind: null,
   /** the pause answer for a repeated request (already paused, seat released) */
   answer: null,
@@ -11644,14 +11684,14 @@ var P3 = scoped(() => ({
   write: null,
   connect: null
 }));
-var suspended = () => P3.kind !== null;
+var suspended = () => P4.kind !== null;
 
 // js/bridge/latehold.ts
 function holdLate(seat2, url, statusUrl2) {
   const key3 = keyOf(seat2.realm, seat2.karta, seat2.name ?? "");
   if (suspended()) {
-    P3.turned = { url, statusUrl: statusUrl2 };
-    P3.write?.();
+    P4.turned = { url, statusUrl: statusUrl2 };
+    P4.write?.();
   } else {
     const was = readHoldRecord(key3, true);
     writeHoldRecord(key3, {
@@ -11680,9 +11720,6 @@ var kept4 = scoped(() => ({ api: null }));
 // js/bridge/satellite.ts
 var SATELLITE_TTL_S = Number(process.env[envName("BRIDGE_SATELLITE_TTL")]) || 300;
 var claims = scoped(() => /* @__PURE__ */ new Set());
-
-// js/shared/regex.ts
-var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // js/bridge/moment.ts
 var WRITE_TOOL = new RegExp(`^${escapeRe(TOOL_PREFIX)}(add_[a-z_]+|batch)$`);
@@ -13434,7 +13471,7 @@ function graphOfSlot(value, joins) {
 }
 
 // js/shared/cover.ts
-function formOf2(pairs, cover = COVER) {
+function formOf3(pairs, cover = COVER) {
   const W9 = words(ROOT_SEAT);
   const listed = (keys) => keys.map((k) => `'${k}'`).join(", ");
   const found = formsIn(pairs, cover);
@@ -13468,7 +13505,7 @@ function seatOfBlock(block, cover = COVER, flatKeys = false) {
 }
 function seatOfPairs(pairs, cover = COVER) {
   const W9 = words(ROOT_SEAT);
-  const of = formOf2(pairs, cover);
+  const of = formOf3(pairs, cover);
   if ("why" in of) return of;
   const keys = of.form;
   const graph = pairs.get(keys.graph)?.trim();
@@ -13696,7 +13733,7 @@ function contractOf(text5, cover = COVER) {
     );
   });
   if (pairs) {
-    const form = formOf2(pairs, cover);
+    const form = formOf3(pairs, cover);
     const count = Object.values(cover.forms).filter(
       (f) => pairs.has(f.graph) || pairs.has(f.role)
     ).length;

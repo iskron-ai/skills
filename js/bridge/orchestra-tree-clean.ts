@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { seatHeldLive } from "./orchestra-bb-idle.ts";
 import { readRuns, type Run, runIdentity, writeRuns } from "./orchestra-runs.ts";
+import { removeTemporary } from "./orchestra-temporary.ts";
 import { evictReproducibleBuildCaches } from "./orchestra-tree-caches.ts";
 import {
   directory,
@@ -61,6 +62,10 @@ export async function cleanupTree(
     return why;
   };
   if (!current()) return "tree_superseded";
+  if (t.temporary) {
+    const why = removeTemporary(authDir, runs, key);
+    return why ? retain(why) : null;
+  }
   if (platform === "win32") return retain("tree_clean_win32_unverified");
   if (
     !t.identity ||

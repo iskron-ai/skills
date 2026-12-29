@@ -268,7 +268,7 @@ test("a code outside the door's alphabet is named in it", async (t) => {
       }),
     ],
   });
-  await o.queue([invite(3, GOOD, null)]);
+  await o.queue([invite(3, GOOD, " ")]);
   const r = await o.step();
   assert.match(r.out, /invite 3: clone_refused \(no_repository\)/, r.out);
   assert.deepEqual(

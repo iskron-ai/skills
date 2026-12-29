@@ -4,6 +4,7 @@ import { SPAWNED_FOR_ENV } from "../delivery/index.ts";
 import { type Answer } from "../shared/api/door.ts";
 import { listRealms, type RealmsPage } from "../shared/api/graph.ts";
 import { resolveMindListedRealm } from "../shared/mindslice.ts";
+import { ORCHESTRA_WORKTREE_RE } from "../shared/orchestra-folder.ts";
 import { envOf, sessionCwd } from "../shared/scope.ts";
 import { ensureAuth } from "./auth.ts";
 import { realmList } from "./call.ts";
@@ -18,8 +19,6 @@ import { loadStore } from "./store.ts";
 import { usableTokens } from "./tokens.ts";
 
 export type ActorTier = "root" | "subagent" | "spawned_worker";
-
-const ORCHESTRA_WORKTREE_RE = /(?:^|[/\\])\.worktrees[/\\]orchestra-[^/\\]+(?:[/\\]|$)/i;
 
 export const isOrchestraWorktree = (dir?: string): boolean =>
   Boolean(dir && ORCHESTRA_WORKTREE_RE.test(dir));

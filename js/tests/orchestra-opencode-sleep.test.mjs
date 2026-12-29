@@ -227,6 +227,16 @@ test("a dormant exec run whose server is gone: one raise of opencode --session o
   assert.equal(raises(f.root).length, 1);
 });
 
+test("a dormant exec run cannot restart in an unverified temporary folder", async (t) => {
+  const f = await sleepingExec(t, await goneUrl());
+  const runs = readRuns(f.dir);
+  runs.own.tree.temporary = { dev: "1", ino: "2", birth: "3" };
+  writeRuns(f.dir, runs);
+  await stepDormant(f.dir, f.base, "token", runs, { own: new Map() });
+  assert.deepEqual(raises(f.root), []);
+  assert.equal(runs.own.why, "dormant_wake_tree_identity_unverified");
+});
+
 test("a dormant exec run whose raise fails ends without return", async (t) => {
   const f = await sleepingExec(t, await goneUrl(), { createUnknown: true });
   const runs = readRuns(f.dir);

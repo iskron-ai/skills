@@ -1,5 +1,24 @@
 # Changelog
 
+## [8.48.0](https://github.com/iskron-ai/skills/compare/v8.47.1...v8.48.0) (2026-12-28)
+
+
+### Features
+
+* **bridge:** isolate repository-free invitations in temporary folders ([#1227](https://github.com/iskron-ai/skills/issues/1227)) ([b748863](https://github.com/iskron-ai/skills/commit/b74886311466758d882196186270485dc4bc1e1d))
+
+
+### Bug Fixes
+
+* упростить установку и первое подключение папки ([#1226](https://github.com/iskron-ai/skills/issues/1226)) ([d8e2b67](https://github.com/iskron-ai/skills/commit/d8e2b677594baffe9cf67200346633c6f570f18b))
+
+## [8.47.1](https://github.com/iskron-ai/skills/compare/v8.47.0...v8.47.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **bridge:** preserve live BB threads when the seat changes hands ([#1224](https://github.com/iskron-ai/skills/issues/1224)) ([0a68ff0](https://github.com/iskron-ai/skills/commit/0a68ff05cc9dfd0df8305e3be455a90b18b96b8a))
+
 ## [8.47.0](https://github.com/iskron-ai/skills/compare/v8.46.4...v8.47.0) (2026-12-28)
 
 

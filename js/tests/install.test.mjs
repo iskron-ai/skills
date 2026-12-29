@@ -132,6 +132,20 @@ scene("--plan names every place and writes nothing", async (s) => {
     assert.ok(file.startsWith(own) || plan.some((e) => file.startsWith(e.path)), file);
 });
 
+scene("--plan discovers Antigravity before first run without creating its config", async (s) => {
+  const env = { ISKRON_DOCTOR_APPS: s.home };
+  mkdirSync(s.at("Antigravity.app"));
+  const got = await s.install(["--plan"], { env });
+  const skills = s.at(".gemini", "config", "skills");
+  assert.ok(
+    got.events().some((e) => e.event === "plan" && e.path === skills),
+    got.all,
+  );
+  assert.equal(existsSync(s.at(".gemini")), false);
+  assert.equal((await s.install([], { env })).code, 0);
+  assert.ok(existsSync(join(skills, "iskron", "SKILL.md")));
+});
+
 scene("--plan is refused as the installation is, and a home without it is whole", async (s) => {
   const got = await s.install(["--plan"], { file: s.file("dev", DEV) });
   assert.deepEqual([got.code, ...last(got)], [1, "failed", "dev_build"]);
