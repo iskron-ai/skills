@@ -100,11 +100,14 @@ async function frontDoor(targetUrl) {
       try {
         method = JSON.parse(body.toString()).method ?? null;
       } catch {}
-      door.knocks.push(method);
-      door.session.push(!!req.headers["mcp-session-id"]);
+      // The service build's version (#15413) is asked beside /mcp: the same front line answers it,
+      // down or open, but it is no knock on the transport — neither counted nor dropped here.
+      const beside = req.url !== target.pathname;
+      if (!beside) door.knocks.push(method);
+      if (!beside) door.session.push(!!req.headers["mcp-session-id"]);
       // So many knocks are read and their connection closed without an answer — an idle
       // keep-alive the server closed (#6630); then the door is open again for whoever knocks.
-      if (door.mode === "drop") {
+      if (door.mode === "drop" && !beside) {
         if (--door.drops <= 0) door.mode = "open";
         return res.destroy();
       }
@@ -124,7 +127,7 @@ async function frontDoor(targetUrl) {
       if (door.mode === "gone" && req.headers["mcp-session-id"])
         return json(404, { error: "unknown_session" });
       const up = httpRequest(
-        target,
+        new URL(req.url, target),
         { method: req.method, headers: { ...req.headers, host: target.host } },
         (r) => {
           res.writeHead(r.statusCode, r.headers);

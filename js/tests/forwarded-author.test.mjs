@@ -12,7 +12,7 @@ import { batchLine, foldAsides, frameToText } from "../shared/frame-text.ts";
 import { setLang } from "../shared/lang.ts";
 import { roomKind } from "../shared/room-kinds.ts";
 import { sample as raw, SAMPLE_LINE } from "./forward-samples.mjs";
-import { ME, ME_ID } from "./room-frames.mjs";
+import { ME, ME_SEAT } from "./room-frames.mjs";
 
 process.env.ISKRON_STANDING_PART = "forwarded"; // свод не регистрирует своих проб в этой части
 const { connected, runClient, sendRoom, waitFor } = await import("./standing.suite.mjs");
@@ -20,7 +20,7 @@ const { connected, runClient, sendRoom, waitFor } = await import("./standing.sui
 const SEAT = "@alari:companion";
 const FORWARDED = /слово от @alari \(человек\), переслано через @alari:companion/;
 const HEAD =
-  '№31 (realm="@alari/nks-dev") «…» [14] слово от @alari (человек), переслано через @alari:companion';
+  '№31 (realm="r5") «…» [14] слово от @alari (человек), переслано через @alari:companion';
 
 /**
  * Образец кадра, адресованный месту кадра: образец даёт `to` «при адресате» (#48 [347]),
@@ -29,7 +29,7 @@ const HEAD =
 const sample = (change = () => {}) =>
   raw((f) => {
     change(f);
-    if (f.line?.fields) f.line.fields.to ??= { id: f.to_standing_id, standing: f.to_standing };
+    if (f.line?.fields) f.line.fields.to ??= { ...f.to, standing: f.to_standing };
   });
 
 const head = (frame) => frameToText(frame, "").split("\n")[0];
@@ -61,14 +61,13 @@ test("handle null keeps the sign: the role name, else a person without a handle 
   const bare = sample((f) => {
     const s = f.line.fields.on_behalf_of;
     s.person.handle = null;
-    delete s.karta;
     delete s.seq;
     delete s.name;
   });
   assert.match(head(bare), /слово от человека без хэндла, переслано через @alari:companion$/);
   for (const f of [withRole, bare]) assert.doesNotMatch(head(f), /слово от @alari:companion/);
   const bareOwn = sample((f) => {
-    f.line.fields.on_behalf_of = { person: { id: "<uuid учётки человека>", handle: null } };
+    f.line.fields.on_behalf_of = { person: { user_seq: 41, handle: null } };
     delete f.line.fields.relays_word;
   });
   assert.match(head(bareOwn), /слово от @alari:companion за человека без хэндла$/);
@@ -82,7 +81,7 @@ test("without relays_word the companion stays the author, on the person's behalf
       f.event_kind = "room.answer";
       f.kind = "answer";
       Object.assign(f.line, { kind: "answer", refers_to: 101, done: "Да" });
-      f.line.fields = { to: { id: f.to_standing_id, standing: f.to_standing } };
+      f.line.fields = { to: { ...f.to, standing: f.to_standing } };
       f.line.fields.on_behalf_of = structuredClone(SAMPLE_LINE.fields.on_behalf_of);
       if (relays) f.line.fields.relays_word = true;
       f.in_reply_to = 101;
@@ -110,9 +109,9 @@ test("a signature in the body never becomes the author", () => {
 
 test("a malformed or misplaced sign renders as a frame without one", () => {
   const before = head(sample(noSign));
-  assert.match(before, /^№31 \(realm="@alari\/nks-dev"\) «…» \[14\] слово от @alari:companion$/);
+  assert.match(before, /^№31 \(realm="r5"\) «…» \[14\] слово от @alari:companion$/);
   const bad = ["alari", 42, null, {}, { person: "alari" }, { person: { handle: 42 } }];
-  bad.push({ person: { id: "", handle: "  " } }, { realm: "@alari/nks-dev", seq: 3, name: "x" });
+  bad.push({ person: { user_seq: 0, handle: "  " } }, { realm: "r5", seq: 3, name: "x" });
   for (const s of bad)
     assert.equal(head(sample((f) => (f.line.fields.on_behalf_of = s))), before, JSON.stringify(s));
   const payload = sample((f) => {
@@ -134,7 +133,7 @@ test("a companion's own word and its forward to the same addressee never fold to
   const aside = (signed) =>
     sample((f) => {
       if (!signed) noSign(f);
-      f.line.fields.to = { id: "<uuid другого места>", standing: "@x:other" };
+      f.line.fields.to = { realm: "r5", standing_seq: 907, standing: "@x:other" };
       f.body = "";
       f.body_withheld = true;
     });
@@ -159,7 +158,7 @@ test("English: forwarded by, on behalf of, a person without a handle", () => {
       /message from @alari:companion on behalf of @alari$/,
     );
     const bare = sample(
-      (f) => (f.line.fields.on_behalf_of = { person: { id: "u", handle: null } }),
+      (f) => (f.line.fields.on_behalf_of = { person: { user_seq: 41, handle: null } }),
     );
     assert.match(head(bare), /message from a person without a handle, forwarded by/);
   } finally {
@@ -173,8 +172,8 @@ async function watched(t, frame, until) {
   await waitFor(() => fake.state.ws.size === 1, "the socket");
   const wd = runClient("watchdog", dir, key, 15_000);
   await waitFor(() => wd.out.includes("слушаю стояние"), "the watchdog to attach");
-  const mine = { ...frame, to_standing_id: ME_ID, to_standing: ME };
-  mine.line = { ...frame.line, fields: { ...frame.line.fields, to: { id: ME_ID, standing: ME } } };
+  const mine = { ...frame, to: ME_SEAT, to_standing: ME };
+  mine.line = { ...frame.line, fields: { ...frame.line.fields, to: { ...ME_SEAT, standing: ME } } };
   await sendRoom(fake, mine);
   await waitFor(() => wd.out.includes(until), `[${frame.entry_id}] printed`, 5000);
   await new Promise((r) => setTimeout(r, 300));

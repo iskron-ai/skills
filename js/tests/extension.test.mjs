@@ -51,6 +51,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { FRAME_MARK } from "../delivery/protocol.ts";
 import { BUILT_BRIDGE, BUILT_EXTENSION } from "./built.mjs";
 import { clockNotice, legacyClockBatch } from "./clock-notices.mjs";
+import { frameKey, launchEnv, wordSeq } from "./fake-addresses.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import {
   ack,
@@ -58,6 +59,7 @@ import {
   addressedBody,
   addressedInFlight,
   addressedLeft,
+  again,
   answer,
   ask,
   askWithdrawn,
@@ -75,6 +77,7 @@ import {
   legacyRoom,
   ME,
   ME_ID,
+  ME_SEAT,
   MY_KARTA,
   OTHER_KEY,
   personWord,
@@ -610,7 +613,7 @@ test("the extension names pi's session to the bridge it raises", async () => {
 // clears it for its own sessions. That the pair reaches a live bridge is REALITY.md's row.
 test("guard: the extension does not clear the orchestrator's call pair from the bridge it raises", async () => {
   const envLog = join(SANDBOX, "spawned-for.env");
-  const pair = JSON.stringify({ invite: 9, room: "725414c2-7078-4dfa-a5b9-140adb3b3422" });
+  const pair = launchEnv({ invite: 9, room: 1317 });
   const { env } = bridgeEnv("spawned-for", { FB_ENV: envLog, ISKRON_SPAWNED_FOR: pair });
   const rec = await session(env);
   try {
@@ -1442,7 +1445,7 @@ test("room kinds: closing and records to me go by their way; the rest of the cas
     const count = rec.messages.at(-1);
     assert.equal(count.opts.deliverAs, "nextTurn");
     assert.equal(count.opts.triggerTurn, false, "the count does not wake");
-    assert.match(count.msg.content, /^№7 \(realm="nks-dev"\) «Стенд»: записей 7, тебе 0/);
+    assert.match(count.msg.content, /^№7 \(realm="r5"\) «Стенд»: записей 7, тебе 0/);
     assert.ok(!count.msg.content.includes("слово со стопкой"), count.msg.content);
     assert.ok(!count.msg.content.includes("пробы зелёные"), count.msg.content);
   } finally {
@@ -1513,7 +1516,7 @@ test("question kinds: the answer to my seat and a call of my role wake; a questi
     assert.match(waiting, /ответ ждёт приёма, спросившее место @aleksei:gone ушло/);
     const count = rec.messages.at(-1);
     assert.equal(count.opts.deliverAs, "nextTurn");
-    assert.match(count.msg.content, /^№7 \(realm="nks-dev"\) «Стенд»: записей 10, тебе 0/);
+    assert.match(count.msg.content, /^№7 \(realm="r5"\) «Стенд»: записей 10, тебе 0/);
   } finally {
     await rec.stop();
   }
@@ -1533,7 +1536,7 @@ test("question kinds: a re-ask of me replaces my question on its key; after its 
     assert.match(words[2], /вопрос \[92\] снят/);
     assert.match(
       words[3],
-      /^№7 \(realm="nks-dev"\) «Стенд»: записей 1, тебе 0/,
+      /^№7 \(realm="r5"\) «Стенд»: записей 1, тебе 0/,
       "the fresh question is a count",
     );
   } finally {
@@ -1544,12 +1547,12 @@ test("question kinds: a re-ask of me replaces my question on its key; after its 
 // An addressed word not to me (#6081): a fact without its body and without a
 // wake (nextTurn); #6574: the words not to the seat come as one count of the case.
 /** Дело проб в начале строки — номер и зачин (#6081). */
-const CASE7 = '№7 (realm="nks-dev") «Стенд»';
-const CASE7_RE = '№7 \\(realm="nks-dev"\\) «Стенд»';
+const CASE7 = '№7 (realm="r5") «Стенд»';
+const CASE7_RE = '№7 \\(realm="r5"\\) «Стенд»';
 /** Строка счёта дела проб без адресованных месту (#6574). */
 const countOf = (n, since) =>
   `${CASE7}: записей ${n}, тебе 0; ` +
-  `целиком — iskron_case(realm="nks-dev", action="history", room="7", since="${since}").`;
+  `целиком — iskron_case(realm="r5", action="history", room="7", since="${since}").`;
 
 async function asideMessages(name, frames, n) {
   const { events, env } = eventsEnv(name);
@@ -1682,8 +1685,8 @@ async function notifiedContext(mode) {
       readdirSync(folder)
         .filter((f) => f.endsWith(".seen"))
         .flatMap((f) => readFileSync(join(folder, f), "utf8").split("\n"));
-    assert.ok(!marks().includes("ev:10"), "notification is not actual context");
-    assert.ok(!marks().includes("ev:9"));
+    assert.ok(!marks().includes("ev:r5|10"), "notification is not actual context");
+    assert.ok(!marks().includes("ev:r5|9"));
     const ledger = join(
       folder,
       readdirSync(folder).find((f) => f.endsWith(".graph-retirements.json")),
@@ -1724,9 +1727,9 @@ async function notifiedContext(mode) {
       for (const f of [old, latest, old])
         await fake.control({ ws_send: JSON.stringify({ ...f, id: `restart-${f.id}` }) });
       await new Promise((r) => setTimeout(r, 300));
-      assert.ok(!marks().includes("ev:10"));
-      assert.ok(!marks().includes("ev:9"));
-      assert.equal(JSON.parse(readFileSync(ledger, "utf8")).entries[0].eventKey, "ev:10");
+      assert.ok(!marks().includes("ev:r5|10"));
+      assert.ok(!marks().includes("ev:r5|9"));
+      assert.equal(JSON.parse(readFileSync(ledger, "utf8")).entries[0].eventKey, "ev:r5|10");
       // The admission is read once the frames reached the new bridge's pi — not on the clock.
       for (
         let i = 0;
@@ -1736,13 +1739,13 @@ async function notifiedContext(mode) {
         await new Promise((r) => setTimeout(r, 100));
     }
     const messages = await admitted();
-    assert.ok(!marks().includes("ev:10"), "selection before insertion is not handoff");
+    assert.ok(!marks().includes("ev:r5|10"), "selection before insertion is not handoff");
     if (mode === "stop") {
       await fake.control({ ws_close: 4001, ws_close_reason: "revoked:person" });
       await new Promise((r) => setTimeout(r, 300));
       await rec.fire("context", { messages });
-      assert.ok(!marks().includes("ev:10"));
-      assert.ok(!marks().includes("ev:9"));
+      assert.ok(!marks().includes("ev:r5|10"));
+      assert.ok(!marks().includes("ev:r5|9"));
       assert.deepEqual(JSON.parse(readFileSync(ledger, "utf8")).entries, []);
       return;
     }
@@ -1755,10 +1758,10 @@ async function notifiedContext(mode) {
     }
     await rec.fire("context", { messages });
     assert.match(JSON.stringify(messages), /ACTUAL_CONTEXT_LATEST/);
-    assert.ok(marks().includes("ev:10"));
+    assert.ok(marks().includes("ev:r5|10"));
     await fake.control({ ws_send: JSON.stringify({ ...old, id: "receipt-old-replay" }) });
     await new Promise((r) => setTimeout(r, 200));
-    assert.ok(marks().includes("ev:9"));
+    assert.ok(marks().includes("ev:r5|9"));
   } finally {
     await rec.stop();
     await fake.stop();
@@ -1969,14 +1972,14 @@ for (const kind of ["stale", "backlog"]) {
 
   // A guard: a gathered count that is a copy of the event the batch brings as text is not counted again.
   test(`a gathered copy of the event a ${kind} batch brings as text is not counted twice`, async () => {
-    const word = { ...said("interrupt", 87), addressee: ME, event_id: "ev-87" };
-    const copy = { ...addressed(87), id: "room-msg-87c", event_id: "ev-87" };
+    const word = { ...said("interrupt", 87), addressee: ME, event_id: 87 };
+    const copy = { ...again(addressed(87), "room-msg-87c"), event_id: 87 };
     const head = kind === "stale" ? "Лежалых кадров: 1" : "Побудка: кадров 1";
     const body = { head, shown: [0], incomplete: false };
     // The batch's marks as the bridge gives them (seen.ts deliveryKeys): a stale copy marks evs:.
-    const mark = kind === "stale" ? "evs:ev-87" : "ev:ev-87";
+    const mark = kind === "stale" ? "evs:r5|87" : "ev:r5|87";
     const text = `${head}\n\n${CASE7} [87]`;
-    const batch = { kind, frames: [word], marks: [word.id, mark], body, text };
+    const batch = { kind, frames: [word], marks: [frameKey(word.id), mark], body, text };
     const { events, env } = eventsEnv(`aside-copy-${kind}`);
     const rec = await session({ ...env, ISKRON_PI_ASIDE_MS: 300 });
     try {
@@ -2006,7 +2009,11 @@ test("B: a question to my role alone, the api's choice another seat or none: a c
 });
 
 test("B control: a question to my role alone with me the api's choice comes in words", async () => {
-  const got = await asideMessages("role-chosen", [roleOnlyAsk(74, { id: ME_ID, standing: ME })], 1);
+  const got = await asideMessages(
+    "role-chosen",
+    [roleOnlyAsk(74, { ...ME_SEAT, standing: ME })],
+    1,
+  );
   assert.equal(got.length, 1, JSON.stringify(got));
   assert.match(got[0].text, /ВОПРОС-РОЛИ-74/);
 });
@@ -2043,7 +2050,7 @@ test("a person's word with from_person and no user_karta_seq wakes as a person's
   assert.notEqual(word.deliverAs, "nextTurn");
   assert.match(
     word.text,
-    /^№7 \(realm="nks-dev"\) «Стенд» \[110\] слово от @dmitry:phone \(человек\)\n/,
+    /^№7 \(realm="r5"\) «Стенд» \[110\] слово от @dmitry:phone \(человек\)\n/,
   );
   assert.ok(!got.some((m) => m.text.includes("СЛОВО-ЧЕЛОВЕКА-111")), JSON.stringify(got));
 });
@@ -2052,7 +2059,7 @@ test("a person's word with from_person and no user_karta_seq wakes as a person's
 test("the withdrawal of the platform's call of my role reaches me: the withdrawal line, not a count", async () => {
   const got = await asideMessages("role-withdrawn", [roleAsked(98, MY_KARTA, 97, true)], 1);
   assert.equal(got.length, 1, JSON.stringify(got));
-  assert.match(got[0].text, /^№7 \(realm="nks-dev"\) «Стенд» \[98\] приглашение отозвано/);
+  assert.match(got[0].text, /^№7 \(realm="r5"\) «Стенд» \[98\] приглашение отозвано/);
 });
 
 // Точный адрес (#6574, дело №1249): соседнее место моей роли и учётки — не я.
@@ -2079,7 +2086,7 @@ test("progress lines of one key fold into the last: the count names the supersed
   assert.equal(got.length, 1, JSON.stringify(got));
   assert.match(
     got[0].text,
-    /^№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1, сменённых строк ключа 2; /,
+    /^№7 \(realm="r5"\) «Стенд»: записей 3, тебе 1, сменённых строк ключа 2; /,
   );
   assert.match(
     got[0].text,
@@ -2161,7 +2168,7 @@ test("a lone case frame to me is short: a said's text once, no JSON, no answer c
     // #9654: the join's count rides in the word's message, the word under it.
     assert.equal(rec.messages.length, 1, JSON.stringify(rec.messages));
     const word = rec.messages[0].msg.content;
-    assert.match(word, /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; /, word);
+    assert.match(word, /^№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; /, word);
     assert.equal(word.split("слово со стопкой interrupt").length - 1, 1, word);
     assert.match(word, /\n\[62\] слово от @aleksei:probe[^\n]*в ответ на \[60\]/);
     assert.doesNotMatch(word, /ответ: iskron_case/, "delivery does not ask for an answer");
@@ -2258,12 +2265,12 @@ test("pi: a doer's direct word enters with its id and reply line", async () => {
   const { events, env } = eventsEnv("direct-reply");
   const rec = await session(env);
   try {
-    push(events, frame({ ...directWord("agent-word-2"), realm: "@nks/nks-dev" }));
+    push(events, frame(directWord("agent-word-2")));
     for (let i = 0; i < 40 && !rec.messages.length; i++) await delay(100);
     const text = String(rec.messages[0]?.msg.content ?? "");
     assert.ok(
       text.includes(
-        'ответ: iskron_channel(action="send", realm=@nks/nks-dev, karta=48, standing=@alari:sosed, in_reply_to=agent-word-2, text=…)',
+        `ответ: iskron_channel(action="send", realm=r5, karta=48, standing=@alari:sosed, in_reply_to=${wordSeq("agent-word-2")}, text=…)`,
       ),
       text,
     );

@@ -14,20 +14,20 @@ import { collabMark } from "../shared/frame-door.ts";
 import { setLang } from "../shared/lang.ts";
 import { newScope, runIn } from "../shared/scope.ts";
 import { wakePartsText } from "../shared/wakeparts.ts";
-import { directWord, ME, ME_ID, MY_KARTA, MY_REALM, ROOM, roomFrame } from "./room-frames.mjs";
+import { directWord, inRoom, ME, ME_SEAT, MY_KARTA, MY_REALM, roomFrame } from "./room-frames.mjs";
 
 setLang("ru");
 const word = (entry_id, seq = 7) => ({
-  ...roomFrame("said", {
-    entry_id,
-    fields: { to: { id: ME_ID, standing: ME } },
-    envelope: { addressee: ME },
-    body: `слово ${entry_id}\nвторая строка`,
-  }),
-  realm: MY_REALM,
+  ...inRoom(
+    roomFrame("said", {
+      entry_id,
+      fields: { to: { ...ME_SEAT, standing: ME } },
+      envelope: { addressee: ME },
+      body: `слово ${entry_id}\nвторая строка`,
+    }),
+    seq,
+  ),
   karta_seq: MY_KARTA,
-  id: `f-${seq}-${entry_id}`,
-  room: { ...ROOM, id: `r-${seq}`, seq, realm: MY_REALM },
 });
 const parts = (...frames) => ({ frames, raw: [] });
 

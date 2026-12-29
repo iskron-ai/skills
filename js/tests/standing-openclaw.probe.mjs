@@ -14,7 +14,7 @@ import { test } from "node:test";
 import { OpenClawDeliverer } from "../watchdog/openclaw-http.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
-import { ask, ME, ME_ID, MY_KARTA, roomFrame } from "./room-frames.mjs";
+import { ask, ME, ME_SEAT, MY_KARTA, roomFrame } from "./room-frames.mjs";
 
 process.env.ISKRON_STANDING_PART = "openclaw";
 const { connected, sendRoom, waitFor } = await import("./standing.suite.mjs");
@@ -22,7 +22,7 @@ const { connected, sendRoom, waitFor } = await import("./standing.suite.mjs");
 const NODE = process.env.ISKRON_NODE || process.execPath;
 const FILE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 const HOOK_TOKEN = "openclaw-secret-token-42";
-const MY_SEAT = { id: ME_ID, standing: ME, name: "proba" };
+const MY_SEAT = { ...ME_SEAT, standing: ME, name: "proba" };
 const FAST_RETRY = {
   ISKRON_OPENCLAW_RETRY_MS: "50",
   ISKRON_OPENCLAW_MAX_RETRY_MS: "150",

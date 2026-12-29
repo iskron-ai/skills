@@ -1,6 +1,9 @@
 // Фейк диспетчера каналов платформы — GET …/channel/mux по договору стыка (граф
-// @nks/nks-dev, #8620): subscribe{secret, ref} → hello{ref, channel_id, sub, …}; кадры
-// сервера с меткой канала, sub и seq; ack{channel_id, sub, seq}; пачка такта tick{entries};
+// @nks/nks-dev, #8620, #8616): subscribe{public_addresses, secret, ref} → hello{ref,
+// channel_seq, sub, …}; кадры сервера с номером канала, sub и seq; ack{channel_seq, sub, seq};
+// пачка такта tick{entries}; sub — растущий номер подписки внутри канала (#15406).
+// Здесь каналы и места названы прежними именами фейка; номера ставит граница
+// (fake-addresses.mjs) на выходе `send` и на входе `onFrame`; кадр прежнего формата — отказ;
 // unsubscribe → channel_closed{…, 1000, unsubscribed}; отказ подписки — error{ref, code}.
 // Садится на сервер fake-nks.mjs: секрет — адрес сокета из connect, канал и места — его.
 // mode "old" — сервер без диспетчера: апгрейд по адресу диспетчера отвечает 404;
@@ -11,6 +14,7 @@
 // Адрес — только новый, /api/places/v1/channel/mux (таблица адресов #12640).
 import { createHash, randomUUID } from "node:crypto";
 
+import { admit, legacyIn } from "./fake-addresses.mjs";
 import { noteAsk } from "./fake-asks.mjs";
 import { clientFrames, wsFrame } from "./fake-nks.mjs";
 
@@ -61,26 +65,47 @@ export function attachMux(fake, opts = {}) {
     closeNext: new Map(), // секрет → сколько подписок ответить channel_closed 1000 вместо hello
     noIds: opts.noIds ?? false, // hello называет места без standing_id
     helloLagMs: 0, // подписка разбирается с задержкой: hello приходит позже на столько мс
+    lastSub: new Map(), // channel_id → последний выданный номер подписки: не переиспользуется
   };
+  const book = st.addresses;
   // destroy() кончает сокет сразу, событие close — следующим тиком: обрыв виден без него.
   const live = () => mux.conns.filter((c) => !c.closed && !c.socket.destroyed);
-  const send = (conn, obj) => !conn.closed && conn.socket.write(wsFrame(0x1, JSON.stringify(obj)));
+  /** Кадр соединению: канал — номером; подписка — та, что держит канал здесь, если не названа. */
+  const send = (conn, obj) => {
+    if (conn.closed) return false;
+    const sub = conn.subs.get(obj.channel_id)?.sub;
+    const label = obj.sub === undefined && sub !== undefined ? { sub } : {};
+    return conn.socket.write(wsFrame(0x1, book.frame(obj, undefined, label)));
+  };
   const holderOf = (chan) => live().find((c) => c.subs.has(chan));
   /** Кадр соединению, держащему канал, — как его послал бы сервер (запоздалый отказ и т. п.). */
   mux.inject = (chan, frame) => {
     const conn = holderOf(chan);
-    if (conn) send(conn, { ...frame, channel_id: chan });
+    if (!conn) return;
+    // Слово — строка очереди: свой seq у каждой отдачи, и у повтора того же кадра.
+    if (frame.type === "message" && frame.seq === undefined) return enqueue(chan, frame);
+    send(conn, { ...frame, channel_id: chan });
+  };
+  let lines = 0;
+  const enqueue = (chan, frame) => {
+    const line = `${frame.id ?? "line"}#${++lines}`;
+    mux.queues.set(chan, [...(mux.queues.get(chan) ?? []), { id: line, frame }]);
+    pump(chan);
+  };
+  /** Канал кадра: названный в нём, иначе канал места-адресата, иначе первый подписанный. */
+  const channelFor = (frame) => {
+    if (frame.channel_id) return frame.channel_id;
+    const name = frame.to_standing?.replace(/^.*:/, "");
+    const at = [...st.channels].find(([, c]) =>
+      [...c.places.values()].some(
+        (p) => p.standing_id === frame.to_standing_id || (name && p.name === name),
+      ),
+    );
+    return at?.[0] ?? live().flatMap((c) => [...c.subs.keys()])[0];
   };
   /** Подписка канала на держащем его соединении — sub, который назовёт отказ строки. */
   mux.subOf = (chan) => holderOf(chan)?.subs.get(chan)?.sub;
-  const standingsOf = (chan) =>
-    [...(st.channels.get(chan)?.places ?? [])].map(([realm, p]) => ({
-      karta_seq: Number(p.karta),
-      pending: 0,
-      realm,
-      standing: `@tester:${p.name}`,
-      ...(mux.noIds ? {} : { standing_id: p.standing_id }),
-    }));
+  const standingsOf = (chan) => book.rows(chan, mux.noIds);
   const listen = (chan, on) => {
     for (const p of st.channels.get(chan)?.places.values() ?? []) {
       const board = st.places.get(`${p.karta}:${p.name}`);
@@ -103,7 +128,8 @@ export function attachMux(fake, opts = {}) {
     }
   };
 
-  const subscribe = (conn, { secret, ref, session_id }) => {
+  const subscribe = (conn, asked) => {
+    const { secret, ref } = asked;
     const chan = st.wsChannel.get(secret);
     const code =
       mux.refuse.get(secret) ?? mux.refuseWhen?.(secret) ?? (chan ? null : "secret_invalid");
@@ -112,31 +138,37 @@ export function attachMux(fake, opts = {}) {
     if (mux.closeNext.get(secret) > 0) {
       mux.closeNext.set(secret, mux.closeNext.get(secret) - 1);
       const reason = "unsubscribed";
-      return send(conn, { type: "channel_closed", channel_id: chan, code: 1000, reason });
+      const sub = mux.lastSub.get(chan);
+      return send(conn, { type: "channel_closed", channel_id: chan, sub, code: 1000, reason });
     }
     if (conn.subs.size >= (opts.limit ?? 256))
       return send(conn, { type: "error", ref, code: "limit_subscriptions" });
+    // Версия, сессия и привязки возврата — до взятия канала: отказ никого не вытесняет (#15447).
+    const agreed = admit(st, chan, asked);
+    if (agreed.refuse)
+      return send(conn, { type: "error", ref, code: agreed.refuse, reason: agreed.refuse });
     const other = holderOf(chan);
     if (other && other !== conn) {
+      const { sub } = other.subs.get(chan);
       other.subs.delete(chan);
       mux.superseded.push({ channel_id: chan, from: other.id });
-      send(other, { type: "channel_closed", channel_id: chan, code: 4000, reason: "superseded" });
+      const why = { code: 4000, reason: "superseded" };
+      send(other, { type: "channel_closed", channel_id: chan, sub, ...why });
     }
     for (const old of [...st.ws].filter((s) => st.wsChans.get(s) === chan)) {
       mux.oldClosed.push(chan);
       old.write(wsFrame(0x8, Buffer.from([4000 >> 8, 4000 & 0xff])));
       setTimeout(() => old.end(), 200).unref();
     }
-    const sub = { sub: randomUUID(), channel_id: chan, ref, seq: 0, sent: new Map() };
+    const number = (mux.lastSub.get(chan) ?? 0) + 1;
+    mux.lastSub.set(chan, number);
+    const sub = { sub: number, channel_id: chan, ref, seq: 0, sent: new Map() };
     conn.subs.set(chan, sub);
-    // The platform keeps the subscription's harness session on the channel's seats (№6388 [24]).
-    if (typeof session_id === "string" && session_id) st.channelHarness.set(chan, session_id);
-    else st.channelHarness.delete(chan);
     listen(chan, true);
     send(conn, {
       type: "hello",
       ref,
-      channel_id: chan,
+      ...agreed.hello,
       sub: sub.sub,
       standings: standingsOf(chan),
       pending: (mux.queues.get(chan) ?? []).length,
@@ -237,18 +269,31 @@ export function attachMux(fake, opts = {}) {
     }
   };
 
-  const onFrame = (conn, frame) => {
-    conn.frames.push({ at: Date.now(), frame });
+  const onFrame = (conn, wire) => {
+    const { secret: _s, session_id: _h, ...said } = wire ?? {};
+    const legacy = legacyIn(said);
+    if (legacy) {
+      st.legacyRefused.push({ path: `mux:${wire.type}`, field: legacy });
+      const code = "public_addresses_required";
+      return send(conn, { type: "error", ref: wire.ref, code, reason: code });
+    }
+    const frame = book.heard(wire);
+    conn.frames.push({ at: Date.now(), frame, wire });
     if (frame?.type === "subscribe" && mux.helloLagMs)
       return void setTimeout(() => subscribe(conn, frame), mux.helloLagMs).unref();
     if (frame?.type === "subscribe") return subscribe(conn, frame);
     if (frame?.type === "ack") return ack(conn, frame);
     if (frame?.type === "tick") return tick(conn, frame);
-    if (frame?.type === "unsubscribe" && conn.subs.delete(frame.channel_id)) {
+    if (
+      frame?.type === "unsubscribe" &&
+      conn.subs.get(frame.channel_id)?.sub === frame.sub &&
+      conn.subs.delete(frame.channel_id)
+    ) {
       listen(frame.channel_id, false);
       send(conn, {
         type: "channel_closed",
         channel_id: frame.channel_id,
+        sub: frame.sub,
         code: 1000,
         reason: "unsubscribed",
       });
@@ -360,15 +405,17 @@ export function attachMux(fake, opts = {}) {
     endSub(chan, code, reason) {
       const conn = holderOf(chan);
       if (!conn) return;
+      const { sub } = conn.subs.get(chan);
       conn.subs.delete(chan);
       if (code === 4004)
         for (const [secret, c] of st.wsChannel)
           if (c === chan) mux.refuse.set(secret, "secret_dead");
-      send(conn, { type: "channel_closed", channel_id: chan, code, reason });
+      send(conn, { type: "channel_closed", channel_id: chan, sub, code, reason });
     },
     /** Кадр сервера как есть — во все живые соединения. */
     push(obj) {
       noteAsk(st, obj); // an ask opens its key, closing the older ask on it (fake-asks.mjs)
+      if (obj.type === "message") return mux.inject(channelFor(obj), obj);
       for (const c of live()) send(c, obj);
     },
     /** Придержанные квитанции канала — в дело: кредит пополняется. */

@@ -19,6 +19,7 @@ import {
   closing,
   ME,
   ME_ID,
+  ME_SEAT,
   progress,
   roomFrame,
 } from "./room-frames.mjs";
@@ -256,7 +257,7 @@ test("an invite to the seat by its name and address names the seat once", async 
       roomFrame("invite", {
         entry_id: 205,
         key: `invite:${ME_ID}`,
-        fields: { standing: { id: ME_ID, standing: ME, name: "proba" } },
+        fields: { standing: { ...ME_SEAT, standing: ME, name: "proba" } },
       }),
     );
     once(text, LABEL, "[205]", ME, "@aleksei:probe");
@@ -273,7 +274,7 @@ for (const [kind, frame, facts] of [
     roomFrame("invite", {
       entry_id: 205,
       key: `invite:${ME_ID}`,
-      fields: { standing: { id: ME_ID, standing: ME, name: "proba" } },
+      fields: { standing: { ...ME_SEAT, standing: ME, name: "proba" } },
     }),
     ["[205]", ME, "@aleksei:probe"],
   ],

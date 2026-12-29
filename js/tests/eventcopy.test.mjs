@@ -14,7 +14,8 @@ import { RoomBatch } from "../bridge/roomstack.ts";
 import { StaleBurst } from "../bridge/stale.ts";
 import { FRAME_MARK } from "../delivery/protocol.ts";
 import { deliveryKeys } from "../shared/seen.ts";
-import { graphPosed, progress } from "./room-frames.mjs";
+import { frameKey } from "./fake-addresses.mjs";
+import { delivery, graphPosed, progress } from "./room-frames.mjs";
 
 /** pi's channel text without the delivery's mark it must carry (#6815 item 3). */
 const unmarked = (text) => {
@@ -153,7 +154,10 @@ test("a stale burst does not count past its cut a case copy whose inbox copy it 
   assert.ok(got, "the burst went out");
   assert.equal(events(got.text), 20, got.text);
   assert.doesNotMatch(got.text, /не вошло|Лежалых/, got.text);
-  assert.ok(got.marks?.includes("room-msg-60"), "the absorbed copy is still marked handed out");
+  assert.ok(
+    got.marks?.includes(frameKey("room-msg-60")),
+    "the absorbed copy is still marked handed out",
+  );
 });
 
 // «кадров N» — событий, дошедших текстом или числом, каждое один раз: копия дела, чьё
@@ -180,7 +184,7 @@ test("a stale burst with an inbox frame and its case copy says one frame", async
   await pause(1700);
   assert.equal(events(got?.text ?? ""), 1, got?.text);
   assert.doesNotMatch(got.text, /записей/, "the case copy is not counted beside its event");
-  assert.ok(got.marks?.includes("room-msg-60"), "the absorbed copy is marked handed out");
+  assert.ok(got.marks?.includes(frameKey("room-msg-60")), "the absorbed copy is marked handed out");
 });
 
 // Поглощённая копия освобождает место показанного: двадцатым входит следующий кадр.
@@ -202,6 +206,7 @@ test("a wake-up batch shows twenty frames past the case copies it absorbs", () =
 const tact = (n, extra = {}) => ({
   type: "message",
   id: `tact-${n}`,
+  ...delivery(`tact-${n}`),
   origin: "platform",
   provenance: { via: "platform", wake: "look_up" },
   body: `Час на «вахта ${n}»`,
@@ -217,7 +222,8 @@ test("a wake-up batch of three tacts shows the last one, counts one and marks al
   assert.equal(ev.text.split("платформа — побудка").length - 1, 1, ev.text);
   assert.match(ev.text, /вахта 3/);
   assert.doesNotMatch(ev.text, /вахта [12]/, ev.text);
-  for (const n of [1, 2, 3]) assert.ok(ev.marks.includes(`tact-${n}`), `tact-${n} unmarked`);
+  for (const n of [1, 2, 3])
+    assert.ok(ev.marks.includes(frameKey(`tact-${n}`)), `tact-${n} unmarked`);
 });
 
 test("a stale burst of three tacts shows the last one and marks all", async () => {
@@ -227,7 +233,8 @@ test("a stale burst of three tacts shows the last one and marks all", async () =
   await pause(1700);
   assert.equal((got?.text ?? "").split("платформа — побудка").length - 1, 1, got?.text);
   assert.doesNotMatch(got.text, /вахта [12]/, got.text);
-  for (const n of [1, 2, 3]) assert.ok(got.marks.includes(`tact-${n}`), `tact-${n} unmarked`);
+  for (const n of [1, 2, 3])
+    assert.ok(got.marks.includes(frameKey(`tact-${n}`)), `tact-${n} unmarked`);
 });
 
 // Последний — по received_at платформы, не по приходу: лежалая копия приходит позже живой.

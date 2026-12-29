@@ -3,11 +3,39 @@
 // Одно место для проб моста, сторожей, плагина OpenCode и расширения pi.
 // Своё стояние проб — @tester:proba (так фейк NKS адресует место «proba»).
 
+//
+// Адреса — публичные (граф nks-dev: #15404–#15406): граф rN, место {realm, standing_seq}, дело
+// {realm, seq} с entry_id, доставка frame_seq и слово message_seq. `id` кадра — имя, которым
+// его зовёт проба: на провод оно не едет, его номер даёт fake-addresses.mjs — тот же, что здесь.
+import { frameKey, wordSeq } from "./fake-addresses.mjs";
+
 export const ME = "@tester:proba";
-/** id места проб у платформы: ключ invite и may_object по #5893 §4.2 несут id стояния. */
-export const ME_ID = "5f0c1e2a-7b3d-4c9e-8a61-2d4b6f8e9a10";
-export const ALEKSEI_ID = "9b2e4d6f-1a3c-4e5b-9d7f-0c2e4a6b8d1f";
-export const ROOM = { id: "r-1", seq: 7, zachin: "Стенд", realm: "nks-dev", status: "open" };
+/** Граф проб: @nks/nks-dev фейка NKS. */
+export const MY_REALM = "r5";
+/** Место проб: первое в своём графе фейка — s1; ключ invite и мост зовут его «r5/s1». */
+export const ME_SEAT = { realm: MY_REALM, standing_seq: 1 };
+export const ME_ID = "r5/s1";
+/** Адрес места с этим номером в графе проб: чужие места — от 900, фейк столько не раздаёт. */
+const seat = (standing_seq) => ({ realm: MY_REALM, standing_seq });
+export const ALEKSEI_SEAT = seat(901);
+export const ROOM = { seq: 7, zachin: "Стенд", realm: MY_REALM, status: "open" };
+/** Доставка кадра, который проба зовёт `id`: канал проб — первый канал фейка. */
+export const delivery = (id) => ({
+  realm: MY_REALM,
+  channel_seq: 1,
+  frame_seq: Number(/\/f(\d+)$/.exec(frameKey(id))[1]),
+  message_seq: wordSeq(id),
+  to: ME_SEAT,
+});
+/** Тот же кадр другой доставкой: проба зовёт его `id`. */
+export const again = (frame, id) => ({ ...frame, ...delivery(id), to: frame.to ?? ME_SEAT, id });
+/** Тот же кадр в другом деле — и графе: место, которому он доставлен, — этого графа. */
+export const inRoom = (frame, seq, realm = MY_REALM, id = `${frame.id}-${seq}`) => ({
+  ...again(frame, id),
+  realm,
+  to: { realm, standing_seq: (frame.to ?? ME_SEAT).standing_seq },
+  room: { ...ROOM, ...frame.room, seq, realm },
+});
 export const ALEKSEI = {
   kind: "standing",
   standing: "@aleksei:probe",
@@ -38,11 +66,11 @@ export function roomFrame(
     ...envelope,
     type: "message",
     id: `room-msg-${id}`,
-    room: { ...ROOM, status: status ?? ROOM.status },
+    ...delivery(`room-msg-${id}`),
+    room: { ...ROOM, status: status ?? ROOM.status, entry_id: id },
     entry_id: id,
     event_kind: `room.${kind}`,
     ...(stack ? { stack, stack_by: "platform" } : {}),
-    to_standing_id: ME_ID,
     to_standing: ME,
     line: { entry_id: id, at: "2026-09-23T10:00:00Z", kind, key, author, fields, ...line },
     body,
@@ -70,29 +98,27 @@ export const closing = () =>
       evidence: [41],
       ends_at: "2026-09-23T10:05:00Z",
       may_object: [
-        { id: ME_ID, standing: ME, name: "proba", karta: { seq: 3, name: "Прораб" } },
-        { id: ALEKSEI_ID, standing: ALEKSEI.standing, name: "Алексей", karta: ALEKSEI.karta },
+        { ...ME_SEAT, standing: ME, name: "proba", karta: { seq: 3, name: "Прораб" } },
+        { ...ALEKSEI_SEAT, standing: ALEKSEI.standing, name: "Алексей", karta: ALEKSEI.karta },
       ],
     },
     body: "сделано, см. 41",
   });
 
-/** Роль места проб и граф, которые кадр несёт в конверте (karta_seq, realm). */
+/** Роль места проб, которую кадр несёт в конверте (karta_seq рядом с realm). */
 export const MY_KARTA = 4;
-export const MY_REALM = "@alari/paper-demo";
 
 /**
- * Приглашение РОЛИ (api 0.89.6, форма наблюдена на бою): ключ — id узла роли,
- * поля строки — karta {id, name, realm, seq}; кадр доходит живому месту роли и
+ * Приглашение РОЛИ (api 0.89.6, форма наблюдена на бою): ключ называет роль,
+ * поля строки — karta {name, realm, seq}; кадр доходит живому месту роли и
  * несёт его karta_seq. seq = MY_KARTA — моя роль, иначе чужая.
  */
 export const roleInvite = (entry_id, seq = MY_KARTA) =>
   roomFrame("invite", {
     entry_id,
-    key: "invite:5744a929-982c-4efe-88ff-480ab66f61b8",
+    key: `invite:${MY_REALM}#${seq}`,
     fields: {
       karta: {
-        id: "5744a929-982c-4efe-88ff-480ab66f61b8",
         name: "🚚 Поставщик плитки",
         realm: MY_REALM,
         seq,
@@ -168,7 +194,7 @@ export const saidInFlight = (entry_id = 54) =>
   });
 
 /** Автор слова — место-объект in_reply_to_from конверта (#5893 §4.6). */
-const WORD_FROM = { id: ALEKSEI_ID, standing: ALEKSEI.standing, name: "Алексей" };
+const WORD_FROM = { ...ALEKSEI_SEAT, standing: ALEKSEI.standing, name: "Алексей" };
 
 // body: форма наблюдена на сокете места (локальный api 0.90.1-8, 2026-09-25):
 // in_reply_to, kind, line (запись body: refers_to, fields, done), word, body,
@@ -242,7 +268,8 @@ export const bodyLapsed = (entry_id = 59, refers_to = 58) =>
 export const legacyRoom = (kind, stack, entry_id) => ({
   type: "message",
   id: `room-old-${entry_id}`,
-  room: { id: "r-1", zachin: "Стенд", realm: "nks-dev", status: "open" },
+  ...delivery(`room-old-${entry_id}`),
+  room: { ...ROOM, entry_id },
   entry_id,
   kind,
   ...(stack ? { stack, stack_by: "platform" } : {}),
@@ -257,6 +284,7 @@ export const legacyRoom = (kind, stack, entry_id) => ({
 export const directWord = (id = "direct-1") => ({
   type: "message",
   id,
+  ...delivery(id),
   body: "прямое слово соседа",
   provenance: { from_standing: "@alari:sosed", from_karta_seq: 48, auth: "oidc" },
 });
@@ -265,6 +293,7 @@ export const directWord = (id = "direct-1") => ({
 export const graphOther = () => ({
   type: "message",
   id: "graph-other",
+  ...delivery("graph-other"),
   provenance: { via: "graph" },
   body: { realm_slug: "nks-dev", event_kind: "node.updated", event_id: 9002 },
 });
@@ -273,6 +302,7 @@ export const graphOther = () => ({
 export const graphPosed = (id = "graph-1", event_id = 9001) => ({
   type: "message",
   id,
+  ...delivery(id),
   content_type: "application/json",
   provenance: { via: "graph" },
   body: {
@@ -285,26 +315,26 @@ export const graphPosed = (id = "graph-1", event_id = 9001) => ({
   },
 });
 
-/** Дочернее дело в полях link и auto — {id, seq, zachin} (#5893 §4.3a). */
-export const CHILD = { id: "r-12", seq: 12, zachin: "Плитка" };
+/** Дочернее дело в полях link и auto — {realm, seq, zachin} (#5893 §4.3a). */
+export const CHILD = { realm: MY_REALM, seq: 12, zachin: "Плитка" };
 
 /** Запись платформы родителю о дочернем деле (#5893 §4.2): auto с code, ключ link:<дочернее>. */
 export const auto = (code, entry_id = 80) =>
   roomFrame("auto", {
     entry_id,
-    key: `link:${CHILD.id}`,
+    key: `link:${CHILD.seq}`,
     author: PLATFORM,
     fields: { code, room: CHILD, entry: 900 },
   });
 
 /** Связь дел (#4915): link {room, rel}, автор — открывший. */
 export const link = (rel, entry_id = 81) =>
-  roomFrame("link", { entry_id, key: `link:${CHILD.id}`, fields: { room: CHILD, rel } });
+  roomFrame("link", { entry_id, key: `link:${CHILD.seq}`, fields: { room: CHILD, rel } });
 
 /** Место, ушедшее из дела и вошедшее в него, — в полях строки (api 0.89.6). */
-export const MEMBER_ID = "3c7a9e1b-5d2f-4a8c-b6e0-1f3d5a7c9e2b";
+export const MEMBER_ID = "r5/s903";
 export const MEMBER = {
-  id: MEMBER_ID,
+  ...seat(903),
   karta: { name: "Архитектор", seq: 48 },
   name: "fluence.nks-agents.rooms",
   standing: "@aleksei:fluence.nks-agents.rooms",
@@ -324,7 +354,7 @@ export const joinedMember = (entry_id = 85) =>
   roomFrame("joined", { entry_id, key: `member:${MEMBER_ID}`, fields: { standing: MEMBER } });
 
 /** Узел в деле — {seq, name, realm}. */
-export const NODE = { seq: 4057, name: "js-bundle", realm: "@nks/nks-dev" };
+export const NODE = { seq: 4057, name: "js-bundle", realm: MY_REALM };
 
 /** Узел в деле без op и reasoning — сегодняшняя форма боя. */
 export const nodeBound = (entry_id = 86) =>
@@ -355,7 +385,6 @@ export const unknownKind = (entry_id = 61) =>
 export const withheld = (entry_id, addressee = BORIS) => {
   const f = roomFrame("said", { entry_id, key: "said", stack: "defer", body: "" });
   delete f.to_standing;
-  delete f.to_standing_id;
   return { ...f, said: "direct", addressee, body_withheld: true };
 };
 
@@ -367,7 +396,7 @@ export const addressedInFlight = (entry_id, addressee = BORIS) => ({
 // Слово в две фазы, адресованное месту не через addressee (#5893 §4.6, #4939):
 // у said in_reply_to_from — автор отвечаемой записи, у его body — автор самого
 // слова; род important — на said и в строке слова (word.line), не в полях body.
-const MY_PLACE = { id: ME_ID, standing: ME, name: "proba" };
+const MY_PLACE = { ...ME_SEAT, standing: ME, name: "proba" };
 export const replyInFlight = (entry_id, to = MY_PLACE) => ({
   ...saidInFlight(entry_id),
   in_reply_to: 40,
@@ -418,8 +447,8 @@ export const ask = (entry_id, seq = MY_KARTA, fields = {}, key = ASK_KEY) =>
     line: { done: "Выкатывать сегодня?", verdict: "partial" },
     fields: {
       to: {
-        karta: { id: "k-tile", seq, name: "🚚 Поставщик плитки", realm: MY_REALM },
-        ...(seq === MY_KARTA ? { standing: { id: ME_ID, standing: ME, name: "proba" } } : {}),
+        karta: { seq, name: "🚚 Поставщик плитки", realm: MY_REALM },
+        ...(seq === MY_KARTA ? { standing: { ...ME_SEAT, standing: ME, name: "proba" } } : {}),
       },
       form: "yes_no",
       recommendation: { option: "yes", why: "гейт зелёный" },
@@ -436,8 +465,13 @@ export const reask = (entry_id, seq, refers_to) => {
   return f;
 };
 
-/** Место строкой-адресом — формой места провода {id, standing, name?}. */
-const placeOf = (standing) => ({ id: standing === ME ? ME_ID : `id-${standing}`, standing });
+/** Место строкой-адресом — формой места провода {realm, standing_seq, standing, name?}. */
+const SEATS = [ME, ALEKSEI.standing, BORIS, MEMBER.standing, "@tester:proba.1", HUMAN.standing];
+const placeOf = (standing) => {
+  if (standing === ME) return { ...ME_SEAT, standing };
+  const at = SEATS.indexOf(standing);
+  return { ...seat(at < 0 ? 990 : 900 + at), standing };
+};
 
 /** Строку кладёт место человека (окно, бот): провенанс — роль самого человека (#6867). */
 const asPerson = (f) => ({
@@ -503,7 +537,7 @@ export const askWithdrawn = (entry_id, withdraws) =>
 
 // ── Два места одной роли и одной учётки в деле (#6574; дело №1249) ──
 // Сосед — место моей роли и моей учётки с похожим именем. Его записи мне — только счёт.
-export const SIB = { id: "id-sib", standing: "@tester:proba.1", name: "proba.1" };
+export const SIB = { ...seat(904), standing: "@tester:proba.1", name: "proba.1" };
 const said2 = (entry_id, extra, body) => ({
   ...roomFrame("said", { entry_id, key: "said", stack: "interrupt", body }),
   ...extra,
@@ -533,13 +567,13 @@ export function siblingMatrix() {
   const alive = said2(64, { ...important, addressee: SIB }, "СЛОВО-ЖИВОМУ");
   const invite = roomFrame("invite", {
     entry_id: 67,
-    key: `invite:${SIB.id}`,
+    key: `invite:r5/s${SIB.standing_seq}`,
     fields: { standing: SIB, karta: roleInvite(0).line.fields.karta },
     envelope: { realm: MY_REALM, karta_seq: MY_KARTA },
   });
   const joined = roomFrame("joined", {
     entry_id: 68,
-    key: `member:${SIB.id}`,
+    key: `member:r5/s${SIB.standing_seq}`,
     fields: { standing: SIB },
   });
   const inFlight = addressedInFlight(65, SIB.standing);
@@ -587,8 +621,8 @@ export function idMatrix() {
     f.line.fields = { kind: "text", to };
     return { ...f, addressee };
   };
-  const me = { id: ME_ID, standing: ME, name: "proba" };
-  const sibAsMe = { id: SIB.id, standing: ME, name: "proba" }; // строка совпала, id чужой
+  const me = { ...ME_SEAT, standing: ME, name: "proba" };
+  const sibAsMe = { ...SIB, standing: ME, name: "proba" }; // строка совпала, номер чужой
   return {
     mine: [asked(75, me, null), asked(76, me, SIB.standing), word(77, me, SIB.standing)],
     theirs: [asked(78, sibAsMe, ME), word(79, sibAsMe, ME)],
@@ -617,7 +651,7 @@ export const roleAsked = (entry_id, seq, in_reply_to, withdraws = false) => {
   } else f.line.fields.cause = "asked";
   f.line.author = null;
   f.provenance = { auth: "platform", via: "room" };
-  const from = withdraws ? null : { id: ME_ID, standing: ME, name: "proba" };
+  const from = withdraws ? null : { ...ME_SEAT, standing: ME, name: "proba" };
   return { ...f, in_reply_to, in_reply_to_from: from };
 };
 
@@ -630,7 +664,7 @@ export const reaskRole = (entry_id, refers_to, standing) => {
   delete f.line.fields.to.standing;
   if (standing) f.line.fields.to.standing = standing;
   f.line.done = `ПЕРЕСПРОС-${entry_id}`;
-  return { ...f, in_reply_to_from: { id: ME_ID, standing: ME, name: "proba" } };
+  return { ...f, in_reply_to_from: { ...ME_SEAT, standing: ME, name: "proba" } };
 };
 
 /**

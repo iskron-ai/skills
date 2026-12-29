@@ -182,7 +182,7 @@ test("iskron_stand under explicit profile=mediated takes own role seat with secr
   assert.ok(fake.state.places.has(`931:${ownName}`));
   // Stand answer exposes the agent's own seat id + holder_gen, not the secretary UUID.
   assert.doesNotMatch(textOf(stood), new RegExp(SECRETARY_UUID));
-  assert.match(textOf(stood), /standing_id:\s*[0-9a-f-]{16,}\s+holder_gen:/);
+  assert.match(textOf(stood), /standing:\s*r5\/s\d+\s+hook_generation:/);
 
   // Flip explicit profile: mediated -> classic while the seat is held.
   // Even when the server binds the reopened MCP session by X-NKS-Standing handshake, the bridge
@@ -395,7 +395,7 @@ test("noteServerSecretary ignores at most one stale hello(null) right after regi
   );
   runIn(scope, () => {
     const place = { realm: "@nks/nks-dev", karta: "931", name: "probe" };
-    noteServerSecretary(place, "00000000-0000-4000-8000-000000000777", false);
+    noteServerSecretary(place, "r5/s777", false);
     assert.equal(isServerScreened(place), true);
     // First stale hello(null) from connect racing with register is ignored once:
     noteServerSecretary(place, null, true);

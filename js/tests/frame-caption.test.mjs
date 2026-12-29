@@ -9,12 +9,12 @@ import { lay } from "../opencode/lay.ts";
 import { CAPTION_MAX, captionOf } from "../shared/frame-caption.ts";
 import { setLang } from "../shared/lang.ts";
 import { frameTurn, takesToolOutput } from "../watchdog/codexturn.ts";
-import { ask, ME, ME_ID, roomFrame } from "./room-frames.mjs";
+import { ask, ME, ME_SEAT, roomFrame } from "./room-frames.mjs";
 
 const said = (entry_id, body = "ТЕЛО СЛОВА") => {
   const f = roomFrame("said", { entry_id, key: "said", stack: "interrupt", body });
   f.id = `f-${entry_id}`;
-  f.line.fields = { kind: "text", to: { id: ME_ID, standing: ME, name: "proba" } };
+  f.line.fields = { kind: "text", to: { ...ME_SEAT, standing: ME, name: "proba" } };
   return f;
 };
 const person = {

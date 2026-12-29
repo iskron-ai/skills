@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { closing, ME, ME_ID, roomFrame, said } from "./room-frames.mjs";
+import { closing, ME, ME_SEAT, roomFrame, said } from "./room-frames.mjs";
 
 process.env.ISKRON_STANDING_PART = "quiet"; // the suite registers only its own parts' probes
 const { connected, runClient, sendRoom, waitFor } = await import("./standing.suite.mjs");
@@ -14,7 +14,7 @@ const QUIET_MS = 2500;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The seat's own author, as a person's own seat speaks: its role is the account's role. */
-const MYSELF = { kind: "standing", id: ME_ID, standing: ME, name: "proba", karta: { seq: 3 } };
+const MYSELF = { kind: "standing", ...ME_SEAT, standing: ME, name: "proba", karta: { seq: 3 } };
 const own = (kind, entry_id, extra = {}) => {
   const f = roomFrame(kind, { entry_id, author: MYSELF, ...extra });
   f.provenance = { ...f.provenance, user_karta_seq: 3 };
@@ -116,7 +116,7 @@ test("the seat's own join and own word never wake watchdog-exit", async (t) => {
   const { fake, dir, key } = await seat(t);
   const wd = watch(t, dir, key);
   await waitFor(() => /слушаю стояние/.test(wd.out + wd.err), "the watchdog to attach");
-  await sendRoom(fake, own("joined", 20, { fields: { standing: { id: ME_ID, standing: ME } } }));
+  await sendRoom(fake, own("joined", 20, { fields: { standing: { ...ME_SEAT, standing: ME } } }));
   await sendRoom(fake, own("said", 21, { key: "said", stack: "interrupt", body: "ЭХО-СВОЁ" }));
   await quietThenGenuine(fake, wd, ["ЭХО-СВОЁ"]);
 });

@@ -86,6 +86,7 @@ import {
   link,
   ME,
   ME_ID,
+  ME_SEAT,
   MY_KARTA,
   OTHER_KEY,
   ownBody,
@@ -10010,7 +10011,7 @@ test("question kinds: an answer to my seat steers; an answer to another and a wi
     assert.doesNotMatch(a.text, /снят|@boris/);
     // A question to my seat (fields.to.standing) is mine even when its role is not mine.
     const toSeat = ask(97, MY_KARTA + 1);
-    toSeat.line.fields.to.standing = { id: ME_ID, standing: ME, name: "proba" };
+    toSeat.line.fields.to.standing = { ...ME_SEAT, standing: ME, name: "proba" };
     const s = await send(toSeat, 3);
     assert.equal(s.delivery, "queue", "a question to my seat comes in words");
     assert.match(s.text, /спрашивает роль 🚚 Поставщик плитки \(место @tester:proba\)/);
@@ -10437,7 +10438,7 @@ test("B: a question to my role alone, the api's choice another seat or none, pro
 test("B control: a question to my role alone with me the api's choice comes in words", async () => {
   const prompts = await asidePrompts(
     "role-chosen",
-    [roleOnlyAsk(74, { id: ME_ID, standing: ME })],
+    [roleOnlyAsk(74, { ...ME_SEAT, standing: ME })],
     1,
   );
   assert.equal(prompts.length, 1);

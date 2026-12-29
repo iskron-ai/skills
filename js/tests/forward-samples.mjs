@@ -1,18 +1,20 @@
-// Образцы пересылки слова человека от сервера (#48, дело №6109 [346]–[349], #11690) — дословно,
-// с заглушками образца. Единственная правка: body_chars образца — «N», здесь число знаков body.
+// Образцы пересылки слова человека от сервера (#48, дело №6109 [346]–[349], #11690), с заглушками
+// образца. Правок две: body_chars образца — «N», здесь число знаков body; адреса — публичные
+// (граф @nks/nks-dev, #15404–#15406): граф rN, место standing_seq, дело seq, учётка человека
+// user_seq — внутренних номеров базы на проводе нет (#8930).
 // Строка истории (items[].line) — [346] с fields из [347]; кадр сокета — [348]+[349]: ключа
 // payload в кадре нет, payload записи — line.fields.
+import { delivery, ME_SEAT, MY_REALM } from "./room-frames.mjs";
 
 export const SAMPLE_FIELDS = {
   kind: "text",
   relays_word: true,
-  by_word_of: "<id сообщения>",
+  by_word_of: 71,
   on_behalf_of: {
-    person: { id: "<uuid учётки человека>", handle: "alari" },
-    karta: "<uuid роли человека>",
+    person: { user_seq: 41, handle: "alari" },
     seq: 3,
     name: "<роль человека>",
-    realm: "@alari/nks-dev",
+    realm: MY_REALM,
   },
 };
 
@@ -26,12 +28,7 @@ export const SAMPLE_LINE = {
     seat_kind: "other",
     name: "companion",
     karta: { seq: 12, name: "<роль Спутника>" },
-    companion_of: {
-      karta: "<uuid роли человека>",
-      seq: 3,
-      name: "<роль человека>",
-      realm: "@alari/nks-dev",
-    },
+    companion_of: { seq: 3, name: "<роль человека>", realm: MY_REALM },
   },
   fields: SAMPLE_FIELDS,
   done: "<текст сообщения человека>",
@@ -41,16 +38,16 @@ const BODY = "<текст сообщения человека>";
 
 export const SAMPLE_FRAME = {
   type: "message",
-  id: "<uuid>",
+  id: "forward-14",
+  ...delivery("forward-14"),
   received_at: "<RFC3339>",
   stale: false,
   content_type: "text/plain",
   body_chars: [...BODY].length,
-  to_standing_id: "<uuid>",
+  to: ME_SEAT,
   to_standing: "@x:y",
-  realm: "@alari/nks-dev",
   karta_seq: 7,
-  room: { id: "<uuid дела>", seq: 31, zachin: "…", realm: "@alari/nks-dev", status: "open" },
+  room: { seq: 31, zachin: "…", realm: MY_REALM, status: "open", entry_id: 14 },
   entry_id: 14,
   numbering: "case",
   kind: "said",
@@ -63,10 +60,8 @@ export const SAMPLE_FRAME = {
     via: "room",
     auth: "<header|pat|oidc>",
     user: "<username>",
-    user_id: "<uuid учётки человека>",
     from_standing: "@alari:companion",
     from_seat_kind: "other",
-    from_standing_id: "<uuid места Спутника>",
     from_companion_of: 3,
     from_karta_seq: 12,
     user_karta_seq: 3,

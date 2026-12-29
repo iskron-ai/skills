@@ -11,6 +11,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname } from "node:path";
 
+import {
+  admit,
+  createAddresses,
+  legacyIn,
+  positive,
+  PUBLIC,
+  PUBLIC_HEADER,
+} from "./fake-addresses.mjs";
 import { answerRefusal } from "./fake-asks.mjs";
 import { capsFilter, capsOpen, capsState, capsUnknown, capsVisible } from "./fake-caps.mjs";
 import {
@@ -98,7 +106,7 @@ function mintAccess(st) {
 }
 
 // Ответ iskron_channel(action="register") — дословная форма живого сервера 0.74.0;
-// без id (registerNoId) строки id нет вовсе.
+// без id (registerNoId) строки id нет вовсе. id — публичный номер места (fake-addresses.mjs).
 const registeredText = (name, id) =>
   `Эта сессия теперь говорит от стояния @tester:${name ?? "(unnamed)"}. Ничего не выпущено и никто не вытеснен — слушающий на этом стоянии слушать не перестал.\n` +
   (id
@@ -340,6 +348,10 @@ export async function startFakeNks(opts = {}) {
     // Сокет стояния: connect выдаёт адрес ws на этом же сервере, апгрейд принимается,
     // hello уходит первым кадром; /control {ws_send, ws_close} гонит кадры и закрытия.
     ws: new Set(),
+    wsWaiting: new Map(), // сокет до hello → кадры, ждущие согласования
+    subscribes: [], // согласования одиночных сокетов, как пришли: { place, frame, refuse }
+    leaked: [], // внутренние номера мест, ушедшие в ответе, — ошибка границы фейка
+    legacyRefused: [], // { path, field } — запросы моста в прежнем формате, отвергнутые границей
     messages: new Map(), // id → полный текст: то, что history view=message отдаёт мосту при дочитывании
     status: null, // последняя принятая строка занятости
     wsToken: "tok",
@@ -441,6 +453,19 @@ export async function startFakeNks(opts = {}) {
     );
     return known ? known.canon : t;
   };
+  // Граница адресов: внутри — прежние имена, наружу и внутрь — публичные (fake-addresses.mjs).
+  const book = (st.addresses = createAddresses(st, slug));
+  /**
+   * Кадр сервера в сокет места — публичными адресами канала. До hello сервер данных не
+   * отдаёт (#15413): кадр ждёт согласования; подвисший сокет не получает ничего.
+   */
+  const push = (sock, frame) => {
+    if (st.hung.has(sock)) return;
+    const wait = st.wsWaiting.get(sock);
+    if (wait) return void wait.push(frame);
+    sock.write(wsFrame(0x1, book.frame(frame, st.wsChans.get(sock))));
+  };
+  st.push = push;
   const cleanName = (n) => String(n ?? "").trim() || "(unnamed)";
   // Адрес места мостовых мест: «@tester:имя»; /control {seatHandle: ""} — учётка без
   // хэндла, место печатается голым именем (решение #11011).
@@ -497,7 +522,21 @@ export async function startFakeNks(opts = {}) {
     if (realm == null || realm === "") return [...c.places.values()][0]?.name;
     return c.places.get(slug(realm))?.name;
   };
-  const json = (res, code, obj, headers = {}) => {
+  const json = (res, code, raw, headers = {}) => {
+    // Данные отказа называют места так же, как прочие ответы, — номерами.
+    const refusal = raw.result?._meta?.["iskron/refusal"];
+    const obj = refusal?.data
+      ? {
+          ...raw,
+          result: {
+            ...raw.result,
+            _meta: {
+              ...raw.result._meta,
+              "iskron/refusal": { ...refusal, data: book.out(refusal.data, "r5") },
+            },
+          },
+        }
+      : raw;
     if (obj.result?.structuredContent)
       st.structuredReplies.push({
         id: obj.id,
@@ -508,7 +547,10 @@ export async function startFakeNks(opts = {}) {
       date: new Date(st.snow()).toUTCString(),
       ...headers,
     });
-    res.end(JSON.stringify(obj));
+    const text = JSON.stringify(obj);
+    // Внутренний номер места в ответе — дыра самой границы, не моста: остановка фейка о ней скажет.
+    st.leaked.push(...book.leaks(text));
+    res.end(text);
   };
   // Fixture replies can exercise the streaming decoder across a UTF-8 byte boundary.
   const fixtureReply = async (res, obj, headers) => {
@@ -533,8 +575,12 @@ export async function startFakeNks(opts = {}) {
     if (!Array.isArray(fields.seats) || !fields.seats.length) return fields;
     return { ...fields, seats: fields.seats.slice(1), dropped: 1 };
   };
-  const fielded = (result, whole, garbled) => {
-    if (!st.structured || (st.structuredGate && !st.initAsked)) return result;
+  // Адрес места из connect и register — обязательная часть ответа (#15404, #6732): он едет
+  // полями и тогда, когда проба полей доски не просит (structured) — номеров в прозе мало.
+  const fielded = (result, inner, garbled, realm, said = false) => {
+    const seated = inner?.action !== "list";
+    if ((!st.structured && !seated) || (st.structuredGate && !st.initAsked)) return result;
+    const whole = book.fields(inner, realm, said);
     // structured: "null" — поле есть и равно null, как ответ LAB 0.159.0 учётке без хэндла.
     if (st.structured === "null") return { ...result, structuredContent: null };
     const fields = damaged(whole);
@@ -542,7 +588,7 @@ export async function startFakeNks(opts = {}) {
     return {
       ...result,
       structuredContent: fields,
-      ...(st.garble ? { content: [{ type: "text", text: garbled }] } : {}),
+      ...(st.structured && st.garble ? { content: [{ type: "text", text: garbled }] } : {}),
     };
   };
   // Отказ api как данные — _meta["iskron/refusal"] = {rule, status, data}; только под structured.
@@ -571,6 +617,34 @@ export async function startFakeNks(opts = {}) {
     ...(p.realm ? { realm: slug(p.realm) } : {}),
   });
 
+  /** Зов очереди подъёма наружу: дело — номером, автор-учётка — номером, контур — без id. */
+  const callOut = (item, realm) => book.out(item, realm);
+  /**
+   * Сигнал ленты поднятых (#6010): место с каналом и поколением, взятие и дела — номерами.
+   * Место вне каналов фейка (сигнал проб без моста) стоит на канале, названном его id.
+   */
+  const signalOut = (s, realm) => {
+    const { id: _id, standing, ...rest } = s;
+    if (!standing) return book.out(rest, realm);
+    const { id, holder_gen, ...named } = standing;
+    const at = [...st.channels].find(([, c]) =>
+      [...c.places.values()].some((p) => p.standing_id === id),
+    );
+    return {
+      ...book.out(rest, realm),
+      standing: {
+        ...named,
+        ...(id === undefined
+          ? {}
+          : {
+              ...book.seat(id, realm),
+              channel_seq: book.channel(at?.[0] ?? `of-${id}`),
+              holder_gen: holder_gen ?? book.holder(id).gen,
+            }),
+      },
+    };
+  };
+
   let base = null;
   const server = createServer(async (req, res) => {
     const u = new URL(req.url, base);
@@ -579,21 +653,45 @@ export async function startFakeNks(opts = {}) {
       st.agents.push({ method: req.method, path: p, ua: req.headers["user-agent"] ?? "" });
     if (st.requestHook?.(req, res, u)) return; // диспетчер каналов без апгрейда (fake-mux.mjs)
 
-    // Службу спрашивают о версии, когда сокет рвут: отвечает — служба жива.
-    // Молчит по умолчанию (404), как на выкатке; /control {versionUp:true} её поднимает.
+    // Службу спрашивают о версии дважды: перед сессией — о формате адресов, без кеша (#15413),
+    // и когда сокет рвут — отвечает, значит жива. На второй вопрос молчит по умолчанию (404),
+    // как на выкатке; /control {versionUp:true} её поднимает. Заголовка версии дверь не требует.
     if (p === "/api/version") {
-      if (
-        req.headers["x-nks-public-addresses"] === "public-addresses-v1" &&
-        req.headers["cache-control"] === "no-cache, no-store"
-      )
-        return json(res, 200, { version: "fake-9", public_addresses: "public-addresses-v1" });
-      return st.versionUp ? json(res, 200, { version: "fake-9" }) : json(res, 404, {});
+      const asked = req.headers["cache-control"] === "no-cache, no-store";
+      if (!asked && !st.versionUp) return json(res, 404, {});
+      return json(res, 200, { version: "fake-9", public_addresses: st.addressVersion ?? PUBLIC });
     }
+    // Двери api и адреса канала — только по согласованной версии (#15413): иначе 400 до эффекта,
+    // без эха. Вход слова (/api/channel/in/…) — чужая дверь, мост в неё не ходит.
+    const door =
+      (p.startsWith("/api/") && !p.startsWith("/api/channel/in/")) ||
+      p.startsWith("/channel/status/");
+    if (door && req.headers[PUBLIC_HEADER] !== PUBLIC) {
+      st.legacyRefused.push({ path: p, field: PUBLIC_HEADER });
+      return json(res, 400, {
+        title: "Bad Request",
+        errors: [{ rule: "public_addresses_required", data: { required: PUBLIC } }],
+      });
+    }
+    // Прежний адрес в пути — внутренний номер базы: 400, как несуществующая форма.
+    if (door && legacyIn(decodeURIComponent(p).split("/"))) {
+      st.legacyRefused.push({ path: p, field: "path" });
+      return json(res, 400, { title: "Bad Request", errors: [{ rule: "legacy_address" }] });
+    }
+    /** Тело двери; прежние поля и внутренние номера в нём — 422 до эффекта: null, ответ ушёл. */
+    const asked = async () => {
+      const b = JSON.parse((await body(req)) || "{}");
+      const field = legacyIn({ ...b, session_id: undefined, harness_session_id: undefined });
+      if (!field) return b;
+      st.legacyRefused.push({ path: p, field });
+      json(res, 422, { title: "Unprocessable", errors: [{ rule: "legacy_address" }] });
+      return null;
+    };
     if (p === "/api/people/v1/whoami" && req.method === "GET") {
       if (req.headers.authorization !== `Bearer ${st.pat}` || req.headers["x-nks-realm"])
         return json(res, 401, {});
       const id = st.peopleId ?? opts.peopleId;
-      return id ? json(res, 200, { id }) : json(res, 404, {});
+      return id ? json(res, 200, { user_seq: book.user(id) }) : json(res, 404, {});
     }
 
     // Резолвер api после выпуска (дело №1571 [82]–[89]): прямой вызов читает @owner/slug, UUID и
@@ -608,26 +706,33 @@ export async function startFakeNks(opts = {}) {
       st.apiShortRefused.push({ method: req.method, path: p, realm: req.headers["x-nks-realm"] });
       return json(res, 404, { error: "Realm not found" });
     }
-    if (await ordersRoute(st, req, res, p, { json, body, wsFrame })) return;
+    if (await ordersRoute(st, req, res, p, { json, asked, wsFrame })) return;
 
     // The orchestrator's take of a call (#12742; the door — #48 in case №6432): every body as it
     // came, with the realm, the bearer and the session header; takeAnswer {status, body?} — that
-    // answer (a body without `code` is a route's own refusal), otherwise 201 {room, entry_id};
-    // onTake — the probe's eye at the moment the take arrives.
+    // answer (a body without `code` is a route's own refusal), otherwise 201 {realm, room,
+    // entry_id}; onTake — the probe's eye at the moment the take arrives.
     const takeRoute = /^\/api\/cases\/v1\/realms\/([^/]+)\/invites\/take$/.exec(p);
+    const callOf = (b) => positive(b?.room) && positive(b?.invite);
     if (takeRoute && req.method === "POST") {
-      const asked = JSON.parse((await body(req)) || "{}");
+      const call = await asked();
+      if (!call) return;
+      if (!callOf(call)) return json(res, 422, { errors: [{ rule: "launch_address_invalid" }] });
       st.takes.push({
         realm: decodeURIComponent(takeRoute[1]),
-        body: asked,
+        body: call,
         bearer: (req.headers.authorization || "").replace(/^Bearer /, ""),
         session: req.headers["x-nks-session-id"] ?? null,
       });
       st.trail.push("take");
-      st.onTake?.(asked);
+      st.onTake?.(call);
       const a = st.takeAnswer;
       if (a) return json(res, a.status, a.body ?? { title: "Not Found" });
-      return json(res, 201, { room: asked.room, entry_id: 100 + st.takes.length });
+      return json(res, 201, {
+        realm: book.realm(decodeURIComponent(takeRoute[1])),
+        room: call.room,
+        entry_id: 100 + st.takes.length,
+      });
     }
     // The orchestrator's refusal of a call (#12929; the door — #48): every body as it came;
     // refuseAnswer {status, body?} — that answer; otherwise the queue's item of the call carries
@@ -635,48 +740,62 @@ export async function startFakeNks(opts = {}) {
     // same code again — 200 with the same entry, a new one — 201; no such open call — 404.
     const refuseRoute = /^\/api\/cases\/v1\/realms\/([^/]+)\/invites\/refuse$/.exec(p);
     if (refuseRoute && req.method === "POST") {
-      const asked = JSON.parse((await body(req)) || "{}");
+      const call = await asked();
+      if (!call) return;
+      if (!callOf(call)) return json(res, 422, { errors: [{ rule: "launch_address_invalid" }] });
       const realm = decodeURIComponent(refuseRoute[1]);
+      const receipt = { realm: book.realm(realm), room: call.room };
       st.refuses.push({
         realm,
-        body: asked,
+        body: call,
         bearer: (req.headers.authorization || "").replace(/^Bearer /, ""),
         session: req.headers["x-nks-session-id"] ?? null,
       });
       const a = st.refuseAnswer;
       if (a) return json(res, a.status, a.body ?? { title: "Not Found" });
-      const item = (st.orchestra?.realms?.[slug(realm)]?.invites ?? []).find(
-        (i) => i.entry_id === asked.invite && i.room_id === asked.room,
+      const item = (st.orchestra?.realms?.[slug(book.canon(realm))]?.invites ?? []).find(
+        (i) => i.entry_id === call.invite && book.room(i.room_id) === call.room,
       );
       if (!item) return json(res, 404, { code: "call_unknown" });
       const by = opts.refusalBy ?? /\bid\s+([0-9a-f-]{36})\b/i.exec(st.whoami)?.[1] ?? "tester";
       const had = (item.refusals ?? []).find((r) => r.by_user === by);
-      if (had?.reason === asked.reason)
-        return json(res, 200, { room: asked.room, entry_id: had.entry_id });
+      if (had?.reason === call.reason)
+        return json(res, 200, { ...receipt, entry_id: had.entry_id });
       const entry_id = 500 + st.refuses.length;
       item.refusals = [
         ...(item.refusals ?? []).filter((r) => r.by_user !== by),
-        { reason: asked.reason, by_user: by, at: new Date().toISOString(), entry_id },
+        { reason: call.reason, by_user: by, at: new Date().toISOString(), entry_id },
       ];
-      return json(res, 201, { room: asked.room, entry_id });
+      return json(res, 201, { ...receipt, entry_id });
     }
     // The api's doors at their area addresses only (the address table, #12640): /<area>/v1/….
     const caseRoute = /^\/api\/cases\/v1\/rooms\/([^/]+)(\/history)?$/.exec(p);
     // The open cases under one, by the api's word in case №6982 [46]: the filter's own name back.
+    // A case's number means nothing without its graph (#15405): the header names it.
+    const caseRealm = req.headers["x-nks-realm"];
+    if (p.startsWith("/api/cases/v1/rooms") && !/^r[1-9]\d*$/.test(caseRealm ?? ""))
+      return json(res, 400, { errors: [{ rule: "realm_required" }] });
     if (p === "/api/cases/v1/rooms" && u.searchParams.has("parent") && req.method === "GET") {
-      const parent = u.searchParams.get("parent");
+      const seq = Number(u.searchParams.get("parent"));
+      const parent = book.roomIn(seq);
       const items = Object.entries(st.caseRooms)
         .filter(([, c]) => c.parent === parent && c.status === "open")
-        .map(([id, c]) => ({ id, opened_by_standing_id: c.by, last_entry_id: c.entries.length }));
-      return json(res, 200, { items, parent });
+        .map(([id, c]) => ({
+          realm: caseRealm,
+          seq: book.room(id),
+          opened_by_standing: c.by ? book.seat(c.by, caseRealm) : null,
+          last_entry_id: c.entries.length,
+        }));
+      return json(res, 200, { items, parent: { realm: caseRealm, seq } });
     }
     if (caseRoute && req.method === "GET") {
       const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
       if ((!st.pat || bearer !== st.pat) && (!st.access || bearer !== st.access))
         return json(res, 401, { error: "unauthorized" });
-      const room = st.caseRooms[decodeURIComponent(caseRoute[1])];
+      const seq = Number(decodeURIComponent(caseRoute[1]));
+      const room = positive(seq) ? st.caseRooms[book.roomIn(seq)] : null;
       if (!room) return json(res, 404, { error: "not found" });
-      if (!caseRoute[2]) return json(res, 200, { status: room.status });
+      if (!caseRoute[2]) return json(res, 200, { realm: caseRealm, seq, status: room.status });
       // The holder's page form (#48): {items, cursor, numbering:"case"}; cursor — the last
       // covered entry's number, or the former one when nothing new; entries carry the case's
       // own numbers as `id` (#10995).
@@ -693,7 +812,13 @@ export async function startFakeNks(opts = {}) {
       const limit = Math.min(Number(u.searchParams.get("limit")) || 200, 200);
       const items = room.entries.filter((entry) => Number(entry.id) > since).slice(0, limit);
       const cursor = items.length ? Number(items[items.length - 1].id) : since;
-      return json(res, 200, { items, cursor, numbering: "case" });
+      return json(res, 200, {
+        realm: caseRealm,
+        room_seq: seq,
+        items: book.out(items, caseRealm, "", true),
+        cursor,
+        numbering: "case",
+      });
     }
 
     // Flat NodeView from API 0.185.4 (case 4603 [214]), no node/data fallback envelope.
@@ -739,9 +864,13 @@ export async function startFakeNks(opts = {}) {
       st.counts.orchestra_reads++;
       if (st.orchestraReadDelayMs) await new Promise((r) => setTimeout(r, st.orchestraReadDelayMs));
       const realm = slug(decodeURIComponent(orchestraRoute[1]));
+      const short = book.realm(realm);
       const state = st.orchestra?.realms?.[realm] ?? null;
       if (state?.refuse) return json(res, state.refuse, { error: "refused" });
-      if (orchestraRoute[2] === "invites") return json(res, 200, { items: state?.invites ?? [] });
+      if (orchestraRoute[2] === "invites")
+        return json(res, 200, {
+          items: (state?.invites ?? []).map((i) => ({ realm: short, ...callOut(i, short) })),
+        });
       // raised_holds: держать ли каждое следующее чтение ленты по очереди — до /control
       // {raised_release}; медленная перепроверка при быстром первом чтении без часов (#8202,
       // №4050). raisedHeld — сколько чтений встало на удержание.
@@ -761,7 +890,11 @@ export async function startFakeNks(opts = {}) {
         state.signals = [...signals, ...state.late];
         delete state.late;
       }
-      return json(res, 200, { items, cursor, numbering: "case" });
+      return json(res, 200, {
+        items: items.map((s) => signalOut(s, short)),
+        cursor,
+        numbering: "case",
+      });
     }
 
     // Штатное разрешение локатора (№1260 [27]): список графов под тем же api — короткая
@@ -804,9 +937,10 @@ export async function startFakeNks(opts = {}) {
 
     const patched = /^\/api\/places\/v1\/standings\/([^/]+)$/.exec(p);
     if (patched && req.method === "PATCH") {
-      const id = decodeURIComponent(patched[1]);
-      const b = JSON.parse((await body(req)) || "{}");
+      const b = await asked();
+      if (!b) return;
       const realm = req.headers["x-nks-realm"] ?? null;
+      const id = realm ? book.seatRef(realm, decodeURIComponent(patched[1])) : null;
       st.seatPatches.push({ id, body: b, auth: req.headers.authorization ?? null, realm });
       // Как api (#99): без X-NKS-Realm — 400; место ищется в графе заголовка, иначе 404.
       if (!realm) return json(res, 400, { error: "X-NKS-Realm header is required" });
@@ -820,7 +954,11 @@ export async function startFakeNks(opts = {}) {
       if (b.model === null) st.seatModels.delete(id);
       else if (typeof b.model === "string") st.seatModels.set(id, b.model);
       // The contract's StandingView: the seat as it now stands.
-      return json(res, 200, { id, status: "active", model: st.seatModels.get(id) ?? null });
+      return json(res, 200, {
+        ...book.seat(id, realm),
+        status: "active",
+        model: st.seatModels.get(id) ?? null,
+      });
     }
 
     // api 0.124.0 (дело №675 [49], узел #7621): снятие по ws-токену снимает КАНАЛ — все его места,
@@ -829,9 +967,28 @@ export async function startFakeNks(opts = {}) {
     // ws_token_not_current, ничего не тронуто. stopAbsent: 404 | 405 — api без этой ручки (404 без
     // правила, как незнакомый маршрут). beforeStopReply — проба вклинивается до ответа.
     const WS_DOOR = "/api/places/v1/channel/ws/";
+    // Полный кадр по номеру доставки (#15406): граф назван и в запросе, и в заголовке, секрет —
+    // текущий сокет канала, адресат — место этого канала. Чего нет — 404, ничего не названо.
+    const cutRoute = /^\/api\/places\/v1\/channel\/msg\/([^/]+)\/([1-9]\d*)$/.exec(p);
+    if (cutRoute && req.method === "GET") {
+      const realm = u.searchParams.get("realm");
+      const chan = st.wsChannel.get(decodeURIComponent(cutRoute[1]));
+      const cut = realm === req.headers["x-nks-realm"] && book.sent(realm, Number(cutRoute[2]));
+      const ours = cut && cut.wire.channel_seq === undefined && st.messages.has(cut.id);
+      st.counts.full_reads = (st.counts.full_reads ?? 0) + 1;
+      if (!chan || !ours) return json(res, 404, { errors: [{ rule: "frame_not_found" }] });
+      const { truncated: _t, incomplete: _i, ...whole } = cut.wire;
+      return json(res, 200, {
+        ...whole,
+        channel_seq: book.channel(chan),
+        body: st.messages.get(cut.id),
+      });
+    }
     const endRoute = p.startsWith(WS_DOOR) && p.endsWith("/event");
     if (endRoute && req.method === "POST") {
-      st.endEvents.push(JSON.parse((await body(req)) || "{}"));
+      const event = await asked();
+      if (!event) return;
+      st.endEvents.push(event);
       st.trail.push(`event:${st.endEvents.at(-1).reason ?? st.endEvents.at(-1).event}`);
       const e = st.endEvent;
       if (e === "drop") return req.socket.destroy(); // a network error: no answer at all
@@ -891,19 +1048,25 @@ export async function startFakeNks(opts = {}) {
       if (st.stopReplyDelayMs) await new Promise((r) => setTimeout(r, st.stopReplyDelayMs));
       if (endRoute)
         return json(res, 200, {
-          ended: ended.map((e) => e.standing_id),
-          ...(vest ? { waiting } : {}),
+          ended: ended.map((e) => book.seat(e.standing_id)),
+          ...(vest ? { waiting: waiting.map((id) => book.seat(id)) } : {}),
           event: st.endEvents.at(-1)?.event,
         });
       return json(res, 200, {
-        channel_id: st.wsChannel.get(tok),
+        channel_seq: book.channel(chanId),
         ended_by: "self",
-        ended,
+        ended: ended.map((e) => ({ ...book.seat(e.standing_id), ended_at: e.ended_at })),
       });
     }
 
     if (p.startsWith("/channel/status/") && req.method === "POST") {
-      const { text, standing_id } = JSON.parse((await body(req)) || "{}");
+      const said = await asked();
+      if (!said) return;
+      const { text, realm: ofRealm, standing_seq } = said;
+      const standing_id =
+        standing_seq === undefined ? undefined : book.seatIn(ofRealm, standing_seq);
+      if (standing_seq !== undefined && !standing_id)
+        return json(res, 404, { errors: [{ rule: "standing_not_found" }] });
       st.counts.status_requests++;
       if (st.statusDelayMs) {
         // A slow status surface, whose write lands with its answer: a client
@@ -945,8 +1108,8 @@ export async function startFakeNks(opts = {}) {
         return json(res, 422, { error: "busy line too long" });
       }
       // statusNormalize: сервер кладёт строку со сжатыми пробелами, без предупреждения.
-      const said = st.statusNormalize ? text.replace(/\s+/g, " ").trim() : text;
-      const kept = trim ? trimToWord(said, 64) : said;
+      const line = st.statusNormalize ? text.replace(/\s+/g, " ").trim() : text;
+      const kept = trim ? trimToWord(line, 64) : line;
       st.status = kept;
       st.counts.status_posts++;
       // Строка держится у места: со standing_id — у одного места канала, без него — у всех (#5838).
@@ -976,15 +1139,12 @@ export async function startFakeNks(opts = {}) {
 
     if (p === "/control") {
       const patch = JSON.parse((await body(req)) || "{}");
-      ordersControl(st, patch, wsFrame);
+      ordersControl(st, patch);
       if (patch.caseRooms !== undefined) st.caseRooms = patch.caseRooms;
-      if (typeof patch.ws_send === "string") {
-        for (const sock of st.ws) if (!st.hung.has(sock)) sock.write(wsFrame(0x1, patch.ws_send));
-      }
+      if (typeof patch.ws_send === "string") for (const sock of st.ws) push(sock, patch.ws_send);
       // Очередь разом (повтор платформы после переподключения): кадры по порядку, одним запросом.
       if (Array.isArray(patch.ws_send_many)) {
-        for (const text of patch.ws_send_many)
-          for (const sock of st.ws) if (!st.hung.has(sock)) sock.write(wsFrame(0x1, text));
+        for (const text of patch.ws_send_many) for (const sock of st.ws) push(sock, text);
       }
       // Подвисшее соединение (#5380): сокет открыт, но служба больше ничего в него не пишет — ни пинга, ни кадра, ни закрытия.
       if (patch.ws_hang) for (const sock of st.ws) st.hung.add(sock);
@@ -1022,8 +1182,7 @@ export async function startFakeNks(opts = {}) {
       // Кадр как есть — только сокетам одного места.
       if (patch.ws_send_name) {
         const { name, text } = patch.ws_send_name;
-        for (const sock of st.ws)
-          if (st.wsNames.get(sock) === name && !st.hung.has(sock)) sock.write(wsFrame(0x1, text));
+        for (const sock of st.ws) if (st.wsNames.get(sock) === name) push(sock, text);
       }
       // Отъём места новым держателем (#6706): кодом закрываются прежние сокеты места, новейший цел.
       if (patch.ws_close_old) {
@@ -1047,6 +1206,7 @@ export async function startFakeNks(opts = {}) {
         "garble",
         "fieldsDamage", // "dropped" | "incomplete" | null — неполные поля (под structured)
         "versionUp",
+        "addressVersion", // формат адресов, который называет GET /version; иной — мост не начинает сессии (#15413)
         "serverVersion",
         "refreshStatus",
         "refreshError",
@@ -1128,7 +1288,7 @@ export async function startFakeNks(opts = {}) {
           const found = [...c.places].find(([, p]) => p.name === name);
           if (!found) continue;
           const [realm, pl] = found;
-          const frame = JSON.stringify({
+          const frame = {
             type: "message",
             id: id ?? token("say"),
             received_at: new Date().toISOString(),
@@ -1140,10 +1300,8 @@ export async function startFakeNks(opts = {}) {
             realm,
             karta_seq: Number(pl.karta),
             body: text,
-          });
-          for (const sock of st.ws)
-            if (st.wsNames.get(sock) === name && !st.hung.has(sock))
-              sock.write(wsFrame(0x1, frame));
+          };
+          for (const sock of st.ws) if (st.wsNames.get(sock) === name) push(sock, frame);
         }
       }
       // Чужое живое место на доске — как если бы его держал мост другой сессии.
@@ -1429,6 +1587,7 @@ export async function startFakeNks(opts = {}) {
     if (p === "/mcp" && req.method === "POST") {
       st.counts.mcp++;
       const msg = JSON.parse(await body(req));
+      let callRecord = null; // запись этого вызова в st.calls
       st.mcpRequests.push({
         msg,
         step: req.headers["x-agent-step"],
@@ -1477,7 +1636,8 @@ export async function startFakeNks(opts = {}) {
       }
       if (msg.method === "tools/call" && msg.params) {
         const { name, arguments: sent } = msg.params;
-        st.calls.push({ name, arguments: structuredClone(sent ?? {}) });
+        callRecord = { name, arguments: structuredClone(sent ?? {}) };
+        st.calls.push(callRecord);
         st.trail.push(`call:${name}:${sent?.action ?? ""}`);
         // Медленный api на выходе из дела (/control {case_leave_hang}): leave не отвечает вовсе.
         if (st.caseLeaveHang && name === "iskron_case" && sent?.action === "leave") return;
@@ -1758,6 +1918,31 @@ export async function startFakeNks(opts = {}) {
       // смену id и один помнит выведенное имя.
       if (msg.method === "tools/call" && msg.params?.name === "iskron_channel") {
         const a = msg.params.arguments ?? {};
+        // Внутренний номер в аргументах останавливает вызов до эффекта (#189, #15412); место
+        // тул берёт именем или sN в поле standing, канал — только cN и только у close (#2363).
+        // Тело слова и attrs — данные вызывающего, не адрес.
+        const legacy =
+          legacyIn({ ...a, text: undefined, attrs: undefined }) ??
+          (a.channel !== undefined && !(a.action === "close" && /^c[1-9]\d*$/.test(a.channel))
+            ? "channel"
+            : null);
+        if (legacy) {
+          st.legacyRefused.push({ path: `iskron_channel:${a.action}`, field: legacy });
+          const result = refused(
+            `Отказано (422): ${legacy} — не публичный адрес`,
+            "Abgelehnt (422).",
+            { rule: "legacy_address", status: 422 },
+          );
+          return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
+        }
+        // Дальше — внутренние имена: sN — id места, satellite_of — id места запустившего.
+        const seatRef = book.seatRef(a.realm, a.standing);
+        if (seatRef !== undefined && a.action === "revoke") {
+          a.channel = seatRef ?? "unknown";
+          delete a.standing;
+        }
+        const parent = /^(?:(r[1-9]\d*)\/)?s([1-9]\d*)$/.exec(String(a.satellite_of ?? ""));
+        if (parent) a.satellite_of = book.seatIn(parent[1] ?? a.realm, Number(parent[2]));
         // Резолвер после выпуска (решение #8200, вопрос #8677): имя без префикса — только свой
         // граф учётки (@tester/…); голый слаг чужого — 404, как у api.
         const bare = String(a.realm ?? "").trim();
@@ -1990,6 +2175,12 @@ export async function startFakeNks(opts = {}) {
           const seatId = st.registerNoId
             ? null
             : st.channels.get(st.standings.get(sid))?.places.get(slug(a.realm))?.standing_id;
+          if (seatId && a.spawned_for) book.holder(seatId).spawned_for = a.spawned_for;
+          // Место рядом встаёт к держателю канала: сессия и поколение — его (#15447).
+          if (seatId && reg.added) {
+            const first = [...st.channels.get(reg.channel).places.values()][0];
+            book.holder(seatId).session = book.holder(first.standing_id).session;
+          }
           if (seatId && typeof a.model === "string" && a.model) st.seatModels.set(seatId, a.model);
           // The MCP session the register bound the seat in (#12941): a revoke with it is the seat's own.
           if (seatId && sid) (st.seatSessions ??= new Map()).set(seatId, sid);
@@ -2020,7 +2211,7 @@ export async function startFakeNks(opts = {}) {
                       type: "text",
                       text: (st.english === true ? registeredTextEn : registeredText)(
                         a.name,
-                        seatId,
+                        seatId && `s${book.seat(seatId, a.realm).standing_seq}`,
                       ),
                     },
                   ],
@@ -2032,6 +2223,7 @@ export async function startFakeNks(opts = {}) {
                       seats: [
                         {
                           ...(seatId ? { seat_id: seatId } : {}),
+                          karta_seq: Number(String(a.karta).replace(/^#/, "")) || undefined,
                           standing: seatAddr(cleanName(a.name)),
                           opened: !existed,
                           locale: a.locale ?? "ru",
@@ -2040,6 +2232,8 @@ export async function startFakeNks(opts = {}) {
                       ],
                     },
                 `Sitzung spricht jetzt für @tester:${a.name ?? "(unnamed)"}.`,
+                a.realm,
+                typeof st.registerFields === "function",
               ),
             },
             extra,
@@ -2131,6 +2325,7 @@ export async function startFakeNks(opts = {}) {
                 { content: [{ type: "text", text: lines.join("\n") }] },
                 { action: "list", seats },
                 `Kanäle in unbekannter Form: ${seats.length}`,
+                a.realm,
               ),
             },
             extra,
@@ -2275,6 +2470,7 @@ export async function startFakeNks(opts = {}) {
                       seat_id: st.channels.get(chan)?.places.get(slug(a.realm))?.standing_id,
                       channel_id: chan,
                       karta_seq: Number(karta),
+                      standing: seatAddr(cleanName(a.name)),
                       inbound: `${base}/api/channel/in/mailbox-${a.name ?? "unnamed"}`,
                       locale: a.locale ?? "ru",
                     },
@@ -2282,6 +2478,7 @@ export async function startFakeNks(opts = {}) {
                 },
                 // Секреты — только в тексте, и под garble тоже (слово держателя nks-mcp, дело №186).
                 `Platz genommen.\nSocket: ${wsUrl}\nStatus: ${base}/channel/status/${st.wsToken}`,
+                a.realm,
               ),
             },
             extra,
@@ -2318,16 +2515,7 @@ export async function startFakeNks(opts = {}) {
               const seats = [...c.places.values()];
               if (st.endedFrame === "beside-first") seats.reverse();
               for (const p of seats)
-                sock.write(
-                  wsFrame(
-                    0x1,
-                    JSON.stringify({
-                      type: "standing_ended",
-                      standing_id: p.standing_id,
-                      by: "self",
-                    }),
-                  ),
-                );
+                push(sock, { type: "standing_ended", standing_id: p.standing_id, by: "self" });
               continue;
             }
             const shut = () => {
@@ -2389,13 +2577,10 @@ export async function startFakeNks(opts = {}) {
             };
             return json(res, 200, { jsonrpc: "2.0", id: msg.id, result }, extra);
           }
-          // Записанный вызов называет и имя снятого по id: пробы считают снятия по имени места.
+          // Записанный вызов называет и имя снятого по номеру: пробы считают снятия по имени места.
           if (byId && a.standing === undefined) {
             a.standing = byId.name;
-            const rec = st.calls.findLast(
-              (c) => c.arguments?.action === "revoke" && c.arguments.channel === a.channel,
-            );
-            if (rec && rec.arguments.standing === undefined) rec.arguments.standing = byId.name;
+            callRecord.arguments.standing = byId.name;
           }
           const name = byId?.name ?? String(a.standing ?? "").replace(/^.*:/, "");
           // Снятие — по id места; основное место канала не снимается, пока на
@@ -2484,12 +2669,7 @@ export async function startFakeNks(opts = {}) {
             for (const sock of st.ws)
               if (st.wsChans.get(sock) === chan)
                 for (const id of endedIds)
-                  sock.write(
-                    wsFrame(
-                      0x1,
-                      JSON.stringify({ type: "standing_ended", standing_id: id, by: "self" }),
-                    ),
-                  );
+                  push(sock, { type: "standing_ended", standing_id: id, by: "self" });
             if (st.revokeReplyDelayMs)
               await new Promise((r) => setTimeout(r, st.revokeReplyDelayMs));
             return json(
@@ -2771,7 +2951,10 @@ export async function startFakeNks(opts = {}) {
           );
         const text =
           msg.params.name === "iskron_me" && msg.params.arguments?.action === "whoami"
-            ? st.whoami
+            ? st.whoami.replace(
+                /\bid\s+([0-9a-f-]{36})\b/i,
+                (_, id) => `user_seq: ${book.user(id)}`,
+              )
             : msg.params.name === "iskron_me"
               ? "Готовность @tester (Tester)\nпризнаки (1):\n" +
                 (m
@@ -3141,9 +3324,9 @@ export async function startFakeNks(opts = {}) {
     res.end();
   });
 
-  // Минимальный ws-сервер: апгрейд по адресу сокета стояния, hello первым кадром,
-  // дальше кадры и закрытия по /control. Входящее от клиента не разбирается —
-  // сторона моста ничего не шлёт, кроме ответов на закрытие.
+  // Минимальный ws-сервер: апгрейд по адресу сокета стояния, первым говорит клиент —
+  // subscribe с версией адресов, сессией и привязками возврата (#15413, #15447); hello
+  // отвечает ему, отказ — кадр error и закрытие 1008; дальше кадры и закрытия по /control.
   server.on("upgrade", (req, socket) => {
     const u = new URL(req.url, base);
     st.agents.push({ method: "UPGRADE", path: u.pathname, ua: req.headers["user-agent"] ?? "" });
@@ -3202,6 +3385,32 @@ export async function startFakeNks(opts = {}) {
     // слушало бы и после смерти моста. Кадр закрытия клиента (opcode 8) — конец сокета;
     // текстовый кадр pulse (#7529) ложится в st.pulses с местом сокета и временем.
     let inbound = Buffer.alloc(0);
+    let muted = false;
+    st.wsWaiting.set(socket, []);
+    const agree = (first) => {
+      const got = chan ? admit(st, chan, first) : { refuse: "secret_invalid" };
+      st.subscribes.push({ place: placeName, frame: first, refuse: got.refuse ?? null });
+      if (got.refuse) {
+        const error = { type: "error", code: got.refuse, reason: got.refuse };
+        socket.write(wsFrame(0x1, JSON.stringify(error)));
+        const why = Buffer.from(got.refuse);
+        socket.write(wsFrame(0x8, Buffer.concat([Buffer.from([1008 >> 8, 1008 & 0xff]), why])));
+        return socket.end();
+      }
+      if (muted) return; // согласовано, но hello не идёт — служба медлит
+      const hello = {
+        type: "hello",
+        ...got.hello,
+        pending: st.helloPending ?? 0,
+        standings: book.rows(chan, !!st.helloNoIds),
+        ping_interval_seconds: opts.helloPingS ?? (opts.pingMs ? opts.pingMs / 1000 : 30),
+      };
+      socket.write(wsFrame(0x1, JSON.stringify(st.helloHook?.(hello) ?? hello)));
+      const waited = st.wsWaiting.get(socket) ?? [];
+      st.wsWaiting.delete(socket);
+      for (const frame of waited) push(socket, frame);
+    };
+    let agreed = false;
     socket.on("data", (buf) => {
       inbound = Buffer.concat([inbound, buf]);
       for (const f of clientFrames(inbound)) {
@@ -3212,6 +3421,17 @@ export async function startFakeNks(opts = {}) {
         try {
           frame = JSON.parse(f.payload.toString("utf8"));
         } catch {}
+        if (!agreed) {
+          agreed = true;
+          agree(frame);
+          continue;
+        }
+        const legacy = legacyIn(frame);
+        if (legacy) {
+          st.legacyRefused.push({ path: `ws:${frame?.type}`, field: legacy });
+          continue;
+        }
+        frame = book.heard(frame);
         if (frame?.type === "pulse") st.pulses.push({ at: Date.now(), place: placeName, frame });
         if (frame?.type === "life") st.lives.push({ at: Date.now(), place: placeName, frame });
       }
@@ -3222,6 +3442,7 @@ export async function startFakeNks(opts = {}) {
       st.wsNames.delete(socket);
       st.wsChans.delete(socket);
       st.wsAddress.delete(socket);
+      st.wsWaiting.delete(socket);
       // Последний сокет места закрыт — «не слушает» сразу (прежние серверы держали «слушает» ещё ~40 с;
       // такое окно проба ставит сама через /control {places: [{…, listening: true}]}.
       const stillHeld =
@@ -3231,29 +3452,12 @@ export async function startFakeNks(opts = {}) {
       if (!stillHeld) for (const pl of st.places.values()) if (ofPlace(pl)) pl.listening = false;
     });
     socket.on("error", () => st.ws.delete(socket));
+    // Сокет открыт, hello не будет — возврат с диска не дождётся доказательства слуха.
     if (st.wsMute > 0) {
       st.wsMute--;
-      return; // сокет открыт, hello нет — возврат с диска не дождётся доказательства слуха
+      muted = true;
+      return;
     }
-    socket.write(
-      wsFrame(
-        0x1,
-        JSON.stringify({
-          type: "hello",
-          pending: st.helloPending ?? 0,
-          // Все места канала — как у настоящей поверхности (#5838).
-          // Форма наблюдена на живом сервере (мост 6.11.0).
-          standings: [...(st.channels.get(chan)?.places ?? [])].map(([realm, p]) => ({
-            karta_seq: Number(p.karta),
-            pending: 0,
-            realm,
-            standing: seatAddr(p.name),
-            ...(st.helloNoIds ? {} : { standing_id: p.standing_id }),
-          })),
-          ping_interval_seconds: opts.helloPingS ?? (opts.pingMs ? opts.pingMs / 1000 : 30),
-        }),
-      ),
-    );
     // Протокольный пинг, как у контура (opcode 9, пустая нагрузка): только когда проба его просит.
     if (opts.pingMs) {
       const t = setInterval(() => {
@@ -3290,6 +3494,10 @@ export async function startFakeNks(opts = {}) {
       const bare = st.agents.filter(
         (r) => !BRIDGE_AGENT.test(r.ua) && r.ua !== "probe" && r.ua !== past,
       );
+      if (st.leaked.length)
+        setImmediate(() => {
+          throw new Error(`the fake let inner seat ids out: ${[...new Set(st.leaked)].join(", ")}`);
+        });
       if (!bare.length) return;
       const err = new Error(
         `requests without user-agent ${BRIDGE_AGENT} (#9972): ` +

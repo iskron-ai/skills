@@ -12,6 +12,7 @@ import { test } from "node:test";
 
 import { socketPathOf } from "../shared/standings.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
+import { nameOf } from "./fake-addresses.mjs";
 import { pastRelease } from "./fake-nks.mjs";
 
 process.env.ISKRON_STANDING_PART = "hints"; // свод регистрирует свои пробы только в своих частях
@@ -47,9 +48,9 @@ async function seatWithWatchdog(t) {
 /** Побудка месту: кадр сервера; возвращает её текст у читателя — тело и блок. */
 async function wake(fake, wd, body) {
   await fake.control({ ws_send: JSON.stringify({ type: "message", id: body, body }) });
-  await waitFor(() => wd.events.some((e) => e.frame?.id === body), `${body} to the reader`);
+  await waitFor(() => wd.events.some((e) => nameOf(e.frame?.id) === body), `${body} to the reader`);
   await new Promise((r) => setTimeout(r, 200)); // its ack reaches the door
-  const ev = wd.events.find((e) => e.frame?.id === body);
+  const ev = wd.events.find((e) => nameOf(e.frame?.id) === body);
   return `${body}\n${ev.hints ?? ""}`;
 }
 
@@ -360,8 +361,11 @@ test("a reader that never acks: the next tool reply carries the hint, said as a 
   await fake.control({
     ws_send: JSON.stringify({ type: "message", id: "НЕТ-ACK", body: "НЕТ-ACK" }),
   });
-  await waitFor(() => raw.events.some((e) => e.frame?.id === "НЕТ-ACK"), "the wake to the reader");
-  assert.equal(count(raw.events.find((e) => e.frame?.id === "НЕТ-ACK").hints ?? ""), 1);
+  await waitFor(
+    () => raw.events.some((e) => nameOf(e.frame?.id) === "НЕТ-ACK"),
+    "the wake to the reader",
+  );
+  assert.equal(count(raw.events.find((e) => nameOf(e.frame?.id) === "НЕТ-ACK").hints ?? ""), 1);
   const next = replyText(await look(bridge, 11));
   assert.equal(count(next), 1, `not acked: the reply lost the hint:\n${next}`);
   assert.match(next, /\[weave:r1#5\] повтор: /, next);
@@ -381,8 +385,8 @@ test("a reattaching reader that answers only after the ring: the ring wake carri
   });
   await new Promise((r) => setTimeout(r, 300)); // in the ring: nobody listens
   const raw = await rawDoor(t, standings, { takes: "after", acks: true });
-  await waitFor(() => raw.events.some((e) => e.frame?.id === "ПОЗДНО"), "the ring's wake");
-  const ring = raw.events.find((e) => e.frame?.id === "ПОЗДНО");
+  await waitFor(() => raw.events.some((e) => nameOf(e.frame?.id) === "ПОЗДНО"), "the ring's wake");
+  const ring = raw.events.find((e) => nameOf(e.frame?.id) === "ПОЗДНО");
   assert.equal(
     count(ring.hints ?? ""),
     1,
@@ -439,8 +443,8 @@ test("a stale ack of a wake whose hint was cleared by done and given again leave
   await fake.control({ look_meta: [{ [HINTS]: [HINT] }, { [DONE]: [KEY] }, { [HINTS]: [HINT] }] });
   const blockOf = async (id) => {
     await fake.control({ ws_send: JSON.stringify({ type: "message", id, body: id }) });
-    await waitFor(() => raw.events.some((e) => e.frame?.id === id), `the wake ${id}`);
-    return raw.events.find((e) => e.frame?.id === id).hints ?? "";
+    await waitFor(() => raw.events.some((e) => nameOf(e.frame?.id) === id), `the wake ${id}`);
+    return raw.events.find((e) => nameOf(e.frame?.id) === id).hints ?? "";
   };
   assert.equal(count(replyText(await look(bridge, 10))), 0, "a capable reader: the reply has it");
   const first = await blockOf("ПЕРВАЯ");
@@ -522,7 +526,7 @@ test("a declaring notified client and the shipped watchdog on one seat: the hint
     provenance: { from_standing: "@a:b" },
   };
   await fake.control({ ws_send: JSON.stringify(f) });
-  const of = (n) => n.params?.data?.frame?.id === "СЛОВО-1";
+  const of = (n) => nameOf(n.params?.data?.frame?.id) === "СЛОВО-1";
   await waitFor(() => bridge.notifications.some(of) && wd.out.includes("СЛОВО-1"), "both wakes");
   await new Promise((r) => setTimeout(r, 300));
   const harness = bridge.notifications

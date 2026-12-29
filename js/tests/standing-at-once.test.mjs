@@ -8,7 +8,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { ask, ME, ME_ID, roomFrame, SIB } from "./room-frames.mjs";
+import { ask, ME, ME_SEAT, roomFrame, SIB } from "./room-frames.mjs";
 
 process.env.ISKRON_STANDING_PART = "at-once"; // свод регистрирует свои пробы только в своих частях
 const { connected, sendRoom, waitFor } = await import("./standing.suite.mjs");
@@ -72,7 +72,7 @@ async function batched(t, frame) {
   assert.ok(entryIn(events, frame.entry_id).ev.batch, `[${frame.entry_id}] not as a batch line`);
 }
 
-const MY_SEAT = { id: ME_ID, standing: ME, name: "proba" };
+const MY_SEAT = { ...ME_SEAT, standing: ME, name: "proba" };
 const word = (entry_id, to) => {
   const f = roomFrame("said", { entry_id, key: "said", stack: "defer", body: `СЛОВО-${entry_id}` });
   if (to) f.line.fields = { kind: "text", to };

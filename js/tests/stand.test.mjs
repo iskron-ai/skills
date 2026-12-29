@@ -28,7 +28,9 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as nodeTest } from "node:test";
 
+import { seatKey } from "../shared/public-address.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
+import { launchEnv } from "./fake-addresses.mjs";
 import { startFakeCodex } from "./fake-codex.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { progress } from "./room-frames.mjs";
@@ -121,7 +123,7 @@ const textOf = (reply) => (reply.result?.content ?? []).map((c) => c.text ?? "")
 const sentToChannel = (fake) =>
   fake.state.calls.filter((c) => c.name === "iskron_channel").map((c) => c.arguments);
 
-const SPAWN = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+const SPAWN = { invite: 7, room: 1317 };
 for (const kind of [
   "foreign only",
   "foreign pair",
@@ -170,8 +172,11 @@ for (const env of [
   "7",
   "bad json",
   "{}",
-  `{"invite":7,"invite":7,"room":"${SPAWN.room}"}`,
-  JSON.stringify({ ...SPAWN, invite: 8 }),
+  `{"realm":"r5","spawned_for":{"invite":7,"invite":7,"room":${SPAWN.room}}}`,
+  JSON.stringify(SPAWN), // the pair without its graph, as before #15405
+  launchEnv({ ...SPAWN, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" }),
+  launchEnv(SPAWN, "@nks/nks-dev"),
+  launchEnv({ ...SPAWN, invite: 8 }),
 ])
   test(`spawned_for invalid/conflicting environment ${env} refuses before connect/register`, async (t) => {
     const { bridge, fake } = await ready(t, ASKS_FIELDS, { ISKRON_SPAWNED_FOR: env });
@@ -274,7 +279,7 @@ test("spawned_for raw register receives explicit pair and raw connect refuses be
 
 test("spawned_for identical sources allowed, not inherited by another graph/role", async (t) => {
   const { bridge, fake } = await ready(t, ASKS_FIELDS, {
-    ISKRON_SPAWNED_FOR: JSON.stringify(SPAWN),
+    ISKRON_SPAWNED_FOR: launchEnv(SPAWN),
   });
   fake.state.structured = true;
   fake.state.futureArgs.iskron_channel = ["spawned_for"];
@@ -308,7 +313,7 @@ for (const source of ["explicit", "env"])
     const { bridge, fake } = await ready(
       t,
       ASKS_FIELDS,
-      source === "env" ? { ISKRON_SPAWNED_FOR: JSON.stringify(SPAWN) } : {},
+      source === "env" ? { ISKRON_SPAWNED_FOR: launchEnv(SPAWN) } : {},
     );
     fake.state.structured = true;
     fake.state.futureArgs.iskron_channel = ["spawned_for"];
@@ -377,8 +382,8 @@ test("spawned_for take:true on the held seat keeps the seat, its id and its pair
   });
   assert.ok(!took.error && !took.result?.isError, textOf(took));
   assert.equal(seat(took)?.standing, seat(first)?.standing, textOf(took));
-  assert.ok(seat(first)?.seat_id, JSON.stringify(first.result?.structuredContent));
-  assert.equal(seat(took)?.seat_id, seat(first)?.seat_id, textOf(took));
+  assert.ok(seatKey(seat(first)), JSON.stringify(first.result?.structuredContent));
+  assert.equal(seatKey(seat(took)), seatKey(seat(first)), textOf(took));
   // Inside the launch take:true moves nothing: the launch seat answers, no second claim (#12942).
   assert.deepEqual(sentToChannel(fake).slice(before), [], "nothing sent for the take");
 });
@@ -680,6 +685,7 @@ for (const value of [
   { ...SPAWN, invite: Number.MAX_SAFE_INTEGER + 1 },
   { ...SPAWN, invite: "7" },
   { ...SPAWN, room: "3952" },
+  { ...SPAWN, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" },
 ])
   test(`spawned_for rejects invalid explicit pair ${JSON.stringify(value)} before seating`, async (t) => {
     const { bridge, fake } = await ready(t);
@@ -3796,7 +3802,7 @@ for (const own of [false, true])
       fake.mcpUrl,
       home,
       process.cwd(),
-      { ISKRON_SPAWNED_FOR: JSON.stringify(parent) },
+      { ISKRON_SPAWNED_FOR: launchEnv(parent) },
       ["--satellite"],
     );
     t.after(() => b.stop());
@@ -4865,30 +4871,25 @@ test("satellite: karta of another role stands as <caller>.sub-1 in THAT role, an
 // attr (#6064: a satellite neither inherits the role's undelivered mail nor joins
 // its fan-out): satellite_of = the caller's standing_id, in the body of connect
 // and register. The id is printed only by the board of ONE role (list with karta),
-// last under the place, after 🪪, 💬 and 📥 — the fixture is the live board of
-// api 0.91 verbatim; the realm-wide board carries no id line at all. A session
+// by its public number (#15404); the board's fields carry it on every row. A session
 // bridge never sends the field: a server that does not know it yet must not be
 // touched by ordinary deliveries.
-const LIVE_KARTA_BOARD = `Каналы #931 (4):
-  #931 👨‍💻 Разработчик скилл-репозиториев агента 能 · @alari:16-m3.skills.opus-5-5 — живой · простой 6h · слушает · сокет был 2026-09-26T07:11:15.925457Z · открыл @alari
-     🪪 claude-opus-5-5 · build={"name":"iskron-bridge","stamp":"dc25f0fd","version":"6.17.0"}, harness=claude-code
-     💬 «6.19.0 вышел; волна 2 (дело 13) — после выката на бой» · 2026-09-26T06:15:48.664685Z
-     📥 https://app.iskron.ru/api/channel/in/nks_chh_2O4L1IuLhwYxeieF_UI2KVKScmxoquh4TeKQUlfX2yg
-     id 9499a342-4b74-486f-848c-b7236b36384d`;
-const LIVE_BOARD = LIVE_KARTA_BOARD.replace("Каналы #931 (4):", "Каналы (1):").replace(
-  /\n\s*id \S+$/,
-  "",
-);
 test("satellite: connect and register carry satellite_of = the caller's place id; a session bridge sends no such field", async (t) => {
   const fake = await startFakeNks({ pat: PAT });
   t.after(() => fake.stop());
-  const ID = "9499a342-4b74-486f-848c-b7236b36384d";
   const caller = "16-m3.skills.opus-5-5";
-  await fake.control({ boardText: LIVE_BOARD, boardByKarta: { 931: LIVE_KARTA_BOARD } });
+  fake.state.structured = true;
+  await fake.control({
+    seatHandle: "@alari",
+    places: [{ karta: "931", name: caller, listening: true }],
+  });
   const sat = await satelliteBridge(t, fake);
   const r = await standAs(sat, { ...SAT_ARGS, satellite_of: `@alari:${caller}` });
   assert.ok(!r.result?.isError, `${textOf(r)}\n${sat.stderr}`);
   assert.doesNotMatch(textOf(r), /доска не напечатала/, textOf(r));
+  const inner = fake.state.places.get(`931:${caller}`).id;
+  const ID = fake.state.addresses.seatKey(inner);
+  assert.match(ID, /^r5\/s\d+$/);
   // What the bridge SENT — the raw tools/call, before the fake drops what the schema lacks.
   const mine = sentToChannel(fake).filter((x) => x.name === `${caller}.sub-1`);
   const connect = mine.find((x) => x.action === "connect");
@@ -4901,7 +4902,7 @@ test("satellite: connect and register carry satellite_of = the caller's place id
   const kept = fake.state.placeArgs.filter((x) => x.name === `${caller}.sub-1`);
   assert.ok(kept.length >= 2, JSON.stringify(fake.state.placeArgs));
   for (const x of kept)
-    assert.equal(x.satellite_of, ID, `kept by the server: ${JSON.stringify(x)}`);
+    assert.equal(x.satellite_of, inner, `kept by the server: ${JSON.stringify(x)}`);
   // Contrast on the same fake: a session bridge's connect and register.
   const home = mkdtempSync(join(tmpdir(), "iskron-sess-"));
   const session = startBridge(fake.mcpUrl, home);
@@ -5581,7 +5582,7 @@ test("satellite: a repeated full stand without a model drops the seat's earlier 
   const patch = fake.state.seatPatches.find((x) => x.id === id);
   assert.deepEqual(patch?.body, { model: null }, JSON.stringify(fake.state.seatPatches));
   assert.match(patch.auth ?? "", /^Bearer /, "with the key that opened the seat");
-  assert.equal(patch.realm, "@nks/nks-dev", "the seat's graph, as the api requires (#99)");
+  assert.equal(patch.realm, "r5", "the seat's graph, as the api requires (#99, #15404)");
   assert.doesNotMatch(textOf(none), /not cleared|не снята/, textOf(none));
   const b = await standAs(sat, { ...SAT_ARGS, model: "model-b" });
   assert.ok(!b.result?.isError, textOf(b));
@@ -5607,14 +5608,14 @@ test("satellite: a refused clearing of the seat's model leaves the stand standin
   assert.match(said[0], /Прежняя модель места не снята \(503/, said[0]);
 });
 
-// After the resolver's release the api reads no rN in a direct call (case №1571 [82]–[89]): the
-// clearing PATCH names a seat held as r5 — no graph list answered, no hello taught its
-// @owner/slug — by its number in X-NKS-Realm.
-test("satellite: the model-clearing PATCH of a seat held as r5 names its graph by number, not as r5", async (t) => {
+// On public addresses a direct call names the seat's graph rN (#15404) — it is the address's own
+// half: the clearing PATCH of a seat held as r5, no graph list answered and no hello taught its
+// @owner/slug, carries r5 in X-NKS-Realm, never the bare number the former resolver read.
+test("satellite: the model-clearing PATCH of a seat held as r5 names its graph r5", async (t) => {
   const fake = await withCaller(t);
   fake.state.realmResult = { isError: true, content: [{ type: "text", text: "list refused" }] };
   // Without a list the delegated seat must stay closed (#15231).
-  await fake.control({ ws_mute: true, resolverRefs: true, apiRealmsDown: true });
+  await fake.control({ ws_mute: true, apiRealmsDown: true });
   const sat = await satelliteBridge(t, fake);
   const args = { ...SAT_ARGS, realm: "r5" };
   const unknown = await standAs(sat, args);
@@ -5634,10 +5635,9 @@ test("satellite: the model-clearing PATCH of a seat held as r5 names its graph b
   assert.ok(!none.result?.isError, textOf(none));
   assert.deepEqual(
     fake.state.seatPatches.map((x) => x.realm),
-    ["5"],
-    `${JSON.stringify(fake.state.apiShortRefused)}\n${textOf(none)}`,
+    ["r5"],
+    textOf(none),
   );
-  assert.deepEqual(fake.state.apiShortRefused, [], "no rN reached the api");
   assert.doesNotMatch(textOf(none), /не снята/, textOf(none));
 });
 
@@ -6157,39 +6157,44 @@ test("#8121: standing_ended with reason silent stops and names the silence, no r
 // stopped — a bridge that never learnt its seat's id took standing_ended for any id as its own.
 // Without the id the frame must be addressed to the very seat it ends: another seat's frame, or
 // one that names no seat by id, stops nobody; one addressed to this seat by id is still the stop.
+// On public addresses a seat's number is part of every hello and register (#15404), so the bridge
+// always knows its own: what is left of the case is the seat the frame names.
 const SOSED = { to_standing: "@tester:sosed.sub-5", to_standing_id: "s5" };
 const ENDED_UNKNOWN = [
   ["another seat, addressed to it", SOSED, false],
-  [
-    "another seat, addressed to this one",
-    { to_standing: "@tester:proba", to_standing_id: "x" },
-    false,
-  ],
+  ["another seat, addressed to this one", { to_standing: "@tester:proba", to: "own" }, false],
   ["another seat, no addressee", {}, false],
   ["a seat addressed by name only", { to_standing: "@tester:proba" }, false],
-  ["this seat by id and name", { to_standing: "@tester:proba", to_standing_id: "own-id" }, true],
+  ["this seat by number and name", { to_standing: "@tester:proba", to: "own" }, true],
 ];
-for (const [what, to, stops] of ENDED_UNKNOWN)
-  test(`#1046: standing_ended, the seat id unknown to the bridge — ${what}: ${stops ? "the stop" : "no stop"}`, async (t) => {
+for (const [what, { to, ...rest }, stops] of ENDED_UNKNOWN)
+  test(`#1046: standing_ended of a seat the bridge holds or not — ${what}: ${stops ? "the stop" : "no stop"}`, async (t) => {
     const { fake, bridge } = await ready(t);
-    await fake.control({ registerNoId: true, helloNoIds: true });
     const args = { realm: "nks-dev", karta: 931, name: "proba" };
     assert.ok(
       !(await bridge.call("tools/call", { name: "iskron_stand", arguments: args })).result?.isError,
     );
     await until(() => fake.state.ws.size === 1, "the socket");
     await new Promise((r) => setTimeout(r, 200));
-    const id = stops ? "own-id" : "s5";
+    const own = [...fake.state.channels.values()][0].places.values().next().value.standing_id;
     await fake.control({
-      ws_send: JSON.stringify({ type: "standing_ended", standing_id: id, reason: "silent", ...to }),
+      ws_send: JSON.stringify({
+        type: "standing_ended",
+        standing_id: stops ? own : "s5",
+        reason: "silent",
+        ...rest,
+        ...(to ? { to_standing_id: own } : {}),
+      }),
     });
     if (stops) {
       await until(() => stoppedEv(bridge), "the stop word");
       return;
     }
+    // The seat hears on: a word sent after the end is given to the session, and no stop came.
+    await fake.control({ ws_say: { name: "proba", text: "после чужого конца", id: "after-s5" } });
     await until(
-      () => /standing_ended for seat s5, not one this bridge knows/.test(bridge.stderr),
-      "the journal line",
+      () => JSON.stringify(bridge.notifications).includes("после чужого конца"),
+      "the word after another seat's end",
     );
     await new Promise((r) => setTimeout(r, 300));
     assert.ok(!stoppedEv(bridge), `another seat's end stops nobody:\n${bridge.stderr}`);
@@ -6575,7 +6580,7 @@ for (const [label, pair, resumes] of [
 ])
   test(`#12863: a hold record stood for launch 7, a stand under ${label} — ${resumes ? "returned" : "not returned"} from disk`, async (t) => {
     const { fake, dir, bridge } = await ready(t, INIT, {
-      ISKRON_SPAWNED_FOR: JSON.stringify(SPAWN),
+      ISKRON_SPAWNED_FOR: launchEnv(SPAWN),
     });
     fake.state.structured = true;
     fake.state.futureArgs.iskron_channel = ["spawned_for"];
@@ -6586,7 +6591,7 @@ for (const [label, pair, resumes] of [
     await until(() => fake.state.ws.size === 0, "the old run's socket to close");
     const connects = fake.state.counts.connect;
     const next = startBridge(fake.mcpUrl, dir, process.cwd(), {
-      ISKRON_SPAWNED_FOR: JSON.stringify(pair),
+      ISKRON_SPAWNED_FOR: launchEnv(pair),
     });
     t.after(() => next.stop());
     assert.ok((await next.call("initialize", INIT)).result);
