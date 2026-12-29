@@ -15,13 +15,15 @@ import {
   noteClaimSeat,
 } from "./claimseat.ts";
 import { structuredOf } from "./fields.ts";
-import { isCanonRealm, resolveShortRealm, shortRealm } from "./realms.ts";
+import { resolveShortRealm, shortRealm } from "./realms.ts";
 import { refusalOf } from "./refusal.ts";
 import { secretaryRetry } from "./secretary-seat.ts";
 import {
   claimRefusal,
   hasLaunchSource,
+  inCallRealm,
   launchBasis,
+  launchPair,
   needsLaunchShort,
   noteBbRefusal,
   parseBridgeSpawn,
@@ -55,16 +57,19 @@ export function launchAdmission(msg: JsonRpcMessage): JsonRpcMessage | null {
     return null;
   try {
     if (a.spawned_for === null || isEmptySpawnPlaceholder(a.spawned_for)) delete a.spawned_for;
-    if (isCanonRealm(a.realm) && !shortRealm(a.realm)) {
+    // A name without its rN yet — @owner/slug or a bare slug — is compared once resolved, below.
+    if (String(a.realm ?? "").trim() && !shortRealm(a.realm)) {
       if (a.spawned_for !== undefined) parseSpawn(a.spawned_for, "r1");
       validateLaunchEnv();
       if (!stand && a.action !== "register" && (a.spawned_for !== undefined || hasLaunchSource(a)))
         throw new Error(words(SPAWNED_FOR).connect());
       return null;
     }
-    const basis = launchBasis(a);
+    const basis = launchPair(a);
     if (basis && !stand && a.action !== "register") throw new Error(words(SPAWNED_FOR).connect());
-    if (basis) a.spawned_for = wirePair(basis);
+    // Another graph than the launch's is refused where the stand or the register resolves its
+    // graph (below), behind the personal-graph fence: that one names what is really wrong (#13173).
+    if (basis && inCallRealm(basis, a)) a.spawned_for = wirePair(basis);
     return null;
   } catch (e) {
     return refused(msg.id, (e as Error).message);

@@ -53,6 +53,7 @@ import { knock, resetKnocks } from "./knock.ts";
 import { takeReturnFailed } from "./launchreturn.ts";
 import { heardOnReturn, returnToStanding } from "./leave.ts";
 import { listenBlock, selfHeard } from "./listen.ts";
+import { withShortKnown } from "./mind-realm.ts";
 import { clearingRegister } from "./modelclear.ts";
 import {
   deriveParts,
@@ -136,7 +137,8 @@ async function standOnce(msg: JsonRpcMessage): Promise<JsonRpcMessage> {
   const asked = normName(a.name);
   const fault = asked ? nameFault(asked) : null;
   if (asked && fault) return (lines.push(sw().badName(asked, fault, NAME_MAX)), fail());
-  realm = await seatRealm(realm); // @owner/slug before any server call (#5838, #8677; hearing.ts)
+  // @owner/slug before any server call (#5838, #8677; hearing.ts), its rN with it (mind-realm.ts).
+  realm = await withShortKnown(await seatRealm(realm));
   const launch = await resolveStandLaunch(a, realm, realmList);
   if (launch.error) return (lines.push(launch.error), fail());
   const basis = launch.basis;
