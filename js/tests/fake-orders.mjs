@@ -73,7 +73,7 @@ export function ordersControl(st, patch) {
 }
 
 /** The order as the api names it: its address, its seat's, the holder it is for. */
-function orderOut(st, o, more = {}) {
+export function orderOut(st, o, more = {}) {
   const book = st.addresses;
   const { id: _i, standing_id, realm: _r, ...rest } = o;
   const seat = book.seat(standing_id, o.realm);

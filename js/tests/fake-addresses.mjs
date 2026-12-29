@@ -92,6 +92,7 @@ const scoped = (from) => {
 const frames = scoped(1000);
 const words = scoped(2000);
 const events = scoped(50_000);
+const orders = scoped(3000);
 let unnamed = 0;
 
 /** How the bridge names the delivery a probe called `id`: "r5/c1/f1001" (deliveryKey). */
@@ -105,6 +106,8 @@ export const nameOf = (key) => {
   const m = /^(r\d+)\/c\d+\/f(\d+)$/.exec(String(key ?? ""));
   return m ? (frames(m[1]).key(Number(m[2])) ?? key) : key;
 };
+/** How the bridge names an order a probe called `id`: "r5-o3001" (orderKey). */
+export const orderKey = (id, realm = "r5") => `${realm}-o${orders(realm).of(String(id))}`;
 /** The number of the word a probe called `id`: what a reply names in in_reply_to. */
 export const wordSeq = (id, realm = "r5") => words(realm).of(String(id));
 /** The number of the event a probe called `id`; a number is itself. */
@@ -128,7 +131,6 @@ export function createAddresses(st, slug) {
   const realms = numbering(9000);
   const channels = numbering();
   const seatNumbers = scoped();
-  const orders = scoped();
   const lives = scoped();
   const rooms = numbering(700);
   const roles = numbering(5000);
@@ -496,8 +498,8 @@ export function createAddresses(st, slug) {
       const a = seat(id, hint);
       return `${a.realm}/s${a.standing_seq}`;
     },
-    /** How the bridge keeps an order: "r5-o1" (shared/public-address.ts orderKey). */
-    orderKey: (id, r = "r5") => `${realm(r)}-o${orders(realm(r)).of(id)}`,
+    /** How the bridge keeps an order: "r5-o3001" (shared/public-address.ts orderKey). */
+    orderKey: (id, r = "r5") => orderKey(id, realm(r)),
     order: (id, r) => orders(realm(r)).of(id),
     orderIn: (r, n) => orders(realm(r)).key(n),
     channel: (id) => channels.of(id),

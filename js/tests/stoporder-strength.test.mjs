@@ -12,8 +12,9 @@ import { test } from "node:test";
 
 import { closeEnded } from "../bridge/orchestra-quench.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
+import { orderKey } from "./fake-addresses.mjs";
 import { saidKind, setup, stand, textOf, until } from "./ownseat-kit.mjs";
-import { NKS, orderOnDisk, pause, seatId, standing, states } from "./stoporder-kit.mjs";
+import { NKS, orderOnDisk, pause, seatId, standing, states, stoppedBy } from "./stoporder-kit.mjs";
 
 process.env.ISKRON_ORDER_HALT_MS = "1500";
 const HALTS = { experimental: { "iskron/halts": {} } };
@@ -24,8 +25,6 @@ const stoppedCodes = (fake, id) =>
   allAcks(fake, id)
     .filter((a) => a.state === "stopped" && !a.dropped)
     .map((a) => a.reason_code);
-const stoppedBy = (b, order) =>
-  b.notifications.find((n) => n.params?.data?.kind === "stopped" && n.params.data.order === order);
 const registered = (fake, realm, name) =>
   fake.state.calls
     .filter((c) => c.name === "iskron_channel")
@@ -104,7 +103,11 @@ test("failed keeps the harness's code (unknown — stoporder-outcome.test.mjs)",
   const { fake, b, id } = await standing(t, "proba", HALTS);
   await fake.control({ stop_order: { id: "ord-fl", standing_id: id } });
   await until(() => stoppedBy(b, "ord-fl"), "the stop word naming the order");
-  await b.call("iskron/halted", { order: "ord-fl", ok: false, code: "interrupt_refused" });
+  await b.call("iskron/halted", {
+    order: orderKey("ord-fl"),
+    ok: false,
+    code: "interrupt_refused",
+  });
   await until(() => states(fake, "ord-fl").includes("failed"), "the outcome");
   assert.deepEqual(states(fake, "ord-fl"), ["accepted", "failed"]);
   assert.equal(allAcks(fake, "ord-fl").at(-1).reason_code, "interrupt_refused");
@@ -171,7 +174,7 @@ for (const mode of [
             worktree: env.dir,
             terminal: "term_owned",
             runtime: mode === "runtime_changed" ? "rt_previous" : "rt_fake",
-            standing_id: mode === "foreign" ? "another-standing" : id,
+            standing_id: mode === "foreign" ? "r5/s999" : env.fake.state.addresses.seatKey(id),
             state: "raised",
             at: new Date().toISOString(),
           },
@@ -187,7 +190,7 @@ for (const mode of [
     await until(() => stoppedBy(b, "ord-orca"), "stop naming current order");
     if (mode === "stand_again") await stand(b, { realm: NKS, karta: 931, name: "stood-again" });
     await b.call("iskron/halted", {
-      order: "ord-orca",
+      order: orderKey("ord-orca"),
       ok: false,
       code:
         mode === "archive_refused"
@@ -243,7 +246,7 @@ for (const mode of [
       const stale = readRuns(env.dir);
       const registry = join(env.dir, "run/orchestra-runs.json");
       const concurrent = JSON.parse(readFileSync(registry, "utf8"));
-      concurrent.runs.neighbour = { ...concurrent.runs.own, standing_id: "neighbour" };
+      concurrent.runs.neighbour = { ...concurrent.runs.own, standing_id: "r5/s998" };
       concurrent.runs.own.rooms = 2;
       if (mode === "run_replaced") concurrent.runs.own.terminal = "term_replacement";
       concurrent.clones = { local: { state: "cloned", at: "kept", spec: "kept" } };
@@ -344,7 +347,7 @@ test("attrs.stop of a seat beside: seat; the main seat stays agent on its next r
 });
 
 async function halted(b, order) {
-  const r = await b.call("iskron/halted", { order, ok: true });
+  const r = await b.call("iskron/halted", { order: orderKey(order), ok: true });
   assert.equal(r.result?.taken, true, JSON.stringify(r));
 }
 

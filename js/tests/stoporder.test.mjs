@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { orderKey } from "./fake-addresses.mjs";
 import { saidKind, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 import {
   acks,
@@ -47,7 +48,7 @@ test("a stop frame: not the agent's — accepted before the stop, the stop word,
   assert.ok(!kinds(b).includes("dead"), "no dead token");
   await pause(800);
   assert.equal(fake.state.counts.connect, 1, "nothing takes the seat again");
-  assert.match(journal(dir), /stop order ord-1 for \S+: stopped/);
+  assert.match(journal(dir), new RegExp(`stop order ${orderKey("ord-1")} for \\S+: stopped`));
   assert.equal(orderOnDisk(dir, "ord-1").state, "stopped");
 });
 
@@ -74,7 +75,7 @@ test("the same order twice is one stop: one stop word, the same outcome answered
   await until(() => acks(fake, "ord-2").some((a) => a.state === "stopped"), "the outcome");
   await pause(600);
   assert.equal(kinds(b).filter((k) => k === "stopped").length, 1, `one stop: ${kinds(b)}`);
-  assert.equal(journal(dir).match(/stop order ord-2 for/g)?.length, 1, journal(dir));
+  assert.equal(journal(dir).split(`stop order ${orderKey("ord-2")} for`).length, 2, journal(dir));
   assert.ok(
     acks(fake, "ord-2").every((a) => ["accepted", "stopped"].includes(a.state)),
     JSON.stringify(acks(fake, "ord-2")),
@@ -157,15 +158,15 @@ test("an order for a seat the bridge does not hold is refused; nobody stops", as
 
 // Case №1046: a bridge that never learnt its seat's id took a stop order for any id as its own —
 // the law of standing_ended: an unknown id is no seat of its; the order stops it only when
-// addressed to that very seat (to_standing_id, and its name if named).
+// addressed to that very seat. On public addresses its number is in every hello and register
+// (#15404), so the bridge always knows its own.
 const NOT_MINE = [
   ["addressed to that seat", { to_standing: "@tester:sosed.sub-5", to_standing_id: "s5" }],
   ["addressed to this seat by name only", { to_standing: "@tester:proba" }],
   ["with no addressee", {}],
 ];
-async function blind(t) {
+async function seated(t) {
   const env = await setup(t);
-  await env.fake.control({ registerNoId: true, helloNoIds: true });
   const b = await env.up();
   const r = await stand(b, { realm: "nks-dev", karta: 931, name: "proba" });
   assert.ok(!r.result?.isError, textOf(r));
@@ -174,8 +175,8 @@ async function blind(t) {
   return { ...env, b };
 }
 for (const [what, to] of NOT_MINE)
-  test(`#1046: the seat id unknown to the bridge — an order for another seat ${what} is refused; nobody stops`, async (t) => {
-    const { fake, b } = await blind(t);
+  test(`#1046: an order for another seat ${what} is refused; nobody stops`, async (t) => {
+    const { fake, b } = await seated(t);
     await fake.control({ stop_order: { id: "ord-nm", standing_id: "s5", to } });
     await until(() => acks(fake, "ord-nm").length, `the answer:\n${b.stderr}`);
     await pause(300);
@@ -187,8 +188,8 @@ for (const [what, to] of NOT_MINE)
     assert.equal(fake.state.ws.size, 1, "the seat's socket stays");
   });
 
-test("#1046: the seat id unknown to the bridge — an order addressed to this seat still stops it", async (t) => {
-  const { fake, b } = await blind(t);
+test("#1046: an order addressed to this seat still stops it", async (t) => {
+  const { fake, b } = await seated(t);
   await fake.control({ stop_order: { id: "ord-own", standing_id: seatId(fake, NKS, "proba") } });
   await until(() => saidKind(b, "stopped"), `the stop word:\n${b.stderr}`);
   await until(() => fake.state.orders.list.get("ord-own").state === "stopped", "the outcome");

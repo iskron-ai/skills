@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { orderKey } from "./fake-addresses.mjs";
 import { setup, stand, textOf, until } from "./ownseat-kit.mjs";
 
 export const NKS = "@nks/nks-dev";
@@ -17,8 +18,24 @@ export const kinds = (b) => b.notifications.map((n) => n.params?.data?.kind).fil
 export const frames = (b) =>
   b.notifications.filter((n) => JSON.stringify(n.params?.data ?? {}).includes('"stop"'));
 export const journal = (dir) => readFileSync(join(dir, "standings.log"), "utf8");
-export const orderOnDisk = (dir, id) =>
-  JSON.parse(readFileSync(join(dir, "orders", `${id}.json`), "utf8"));
+/** The order's entry in the bridge's journal: kept under its address. */
+export const orderFile = (dir, id) => join(dir, "orders", `${orderKey(id)}.json`);
+export const orderOnDisk = (dir, id) => JSON.parse(readFileSync(orderFile(dir, id), "utf8"));
+/** The stop word naming this order. */
+export const stoppedBy = (b, id) =>
+  b.notifications.find(
+    (n) => n.params?.data?.kind === "stopped" && n.params.data.order === orderKey(id),
+  );
+/** An entry of the journal a former bridge left for the order `id` of the seat `standing`. */
+export const entryOf = (fake, id, standing, more = {}) => ({
+  id: orderKey(id),
+  standing: fake.state.addresses.seatKey(standing),
+  holder_gen: fake.state.addresses.holder(standing).gen,
+  base: `${new URL(fake.mcpUrl).origin}/api`,
+  acked: false,
+  at: Date.now(),
+  ...more,
+});
 
 /** Мост на месте `name`; capabilities — что клиент объявил в initialize, clientInfo — чей он. */
 export async function standing(t, name = "proba", capabilities, clientInfo) {
