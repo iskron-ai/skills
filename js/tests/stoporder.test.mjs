@@ -125,6 +125,23 @@ test("an order for the seat beside ends that seat only — the main seat holds, 
   assert.ok(seatId(fake, NKS, "proba"), "the main seat stays on the channel");
 });
 
+// An order names the holder's generation (#15404): one for another holder of the seat beside — a
+// seat hello has not named yet — stops nobody and is not answered for that holder.
+test("an order for another holder of the seat beside stops nobody and is not answered", async (t) => {
+  const { fake, b } = await standing(t);
+  const r = await stand(b, { realm: DRUGOY, karta: 48, name: "proba-b" });
+  assert.ok(!r.result?.isError, textOf(r));
+  await until(() => seatId(fake, DRUGOY, "proba-b"), "the seat beside");
+  const standing_id = seatId(fake, DRUGOY, "proba-b");
+  const holder_gen = fake.state.addresses.holder(standing_id).gen + 1;
+  await fake.control({ stop_order: { id: "ord-gen", standing_id, holder_gen } });
+  await pause(800);
+  assert.deepEqual(acks(fake, "ord-gen"), []);
+  assert.ok(!kinds(b).includes("stopped"), `nobody stops: ${kinds(b)}`);
+  assert.doesNotMatch(b.stderr, /that seat beside is forgotten/);
+  assert.equal(seatId(fake, DRUGOY, "proba-b"), standing_id, "the seat beside stands");
+});
+
 // #48 in №669: stopped for the founder ends the channel whole — its seats beside too — with one
 // 4001 revoked:self; the bridge does nothing more: that 4001 is no foreign stop, the seats beside
 // go quietly with the main seat, nothing stands again.

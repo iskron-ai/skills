@@ -184,7 +184,10 @@ test("real bridges: a seat beside in a second graph — the plugin hears it itse
   );
   try {
     await until(() => rec.tools().has("iskron_channel"), "the server's tools", 15000);
-    await rec.call("iskron_stand", { realm: "@nks/nks-dev", karta: 931, name: "proba" }, "root");
+    // A name of its own: the seat of this file's first test is held in the same home for another
+    // server, and a seat does not move between servers without the operator's plan (#15408).
+    const own = { realm: "@nks/nks-dev", karta: 931, name: "proba-main" };
+    await rec.call("iskron_stand", own, "root");
     const b = await rec.call(
       "iskron_stand",
       { realm: "@nks/drugoy", karta: 48, name: "proba-b" },

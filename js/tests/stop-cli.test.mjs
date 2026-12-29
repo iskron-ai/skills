@@ -168,12 +168,13 @@ for (const [held, sent, missing, listDown] of [
     );
   });
 
-// A bare slug the api's list does not resolve would reach the caller's own graph: refused aloud.
+// A bare slug no list resolved when the seat stood is matched with no rN of the server's (#15404):
+// the seat's number is not known, and no address is guessed — refused aloud.
 test("stop of a seat held as a bare slug, the api's graph list silent, sends nothing and says why", async (t) => {
   const { dir, fake } = await seated(t, "bare-s", "nks-dev", (f) => {
     f.state.realmResult = { isError: true, content: [{ type: "text", text: "list refused" }] };
+    f.state.apiRealmsDown = true;
   });
-  await fake.control({ apiRealmsDown: true });
   const r = await stop(dir, ["bare-s"], patOf(fake));
   assert.notEqual(r.status, 0, r.stdout);
   assert.match(`${r.stdout}${r.stderr}`, /граф «nks-dev» без владельца/, `${r.stdout}${r.stderr}`);
@@ -197,6 +198,21 @@ test("stop <session id> on an api without the stop route revokes the seat instea
       ["POST", id],
       ["DELETE", id],
     ],
+  );
+});
+
+// A 404 with a rule is the api's word on the seat, not a missing route: no revoke goes after it.
+test("stop refused 404 by a rule of the api revokes nothing", async (t) => {
+  const { dir, fake, session } = await seated(t, "ruled");
+  fake.state.channels.clear(); // the api knows the seat's number, but no channel holds it
+  const body = { errors: [{ rule: "standing_not_found" }] };
+  await fake.control({ orders_stop_answer: { status: 404, body } });
+  const r = await stop(dir, [session], patOf(fake));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /stop отказан \(404\)/, r.stderr);
+  assert.deepEqual(
+    fake.state.orders.human.map((h) => h.method),
+    ["POST"],
   );
 });
 
