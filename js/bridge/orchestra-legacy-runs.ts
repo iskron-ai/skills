@@ -93,7 +93,7 @@ function note(realm: string, seats: Tape["seats"], s: SeatSignal): void {
   };
   if (!was) seats.set(key, seat);
   seat.gen = Math.max(seat.gen, standing.holder_gen);
-  // As the fold reads it (orchestra-quench.ts signalOwner): a signal of another case is not the call's.
+  // As the fold reads it (orchestra-seat-whole.ts signalOwner): a signal of another case is not the call's.
   if (!Number.isFinite(n) || caseAddress(s.room) !== `${realm}|${pair.room}`) return;
   if (!seat.last || n >= Number(seat.last.n)) seat.last = s;
   if (s.cause === "idle_due" || s.cause === "idle_warned") return;

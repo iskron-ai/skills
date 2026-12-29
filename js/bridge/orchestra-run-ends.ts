@@ -26,6 +26,8 @@ export async function expireLaunches(
   for (const r of Object.values(runs))
     if (r.state === "launched" && now - Date.parse(r.at) > RAISE_WINDOW_MS) {
       if (gone?.gone) break;
+      // The tape named its seat, only not whole: it stands. A client gone needs no such care.
+      if (r.seat_unread && !r.tree?.exit && !r.exec?.exit) continue;
       if (r.dsh) {
         // No seat stood: our own process ends; its observed exit frees the slot (#10777).
         if (r.dsh.terminated || r.dsh.signalled || r.dsh.exit) continue;
