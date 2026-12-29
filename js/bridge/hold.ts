@@ -7,6 +7,7 @@ import { statusUrl as deriveStatusUrl } from "../shared/api/channel.ts";
 import { apiBase } from "../shared/api/door.ts";
 import { isDirectWord } from "../shared/channel.ts";
 import { isGraphInbox } from "../shared/graph-inbox.ts";
+import { seatKey } from "../shared/public-address.ts";
 import { deliveryKeys, isLifeCheck, noteSeen } from "../shared/seen.ts";
 import type { SpawnedFor } from "../shared/spawned-for.ts";
 import { socketPathOf } from "../shared/standings.ts";
@@ -201,6 +202,20 @@ export function addPlace(
 /** The platform id of this graph's place, if register, hello or a frame named it. */
 export const standingIdIn = (realm: string): string | null =>
   (extraIn(realm)?.door ?? H.door)?.standingId ?? null;
+
+/**
+ * The launch a register receipt names for a seat this connection's hello named without one: connect
+ * opens the seat, register gives it its launch, and the hello may come between the two. The
+ * confirmed hello is completed by it, so what it says is the seat as the server has it now.
+ */
+export function noteLaunchReceipt(id: string, gen: number, pair: unknown): void {
+  const at = H.hello?.standings?.findIndex(
+    (s) => seatKey(s) === id && s.holder_gen === gen && s.spawned_for == null,
+  );
+  if (pair == null || !H.hello?.standings || at === undefined || at < 0) return;
+  const standings = H.hello.standings.map((s, i) => (i === at ? { ...s, spawned_for: pair } : s));
+  H.hello = { ...H.hello, standings };
+}
 
 /** The register receipt names both the place and its current holder; the open channel carries it from now. */
 export function noteStandingId(realm: string, id: string | null, gen: number): void {

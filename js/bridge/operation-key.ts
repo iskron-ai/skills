@@ -1,61 +1,63 @@
-// (graph @nks/nks-dev, node #15410) Publish before sending. Concurrent attempts read the winner.
+// (graph @nks/nks-dev, node #15410) A retry key is on disk before the first send, and every process of
+// the home that repeats the operation reads the same one. An operation may be made again once its
+// outcome is known, so its keys lie in numbered slots: `<name>` (slot 0), `<name>.1`, `<name>.2`…,
+// each published whole by link, and a key whose outcome came is marked by a file of its own,
+// `<key>.ended`. Slots and marks only appear, none is moved, rewritten or removed: whatever a process
+// saw stays true, wherever another one stops or dies.
 import { createHash } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { clientKey, isClientKey } from "../shared/client-key.ts";
 
 const dirOf = (home: string): string => join(home, "operation-keys");
-const nameOf = (identity: unknown[]): string =>
-  createHash("sha256").update(JSON.stringify(identity)).digest("base64url");
+const endedAt = (home: string, key: string): string => join(dirOf(home), `${key}.ended`);
+const codeOf = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
 
-/** The step was made; false — `code` says another process was first. */
-function did(step: () => void, code: "ENOENT" | "EEXIST"): boolean {
+/** The key saved in the slot; null — nobody published it yet. */
+function savedAt(path: string): string | null {
+  let key: string;
   try {
-    step();
-    return true;
+    key = readFileSync(path, "utf8");
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== code) throw e;
-    return false;
+    if (codeOf(e) === "ENOENT") return null;
+    throw e;
+  }
+  if (!isClientKey(key)) throw new Error("invalid_saved_operation_key");
+  return key;
+}
+
+/** Publish a fresh key in the empty slot, whole and once; null — another process was first. */
+function publish(home: string, path: string): string | null {
+  const key = clientKey();
+  const tmp = join(dirOf(home), `.tmp-${key}`);
+  writeFileSync(tmp, key, { flag: "wx", mode: 0o600, flush: true });
+  try {
+    linkSync(tmp, path);
+    return key;
+  } catch (e) {
+    if (codeOf(e) !== "EEXIST") throw e;
+    return null;
+  } finally {
+    unlinkSync(tmp);
   }
 }
 
 /**
  * The outcome of the operation sent under `key` is known: the next one of the same identity is
- * another, with its own key. Only that key goes: a late answer to it must not end the next
- * operation, already under way under another one.
+ * another, with its own key. A second, late answer to the same key marks what is marked already.
  */
-export function endOperation(home: string, key: string, ...identity: unknown[]): void {
-  const path = join(dirOf(home), nameOf(identity));
-  let kept = "";
-  if (!did(() => (kept = readFileSync(path, "utf8")), "ENOENT") || kept !== key) return;
-  // The file may be replaced since that read: what is moved aside is judged, not what was read.
-  const aside = join(dirOf(home), `.end-${clientKey()}`);
-  if (!did(() => renameSync(path, aside), "ENOENT")) return;
-  if (readFileSync(aside, "utf8") !== key) did(() => linkSync(aside, path), "EEXIST");
-  unlinkSync(aside);
+export function endOperation(home: string, key: string): void {
+  writeFileSync(endedAt(home, key), "", { mode: 0o600, flush: true });
 }
 
+/** The operation's key: the one under way, else a fresh one in the slot after the ended ones. */
 export function operationKey(home: string, ...identity: unknown[]): string {
-  const dir = dirOf(home);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const path = join(dir, nameOf(identity));
-  const key = clientKey();
-  const tmp = join(dir, `.tmp-${key}`);
-  let laid = false;
-  try {
-    // Again only when the winner's operation ended between losing to it and reading its key.
-    for (;;) {
-      let saved = "";
-      if (did(() => (saved = readFileSync(path, "utf8")), "ENOENT")) {
-        if (!isClientKey(saved)) throw new Error("invalid_saved_operation_key");
-        return saved;
-      }
-      if (!laid) writeFileSync(tmp, key, { flag: "wx", mode: 0o600, flush: true });
-      laid = true;
-      if (did(() => linkSync(tmp, path), "EEXIST")) return key;
-    }
-  } finally {
-    if (laid) unlinkSync(tmp);
+  mkdirSync(dirOf(home), { recursive: true, mode: 0o700 });
+  const name = createHash("sha256").update(JSON.stringify(identity)).digest("base64url");
+  for (let slot = 0; ; slot++) {
+    const path = join(dirOf(home), slot ? `${name}.${slot}` : name);
+    const key = savedAt(path) ?? publish(home, path) ?? savedAt(path);
+    if (key && !existsSync(endedAt(home, key))) return key;
   }
 }

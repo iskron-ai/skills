@@ -22,6 +22,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { personApi, seatAddress, seatNumber } from "./stand-person.mjs";
+import { cameBack } from "./stand-upgrade-judge.mjs";
 
 const arg = (n, d) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : d);
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -194,14 +195,14 @@ try {
   for (const n of [n1, n2]) {
     const own = log.filter((l) => l.includes(`${n}--`));
     // The old daemon's «handed over» alone is no return: the successor's own line must follow it.
-    check(own.some((l) => /resumed-from-disk/.test(l) && Date.parse(l.slice(0, 24)) > tUp), `${n}: resumed by the successor (standings.log)`, own.filter((l) => /handed|resumed/.test(l)).join(" | "));
+    check(cameBack(log, n, tUp), `${n}: resumed by the successor (standings.log)`, own.filter((l) => /handed|resumed/.test(l)).join(" | "));
     check(!own.some((l) => / stopped | released /.test(l) && Date.parse(l.slice(0, 24)) > tUp), `${n}: not released or stopped by the update`);
   }
   // The seat beside in another graph: the successor returns it with the main seat by its holding
   // record on the same channel (#7602) — not a lost notice and an explicit stand. Not returned is
   // a failure; the lost path below only says what the session saw instead.
   const ownB = log.filter((l) => l.includes(`${n1b}--`));
-  const resumedB = ownB.some((l) => /resumed-from-disk/.test(l) && Date.parse(l.slice(0, 24)) > tUp);
+  const resumedB = cameBack(log, n1b, tUp);
   if (!realm2) report.push("SKIP the seat beside in a second graph: no --realm2");
   else check(resumedB, `${n1b} (beside, second graph): resumed by the successor (standings.log)`, ownB.filter((l) => Date.parse(l.slice(0, 24)) >= tUp).map((l) => l.slice(25, 200)).join(" | "));
   if (realm2 && resumedB) {

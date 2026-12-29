@@ -6,7 +6,14 @@ import { endedSince } from "./endedseats.ts";
 import { errorMessage } from "./errors.ts";
 import { standBesideAgain } from "./evicted.ts";
 import { seatField, structuredOf } from "./fields.ts";
-import { addPlace, isParked, noteStandingId, releaseStanding, standingIdIn } from "./hold.ts";
+import {
+  addPlace,
+  isParked,
+  noteLaunchReceipt,
+  noteStandingId,
+  releaseStanding,
+  standingIdIn,
+} from "./hold.ts";
 import { receiptBinding } from "./hold-binding.ts";
 import { normKarta, normName } from "./names.ts";
 import { besideSeats, dropExtra, keyOfPlace, rememberPlace } from "./places.ts";
@@ -69,6 +76,7 @@ export function noteStanding(msg: JsonRpcMessage, reply: JsonRpcMessage): void {
   } else state.standing = place;
   const seatId = seat.seat_id;
   noteStandingId(place.realm, seatId, seat.holder_gen);
+  noteLaunchReceipt(seatId, seat.holder_gen, seat.spawned_for);
   state.standingSession = state.sessionId;
   seatBoundIn(state.sessionId, seatId);
   // A launched session's register, told to the daemon's orchestrator at once (register-hook.ts).

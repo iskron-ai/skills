@@ -142,15 +142,20 @@ test("a parked seat's order is not answered by another server's outcome of the s
 test("the harness's halted answers its own session's order, not one of the same number beside it", async () => {
   const origin = { env: {}, cwd: ".", pid: process.pid, path: "x" };
   const [one, two] = ["one", "two"].map((id) => newScope(id, origin, () => true));
-  const got = [];
-  const waits = [one, two].map((s, i) =>
-    runIn(s, () => awaitHalt("r5-o40", 300).then((code) => (got[i] = code))),
-  );
-  const halted = { id: 1, method: "iskron/halted", params: { order: "r5-o40", ok: true } };
-  const r = await runIn(one, () => localHalted(halted));
-  assert.equal(r.result.taken, true);
-  await Promise.all(waits);
-  assert.deepEqual(got, [null, "harness_silent"]);
+  const got = {};
+  // No wait here ends by awaitHalt's own time: its timer holds no process (unref).
+  for (const s of [one, two])
+    void runIn(s, () => awaitHalt("r5-o40").then((code) => (got[s.id] = code)));
+  const halted = async (s, params) => {
+    const msg = { id: 1, method: "iskron/halted", params: { order: "r5-o40", ...params } };
+    const r = await runIn(s, () => localHalted(msg));
+    await new Promise((done) => setImmediate(done));
+    return r.result.taken;
+  };
+  assert.equal(await halted(one, { ok: true }), true);
+  assert.deepEqual(got, { one: null }, "the other session's order still waits");
+  assert.equal(await halted(two, { ok: false, code: "interrupt_refused" }), true);
+  assert.deepEqual(got, { one: null, two: "interrupt_refused" });
 });
 
 test("outcomes of an earlier build's orders: nothing sent, one line without their numbers, gone at the term", async (t) => {

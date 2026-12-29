@@ -103,8 +103,20 @@ export function noteLeft(authDir: string, address: string, thread: Thread): void
   });
 }
 
-const askKey = (address: string, room: string, karta: number): string =>
+/** A former build's key named no graph: two graphs' cases of one number shared it. */
+const formerAskKey = (address: string, room: string, karta: number): string =>
   `${address}|${room.toLowerCase()}|${karta}`;
+const askKey = (realm: string, address: string, room: string, karta: number): string =>
+  `${realm}|${formerAskKey(address, room, karta)}`;
+
+/** Where the ask of this very call lies: a former entry only if it is not of another graph's case. */
+function askAt(k: Known, realm: string, a: string, room: string, karta: number): string | null {
+  const key = askKey(realm, a, room, karta);
+  if (Object.hasOwn(k.asks, key)) return key;
+  const former = formerAskKey(a, room, karta);
+  const of = Object.hasOwn(k.asks, former) ? (k.asks[former].realm ?? realm) : null;
+  return of === realm ? former : null;
+}
 
 /** An invite of roles into a case, accepted by the server just now: one role stands invited into
  * one case once at a time, so with its moment this names the call. */
@@ -118,8 +130,11 @@ export function noteAsk(
 ): void {
   change(authDir, (k) => {
     for (const a of addresses)
-      for (const karta of kartas)
-        k.asks[askKey(a, room, karta)] = { thread, at: Date.now(), realm };
+      for (const karta of kartas) {
+        const was = askAt(k, realm, a, room, karta);
+        if (was) delete k.asks[was]; // a later ask takes the place of the earlier one
+        k.asks[askKey(realm, a, room, karta)] = { thread, at: Date.now(), realm };
+      }
   });
 }
 
@@ -152,10 +167,9 @@ function callerOf(k: Known, row: Row, runs: Record<string, Run>): Thread {
   if (own) return own.bb?.thread ?? null;
   const at = Date.parse(String(row.at));
   if (!Number.isFinite(at)) return null;
-  const key = askKey(author, String(row.room), Number(row.karta));
+  const key = askAt(k, String(row.realm), author, String(row.room), Number(row.karta));
+  if (!key) return holderAt(k, author, at); // no ask of this call's own
   const ask = k.asks[key];
-  // The same number in another graph is another case: no ask of this call's own.
-  if (!ask || (ask.realm && ask.realm !== row.realm)) return holderAt(k, author, at);
   // Another moment than the ask's: an earlier call into the same case, or clocks too far apart to
   // judge by moments at all.
   delete k.asks[key];

@@ -6,9 +6,10 @@ import { readCaseHistory } from "../bridge/orchestra-case-read.ts";
 import { ORCHESTRA_SESSION_ID } from "../bridge/orchestra-session.ts";
 import { takeCall } from "../bridge/orchestra-take.ts";
 
-// The receipt's form here ({realm, room, entry_id}, 201) is taken from no named observation: this
-// repository and the commits that laid this probe name no recorded answer of a live server. It is
-// the bridge's own reading of the contract (#15405), so this probe proves the bridge's check, not the server's answer.
+// The receipt's form here is one observed answer (LAB, 2026-12-29, case №7297): POST
+// /cases/v1/realms/r2663/invites/take with {"room":2,"invite":4} was answered 201
+// {"realm":"r2663","room":2,"entry_id":5}; entry_id is the new record of the take, not the invite.
+// One observation, not the door's whole contract: this probe proves the bridge's check of the receipt.
 test("take requires an exact receipt before launch", async (t) => {
   const calls = [];
   let reply = { realm: "r6", room: 42, entry_id: 8 };

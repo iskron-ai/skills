@@ -2,7 +2,7 @@
 // #1126): an address passes from session to session, so any doubt is a root thread — never
 // another's parent. Through the bridge itself — orchestra-bb-parent.test.mjs.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -29,10 +29,16 @@ function machine(t) {
     held: (thread, address = LEAD) =>
       old ? old(dir, [address], thread) : parents.noteHeld(dir, address, thread),
     left: (thread, address = LEAD) => parents.noteLeft?.(dir, address, thread),
-    asks: (thread, room, address = LEAD) =>
+    asks: (thread, room, address = LEAD, realm = REALM) =>
       old
-        ? old(dir, [address], thread, { realm: REALM, kartas: [931] })
-        : parents.noteAsk(dir, [address], thread, room, [931]),
+        ? old(dir, [address], thread, { realm, kartas: [931] })
+        : parents.noteAsk(dir, [address], thread, room, [931], realm),
+    /** The asks as an earlier build kept them: the key names no graph, the entry does. */
+    laid: (asks) => {
+      mkdirSync(join(dir, "run"), { recursive: true });
+      const since = Date.now() - 60 * MIN;
+      writeFileSync(join(dir, "run", "orchestra-bb-parents.json"), JSON.stringify({ since, asks }));
+    },
     sees: (rows, runs = {}) => {
       const got = rows.map((r) => ({ realm: REALM, karta: 931, author: LEAD, ...r }));
       parents.bindParents(dir, got, runs, [], [REALM]);
@@ -60,6 +66,30 @@ test("two holders of a seat invite one role into two cases before a tact: each c
   m.asks("thr_second", TWO);
   const second = { room: TWO, invite: 1, at: m.now() };
   assert.deepEqual(m.sees([first, second]), ["thr_first", "thr_second"]);
+});
+
+// A case's number is one only in its graph (#15405).
+test("one author invites one role into cases of one number in two graphs: each call keeps its own", (t) => {
+  const m = machine(t);
+  m.held("thr_first");
+  m.asks("thr_first", ONE);
+  const first = { room: ONE, invite: 1, at: m.now() };
+  m.held("thr_second");
+  m.asks("thr_second", ONE, LEAD, "r6");
+  const second = { realm: "r6", room: ONE, invite: 1, at: m.now() };
+  assert.deepEqual(m.sees([first, second]), ["thr_first", "thr_second"]);
+});
+
+test("an ask an earlier build kept without the graph in its key is found by its own graph's call only", (t) => {
+  const m = machine(t);
+  const key = `${LEAD}|${ONE}|931`;
+  const ask = { thread: "thr_former", at: Date.now(), realm: REALM };
+  const row = { room: ONE, invite: 1, at: m.now() };
+  m.laid({ [key]: ask });
+  assert.deepEqual(m.sees([{ ...row, realm: "r6" }, row]), [null, "thr_former"]);
+  m.laid({ [key]: ask });
+  m.asks("thr_now", ONE); // the same call's later ask takes its place
+  assert.deepEqual(m.sees([row, { ...row, invite: 2 }]), ["thr_now", null]);
 });
 
 test("the same calls with their cases unnamed are root threads, not one another's", (t) => {

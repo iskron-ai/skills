@@ -156,8 +156,9 @@ async function startOrigin(db, { mux = true, sessChar = "a" } = {}) {
     if (req.method === "POST" && url.pathname === "/mcp") {
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
-      req.on("end", () => {
+      req.on("end", async () => {
         const msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        if (msg.params?.arguments?.action === "register") await state.beforeRegister?.();
         const hdrs = {
           "content-type": "application/json",
           "mcp-session-id": SESS_ID,
@@ -657,9 +658,24 @@ function traffic(origin) {
   };
 }
 
-async function prepareOriginAToB(t, { name, harnessSession, spawnedFor, mux = true, words = 0 }) {
+/** The register waits at the server until its hello is with the bridge: the order a fast socket gives. */
+function helloFirst(origin) {
+  origin.state.beforeRegister = async () => {
+    for (const until = Date.now() + 5000; ; await new Promise((r) => setTimeout(r, 10))) {
+      if (origin.state.wsRawOut.some((raw) => raw.includes('"type":"hello"'))) break;
+      assert.ok(Date.now() < until, "no hello before the register");
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  };
+}
+
+async function prepareOriginAToB(
+  t,
+  { name, harnessSession, spawnedFor, mux = true, words = 0, fastHello = false },
+) {
   const db = createSharedDb();
   const originA = await startOrigin(db, { mux, sessChar: "a" });
+  if (fastHello) helloFirst(originA);
   const originB = await startOrigin(db, { mux, sessChar: "b" });
   const wordsOnA = words ? traffic(originA) : null;
   t.after(async () => {
@@ -765,6 +781,23 @@ test("#15408 A16a (with ISKRON_HARNESS_SESSION): Origin-B transfer arrival sends
   for (const raw of [...originB.state.wsRawIn, ...originB.state.wsRawOut])
     assert.equal(UUID_RE.test(raw), false, `UUID leaked on wire: ${raw}`);
 });
+
+// Connect opens the seat and register gives it its launch; a hello that comes between the two names
+// no launch, and the register's receipt completes it. The seat is healthy: its transfer is prepared.
+for (const mux of [true, false])
+  test(`#15408 ${mux ? "mux" : "ws/{token}"}: a launched seat whose hello outran its register is prepared for the transfer`, async (t) => {
+    const { bA, originA, receipt } = await prepareOriginAToB(t, {
+      name: `xfer-fast-${mux ? "m" : "w"}`,
+      harnessSession: "",
+      spawnedFor: { room: 4, invite: 4 },
+      mux,
+      fastHello: true,
+    });
+    const hello = JSON.parse(originA.state.wsRawOut.find((raw) => raw.includes('"type":"hello"')));
+    assert.equal(hello.standings[0].spawned_for, undefined, "the hello named no launch");
+    assert.deepEqual(receipt.spawned_for, { room: 4, invite: 4 });
+    await bA.stop();
+  });
 
 // The door keeps its last twenty frames; the connection's hello is needed for as long as it lives.
 test("#15408: a seat with twenty-five words behind its hello is still prepared and verified", async (t) => {

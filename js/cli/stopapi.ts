@@ -89,12 +89,11 @@ export async function stopSeat(p: PlaceSnapshot, id: string, base: string, token
     const order = await ask((i) => stopStanding(base, id, stop, i), realm, token, true).catch(
       (e: Error) => {
         // The api keeps no result under this key any more: no repeat of it will ever name one.
-        if (e.message === "stop_result_unconfirmed")
-          endOperation(CFG.authDir, client_key, ...gesture);
+        if (e.message === "stop_result_unconfirmed") endOperation(CFG.authDir, client_key);
         throw e;
       },
     );
-    if (settles(order.status)) endOperation(CFG.authDir, client_key, ...gesture);
+    if (settles(order.status)) endOperation(CFG.authDir, client_key);
     if (order.status >= 200 && order.status < 300) {
       const orderId = orderKey(order.body);
       const { state } = (order.body ?? {}) as { state?: unknown };
