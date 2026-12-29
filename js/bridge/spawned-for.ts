@@ -170,8 +170,19 @@ function bbLaunchBasis(a: Record<string, unknown>): SpawnedFor | undefined {
   return parseBridgeSpawn({ invite: r.pair ?? r.invite, room: Number(r.room) }, r.realm);
 }
 
+/** Whether the pair's graph is the call's own; false while the call's name is not resolved yet. */
+export const inCallRealm = (pair: SpawnedFor, a: Record<string, unknown>): boolean =>
+  !a.realm || sameRealm(pair.realm, a.realm);
+
 /** Call before any taking path, including status/automatic resume. */
 export function launchBasis(a: Record<string, unknown>): SpawnedFor | undefined {
+  const pair = launchPair(a);
+  if (pair && !inCallRealm(pair, a)) throw new Error("spawned_for_realm_mismatch");
+  return pair;
+}
+
+/** The launch's pair as its sources name it, its graph not yet compared with the call's. */
+export function launchPair(a: Record<string, unknown>): SpawnedFor | undefined {
   const target = targetOf(a);
   const raw = a.spawned_for;
   const explicit =
@@ -182,14 +193,11 @@ export function launchBasis(a: Record<string, unknown>): SpawnedFor | undefined 
   const env = CFG.satellite ? undefined : envOf(SPAWNED_FOR_ENV);
   const inherited = S.target === null || S.target === target;
   const bbPair = inherited && env === undefined ? bbLaunchBasis(a) : undefined;
-  const pair = mergeSpawn(
+  return mergeSpawn(
     explicit,
     inherited && env !== undefined ? spawnJson(env) : bbPair,
     S.target === target ? S.pair : undefined,
   );
-  if (pair && a.realm && !sameRealm(pair.realm, a.realm))
-    throw new Error("spawned_for_realm_mismatch");
-  return pair;
 }
 
 /** This session's launch pair for the seat (graph, role); undefined — not a launch, or a pair

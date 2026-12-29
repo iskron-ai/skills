@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { method, tool } from "../delivery/protocol.ts";
-import { versionDoor } from "./fake-addresses.mjs";
+import { sessionId, versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT } from "./ownseat-kit.mjs";
 
 const ORACLE = tool("oracle");
@@ -36,7 +36,7 @@ async function rig(t, onOracle, keyless = false) {
     let body = "";
     for await (const chunk of req) body += chunk;
     const msg = JSON.parse(body || "{}");
-    if (msg.method === "initialize") res.setHeader("mcp-session-id", "probe");
+    if (msg.method === "initialize") res.setHeader("mcp-session-id", sessionId("probe"));
     if (msg.method === "notifications/cancelled") cancels.push(msg);
     if (msg.params?.name === ORACLE) {
       oracle.push(msg);
@@ -120,6 +120,8 @@ async function rig(t, onOracle, keyless = false) {
 const within = (p, ms, what) =>
   Promise.race([p, sleep(ms).then(() => assert.fail(`${what}: no answer within ${ms} ms`))]);
 
+/** A client's own key in the agreed form (#15410): k_ + base64url of 16 bytes. */
+const CLIENT_KEY = "k_clientkeyoneclientkeyA";
 const meta = (reply) => reply.result?._meta?.[META];
 
 test("a mediator call cancelled after it left answers at once as not_established, unsent again", async (t) => {
@@ -174,11 +176,13 @@ test("the client's own key goes upstream and a wrong echo is logged", async (t) 
     res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
     return true;
   });
-  const reply = await within(r.ask(3, { idempotency_key: "client-key-1" }), 5000, "echo");
+  const reply = await within(r.ask(3, { idempotency_key: CLIENT_KEY }), 5000, "echo");
   assert.equal(reply.result?.isError, undefined);
-  assert.equal(r.oracle[0].params.arguments.idempotency_key, "client-key-1");
+  assert.equal(r.oracle[0].params.arguments.idempotency_key, CLIENT_KEY);
   for (let i = 0; i < 50 && !/echo mismatch/.test(r.stderr()); i++) await sleep(20);
-  assert.match(r.stderr(), /idempotency_key echo mismatch — sent client-key-1, echoed echo-other/);
+  assert.match(r.stderr(), /oracle: idempotency_key echo mismatch/);
+  assert.ok(!r.stderr().includes(CLIENT_KEY), "the key itself stays out of the journal");
+  assert.ok(!r.stderr().includes("echo-other"), "nor is the foreign echo repeated");
 });
 
 test("a 503 after the call left is not_established/http_5xx and not resent", async (t) => {
@@ -231,14 +235,16 @@ test("a client key the gateway would not take is replaced by the bridge's, aloud
   for (const [id, bad] of [
     [3, "has space"],
     [4, "x".repeat(129)],
+    [5, "client-key-1"], // the former free form: no k_ and 16 bytes behind it
   ]) {
     await within(r.ask(id, { idempotency_key: bad }), 5000, "bad key");
     const sent = r.oracle.at(-1).params.arguments.idempotency_key;
     assert.notEqual(sent, bad, "the invalid client key is not sent");
-    assert.match(sent, /^[\x21-\x7e]{1,128}$/);
+    assert.match(sent, /^k_[A-Za-z0-9_-]{21}[AQgw]$/);
   }
-  for (let i = 0; i < 50 && !/replaced by the bridge's/.test(r.stderr()); i++) await sleep(20);
-  assert.match(r.stderr(), /client's idempotency_key is not 1\.\.128 printable ASCII/);
+  const said = () => r.stderr().match(/iskron_oracle: invalid idempotency_key replaced/g) ?? [];
+  for (let i = 0; i < 50 && said().length < 3; i++) await sleep(20);
+  assert.equal(said().length, 3, "every replacement is said");
 });
 
 test("a gateway whose schema does not declare the key is sent none", async (t) => {
@@ -252,7 +258,7 @@ test("a gateway whose schema does not declare the key is sent none", async (t) =
     },
     true,
   );
-  await within(r.ask(3, { idempotency_key: "client-key-1" }), 5000, "keyless");
+  await within(r.ask(3, { idempotency_key: CLIENT_KEY }), 5000, "keyless");
   assert.equal("idempotency_key" in r.oracle[0].params.arguments, false, "no key upstream");
   const lost = await within(r.ask(4), 5000, "keyless 503");
   assert.equal("idempotency_key" in r.oracle[1].params.arguments, false, "no key upstream");

@@ -16,6 +16,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -2533,6 +2534,40 @@ test("an unreachable server is named by its cause, not by a bare Â«fetch failedÂ
   }
 });
 
+// The version is asked before a session opens (graph @nks/nks-dev, node #15413): its refusal is
+// the server's own word, and the initialize behind it never left.
+test("a server down at the version is said down; one of another address format is named, not called a refused capability set", async () => {
+  let down = true;
+  const srv = createHttpServer((q, s) => {
+    s.writeHead(down ? 503 : 200, { "content-type": "application/json", "retry-after": "0" });
+    s.end(JSON.stringify(down ? {} : { version: "old" }));
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${srv.address().port}/mcp`;
+  const ask = async () => {
+    const dir = mkdtempSync(join(tmpdir(), "iskron-bridge-test-"));
+    const bridge = startBridge(url, dir, { ISKRON_BRIDGE_TOKEN: "nks_pat_probe" });
+    try {
+      return (await bridge.call("initialize", 1, INIT_PARAMS)).error?.message ?? "";
+    } finally {
+      await bridge.stop();
+    }
+  };
+  try {
+    const refused = await ask();
+    assert.match(refused, /HTTP 503/, refused);
+    assert.match(refused, /server unavailable/, refused);
+    assert.doesNotMatch(refused, /public_addresses_required|OUTCOME IS UNKNOWN/, refused);
+    down = false;
+    const old = await ask();
+    assert.match(old, /public_addresses_required/, old);
+    assert.match(old, /never reached the server/, old);
+    assert.doesNotMatch(old, /capability set/, old);
+  } finally {
+    srv.close();
+  }
+});
+
 test("a server gone for a moment is knocked again by the bridge, and the call is served", async (t) => {
   await withFake(t, { pat: "nks_pat_probe" }, async ({ fake, dir }) => {
     const door = await frontDoor(fake.mcpUrl);
@@ -2550,6 +2585,7 @@ test("a server gone for a moment is knocked again by the bridge, and the call is
         `a refused handshake must be knocked again, not handed back: ${JSON.stringify(got.error)}`,
       );
       bridge.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      await pause(200); // the notification lands on the open door: its own retry would race the list's
       await door.set("shut");
       const list = bridge.call("tools/list", 2);
       await pause(150);

@@ -272,14 +272,18 @@ export function holdSocket(o: HoldOptions): Holder {
     sock.addEventListener("message", (e: MessageEvent) => {
       if (stopped || ws !== sock) return;
       lastLife = heardAt = Date.now();
-      const raw = typeof e.data === "string" ? e.data : words(CHANNEL).binaryFrame();
       let frame: Frame | null = null;
       if (typeof e.data === "string") {
         try {
-          frame = JSON.parse(raw) as Frame;
+          frame = JSON.parse(e.data) as Frame;
         } catch {
-          /* not JSON — delivered as is */
+          /* not JSON — below */
         }
+      }
+      // A frame without an address reaches no seat (graph @nks/nks-dev, node #15405): said, not lost.
+      if (!frame || typeof frame !== "object") {
+        if (!handing) o.onNote?.("unreadable_frame");
+        return;
       }
       if (!confirmed && frame?.type === "error") {
         const code = String(frame.code ?? frame.reason ?? "");
@@ -318,7 +322,7 @@ export function holdSocket(o: HoldOptions): Holder {
         rolloutTold = false;
         watchLife(Number(frame.ping_interval_seconds) * 1000);
       }
-      if (!confirmed || !frame || frame.channel_seq !== confirmed) return;
+      if (!confirmed || frame.channel_seq !== confirmed) return;
       if (
         ["life_check", "standing_ended", "stop"].includes(String(frame.type)) &&
         !holderFits(seats, frame as Record<string, unknown>)

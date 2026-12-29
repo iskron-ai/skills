@@ -32,7 +32,7 @@ import { evaluateLifecycleHook as evaluateLifecycleCore } from "../shared/lifecy
 import { touchesHiddenSkill } from "../shared/mediator-lifecycle.ts";
 import { newScope, runIn } from "../shared/scope.ts";
 import { BUILT_ONBOARD_HOOK, BUILT_RITUALS_HOOK, REPO } from "./built.mjs";
-import { versionDoor } from "./fake-addresses.mjs";
+import { sessionId, versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT, setup, textOf, until } from "./ownseat-kit.mjs";
 
 // Форма ответов моков внешних поверхностей снята с наблюдённых контрактов (#4313, #3600 п. 5):
@@ -241,7 +241,7 @@ test("iskron_oracle delegates directly to upstream nks-mcp when available and au
       });
       res.writeHead(200, {
         "content-type": "application/json",
-        "mcp-session-id": "up-sess-1",
+        "mcp-session-id": sessionId("up-sess-1"),
       });
       res.end(
         JSON.stringify({
@@ -777,7 +777,10 @@ test("background safety memory hooks (#12994, #13135, #13137) defer UserPromptSu
     }
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
     if (body.method === "initialize") {
-      res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "dedup-up-1" });
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "mcp-session-id": sessionId("dedup-up-1"),
+      });
       res.end(
         JSON.stringify({
           jsonrpc: "2.0",
@@ -1037,7 +1040,10 @@ test("mechanical circuit breaker (#12984 v2, #13007, #13008) allows one cross-me
     }
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
     if (body.method === "initialize") {
-      res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "cb-sess-1" });
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "mcp-session-id": sessionId("cb-sess-1"),
+      });
       res.end(
         JSON.stringify({
           jsonrpc: "2.0",
