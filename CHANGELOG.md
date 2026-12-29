@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.48.1](https://github.com/iskron-ai/skills/compare/v8.48.0...v8.48.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **collab:** bad отвергает путь, остаток взятого поручения — partial ([#1230](https://github.com/iskron-ai/skills/issues/1230)) ([5dedacd](https://github.com/iskron-ai/skills/commit/5dedacd7d8abe4902a8fd4c79637e9423b207077))
+
 ## [8.48.0](https://github.com/iskron-ai/skills/compare/v8.47.1...v8.48.0) (2026-12-28)
 
 
