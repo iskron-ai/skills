@@ -249,7 +249,8 @@ export interface Run {
   standing_id?: string;
   holder_gen?: number;
   /** The last signal of the call whose seat address is incomplete and is not read whole yet
-   * (orchestra-seat-whole.ts); told — a tact has named it. */
+   * (orchestra-seat-whole.ts); told — a tact has named it. While it waits, no stop goes by an
+   * empty composition or a missing seat. */
   seat_unread?: { signal: Record<string, unknown>; told?: boolean };
   /** A headless run's seats the tape named with its pair but not yet proven its own (#12904):
    * by seat id, each with its composition so far. A bridge of the run's own process tree seen

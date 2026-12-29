@@ -140,6 +140,9 @@ export async function machine(t, runs, given = {}) {
       if (world.raisedStatus) return say({}, world.raisedStatus);
       if (!path.includes("/r5/")) return say({ items: [], cursor: null });
       const items = world.tape.slice(since, since + world.pageSize);
+      // late: a signal laid right after this reading — the re-read before an order meets it.
+      if (world.late) world.tape.push(world.late);
+      delete world.late;
       return say({ items, cursor: String(since + items.length) });
     }
     if (path === "/places/v1/me/orders") {
@@ -156,6 +159,8 @@ export async function machine(t, runs, given = {}) {
     }
     const stop = /^\/places\/v1\/standings\/s(\d+)\/stop$/.exec(path);
     if (stop) {
+      if (world.stopStatus)
+        return say({ errors: [{ rule: "composition_changed" }] }, world.stopStatus);
       const { reason_code, holder_gen } = JSON.parse(raw);
       const order = {
         realm: "r5",
@@ -219,6 +224,7 @@ export async function machine(t, runs, given = {}) {
     file,
     of: (end) => calls.filter((c) => c.path.endsWith(end)),
     runs: () => readRuns(dir),
+    lay: (rows) => writeFileSync(file, JSON.stringify({ runs: rows, clones: {} })),
     disk: () => readFileSync(file, "utf8"),
     /** Where the tact's own cursor stood when the earlier build left: past `n` signals. */
     readTo: (n) =>
