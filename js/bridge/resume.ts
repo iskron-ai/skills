@@ -9,6 +9,7 @@ import { besideBack, registerRecord } from "./besideback.ts";
 import { listens, nameOf, readBoard, undelivered } from "./board.ts";
 import { boardRead } from "./boardread.ts";
 import { short } from "./call.ts";
+import { seedJoined } from "./caseexit.ts";
 import { CFG } from "./config.ts";
 import { joinNeighbourOnReplay } from "./conversationjoin.ts";
 import { type DiskResumeAttempt, prepareDiskResume, ResumeRefusedError } from "./disk-resume.ts";
@@ -312,6 +313,7 @@ export async function resumeBy(
       ({ back, registered } = await withSpoolHeld(async () => {
         const b = await resumeFromDisk(rec.realm, rec.karta, rec.name);
         if (b) restoreSatelliteParent(rec.satelliteParent);
+        if (b) seedJoined(rec.cases); // a run ended before its register is back leaves them too (#6573)
         return { back: b, registered: b && register ? await registerBack(rec, move) : null };
       }));
     } catch (e) {

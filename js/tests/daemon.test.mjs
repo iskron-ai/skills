@@ -2536,6 +2536,32 @@ test("SIGTERM of the daemon under a satellite: busy line and seat last until EOF
   });
 });
 
+// The harness may go while the successor still brings the satellite back: the seat is on the board,
+// its register on the way. The run ends then, and its case is left all the same (#6573).
+test("SIGTERM of the daemon, then EOF while the satellite is still returning: its case is left", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const CALLER = "host.repo.opus-5";
+    await fake.control({ places: [{ karta: "931", name: CALLER, listening: true }] });
+    const s = bridge({}, ["--satellite"]);
+    await handshake(s);
+    const sat = { realm: "nks-dev", karta: 931, satellite_of: `@tester:${CALLER}` };
+    const r = await stand(s, sat);
+    assert.ok(!r.result?.isError, `${textOf(r)}\n${s.stderr}`);
+    await s.request("tools/call", {
+      name: "iskron_case",
+      arguments: { realm: "nks-dev", action: "join", room: "№33" },
+    });
+    await fake.control({ registerToolDelayMs: 2000 });
+    process.kill(daemonPids(dir)[0], "SIGTERM");
+    await waitFor("the seat back", () => /standing resumed from disk/.test(journalOf(dir)), 30_000);
+    await endBridge(s);
+    await waitFor("the case left", () => caseLeaves(fake).length, 5000).catch((e) => {
+      throw new Error(`${e.message}\n${journalOf(dir)}`);
+    });
+    assert.ok(!fake.state.places.has(`931:${CALLER}.sub-1`), "the seat is off the board");
+  });
+});
+
 // The leaving daemon flushes even the last throttled snapshot (#6401).
 test("SIGTERM of the daemon under a satellite: the held-back usage snapshot lands on handover", async () => {
   await withFake(async ({ fake, dir, bridge }) => {

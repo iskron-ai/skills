@@ -8,6 +8,7 @@ import type { Frame, HoldOptions, ResumeRequest, ResumeSeat } from "../shared/ch
 import { positiveSeq, publicRealm, seatKey } from "../shared/public-address.ts";
 import { parseSpawn, wirePair } from "../shared/spawned-for.ts";
 import { channelSessionOf, noteChannelSession } from "./channelnamed.ts";
+import { CFG } from "./config.ts";
 import { type ChannelHoldEntry, verifyResumeReceipt } from "./disk-resume-verify.ts";
 import {
   type HoldRecord,
@@ -150,12 +151,14 @@ export function commitDiskResume(
       for (const e of written) restoreHoldRecord(e.key, e.rec);
       return false;
     }
-    writeHoldRecord(entry.key, {
+    const rec = {
       ...entry.rec,
       binding: { ...entry.rec.binding, holder_gen },
       channel_session: session ?? undefined,
       left: false,
-    });
+    };
+    writeHoldRecord(entry.key, rec, CFG.satellite); // a satellite returns by its pause's record
+
     if (readHoldRecord(entry.key, true)?.binding?.holder_gen !== holder_gen) {
       if (token) noteChannelSession(token, prevChannel);
       for (const e of written) restoreHoldRecord(e.key, e.rec);
