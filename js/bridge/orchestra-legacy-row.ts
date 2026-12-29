@@ -30,7 +30,8 @@ export interface LegacySeat {
   last?: SeatSignal;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_IN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const UUID = new RegExp(`^${UUID_IN}$`, "i");
 
 /** A row of a build before public addresses: the graph in full, the case by its database id. */
 export const legacyRow = (r: Run): boolean =>
@@ -41,6 +42,10 @@ export const legacyRow = (r: Run): boolean =>
 
 /** The case as it may be told: an earlier build's id never leaves the registry (#8930). */
 export const caseNo = (r: Run): string => (legacyRow(r) ? "?" : r.room);
+
+/** A text as it may be told: the uuid an earlier build named its trees and cases by is left out of
+ * it (#15408), the folder and the repository stay. */
+export const told = (text: string): string => text.replace(new RegExp(UUID_IN, "gi"), "…");
 
 /** The row under its public addresses; `seats` — proven its own, the one it holds now first. */
 export function publicRow(old: Run, realm: string, seats: LegacySeat[]): Run {
@@ -63,11 +68,16 @@ export function publicRow(old: Run, realm: string, seats: LegacySeat[]): Run {
       r.sent = r.sent.map((s) => (s.seat === old.standing_id ? { ...s, seat: now.key } : s));
   }
   if (r.dormant) {
-    // The numbering of the child cases' own cursors is kept by their old ids: read anew.
-    const { children: _children, karta, asks, ...sleep } = r.dormant;
+    // Every cursor of the sleep counts a case's own entries (#4949), the call's among them. Those
+    // of the child cases lie under ids nothing maps to a number: what was written before the sleep
+    // is passed by its moment — unless that build still owed a word of theirs (`last` 0).
+    const { children, karta, asks, ...sleep } = r.dormant;
+    const cursors = Object.values(children ?? {});
+    const passed = cursors.length > 0 && cursors.every((c) => c.last !== 0);
     r.dormant = {
       ...sleep,
       seats: own,
+      ...(passed ? { children_since: sleep.since } : {}),
       ...(karta ? { karta: `${realm}#${r.karta}` } : {}),
       // Only the call's own seats' asks were ever kept here.
       ...(asks ? { asks: Object.fromEntries(Object.keys(asks).map((n) => [n, now.key])) } : {}),

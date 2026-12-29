@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { continueOpenCode } from "../bridge/exec-continue.ts";
 import { parseCasePage } from "../bridge/orchestra-case-read.ts";
-import { judgeChild } from "../bridge/orchestra-child-cases.ts";
+import { judgeChild, passedBy } from "../bridge/orchestra-child-cases.ts";
 import { stepDormant } from "../bridge/orchestra-dsh-dormant.ts";
 import { dormantShare, pairFor } from "../bridge/orchestra-dsh-reinvite.ts";
 import { judge } from "../bridge/orchestra-dsh-wake.ts";
@@ -60,6 +60,14 @@ test("a word without its body holds the child's cursor", () => {
     2,
   );
   assert.deepEqual(got, { cursor: 2 });
+});
+
+test("a word written within the clocks' difference of the sleep is not passed", () => {
+  const since = "2026-11-01T01:00:00.000Z";
+  const entry = (n, beforeMs) => ({ n, at: Date.parse(since) - beforeMs, body_pending: false });
+  assert.equal(passedBy([entry(1, 120_000), entry(2, 30_000)], since), 1);
+  assert.equal(passedBy([entry(1, 30_000)], since), null);
+  assert.equal(passedBy([entry(1, 120_000)], undefined), null);
 });
 
 test("the seat's technical left is no word of its own: an outcome before it wakes on the first read", () => {

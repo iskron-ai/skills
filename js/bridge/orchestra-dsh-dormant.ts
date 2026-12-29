@@ -9,7 +9,7 @@ import { seatLives } from "./orchestra-bb-idle.ts";
 import { archiveEndedBb, wakeBb } from "./orchestra-bb-proc.ts";
 import { type CaseEntry, readCaseHistory, readCaseStatus } from "./orchestra-case-read.ts";
 import { judgeShare } from "./orchestra-case-share.ts";
-import { childTold, childWake, noteChildren } from "./orchestra-child-cases.ts";
+import { childCursors, childTold, childWake, noteChildren } from "./orchestra-child-cases.ts";
 import * as auto from "./orchestra-dormant-auto.ts";
 import {
   judgeCallShare,
@@ -77,7 +77,7 @@ export async function goDormant(
       cursor: Math.max(r.invite, r.dormant?.cursor ?? 0),
       seats,
       share_pending: true,
-      ...(r.dormant?.children ? { children: r.dormant.children } : {}),
+      ...childCursors(r),
       ...(exitFrom ? { exit_from: exitFrom } : {}),
     };
     return true;
@@ -175,7 +175,7 @@ export async function goDormant(
     ...(karta ? { karta } : {}),
     asks,
     ...(seen.length ? { seen } : {}),
-    ...(r.dormant?.children ? { children: r.dormant.children } : {}),
+    ...childCursors(r),
     ...auto.dormantAutoFields(r, read.entries, seats),
   };
   return true;

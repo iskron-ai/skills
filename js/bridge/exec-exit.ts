@@ -329,6 +329,9 @@ async function finishExits(
       const seat = r.standing_id;
       const gen = r.holder_gen;
       if (!positiveSeq(gen)) throw new Error("holder_generation_required");
+      // An order is known by its key in whatever state (#7518): the stop past our finished ones is
+      // another order. An answer that was lost left none here, so its repeat keeps the key.
+      const finished = r.orders?.length ? [r.orders.length] : [];
       const stop = (reason_code: string) =>
         stopStanding(
           base,
@@ -336,7 +339,16 @@ async function finishExits(
           {
             reason_code,
             holder_gen: gen,
-            client_key: operationKey(authDir, base, runIdentity(r), seat, gen, "exit", reason_code),
+            client_key: operationKey(
+              authDir,
+              base,
+              runIdentity(r),
+              seat,
+              gen,
+              "exit",
+              reason_code,
+              ...finished,
+            ),
           },
           {
             redirect: "error",

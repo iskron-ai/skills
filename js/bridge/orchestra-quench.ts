@@ -24,10 +24,10 @@ export { stopLapsed } from "./orchestra-window.ts";
 const w = (): OrchestraWords => words(ORCHESTRA);
 const TIMEOUT_MS = 10_000;
 
-type Signal = Record<string, unknown>;
+export type Signal = Record<string, unknown>;
 
 /** The run a signal speaks of: its spawned_for names our invite in our case. */
-function runOf(realm: string, s: Signal, runs: Record<string, Run>): Run | null {
+export function signalOwner(realm: string, s: Signal, runs: Record<string, Run>): Run | null {
   const sf = (s.spawned_for ?? {}) as { invite?: unknown; room?: unknown };
   if (
     !positiveSeq(sf.invite) ||
@@ -44,7 +44,7 @@ function runOf(realm: string, s: Signal, runs: Record<string, Run>): Run | null 
  * a bridge of the run's own process tree is seen holding it (orchestra-headless-seat.ts). */
 export function foldTape(realm: string, tape: Signal[], runs: Record<string, Run>): void {
   for (const s of tape) {
-    const run = runOf(realm, s, runs);
+    const run = signalOwner(realm, s, runs);
     if (!run || run.state === "ended") continue;
     const seat = seatKey(s.standing);
     if (!heldSeat(s.standing) || !seat.startsWith(`${realm}/`)) continue;

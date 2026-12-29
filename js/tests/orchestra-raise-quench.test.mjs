@@ -194,6 +194,7 @@ test("quench: a refused stop is not sent again when the observer reads the spent
   });
   let tape = [heard(1, "left"), heard(2, "idle_due")];
   const stops = [];
+  const keys = [];
   const reads = [];
   const server = createServer(async (req, res) => {
     let body = "";
@@ -201,7 +202,9 @@ test("quench: a refused stop is not sent again when the observer reads the spent
     const say = (status, out) =>
       res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(out));
     if (req.method === "POST") {
-      stops.push(JSON.parse(body).if_signal_n);
+      const order = JSON.parse(body);
+      stops.push(order.if_signal_n);
+      keys.push(order.client_key);
       return say(409, { errors: [{ rule: "composition_changed" }] });
     }
     const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
@@ -239,6 +242,7 @@ test("quench: a refused stop is not sent again when the observer reads the spent
   await observer();
   await tact([heard(3, "idle_due")]);
   assert.deepEqual(stops, [2, 3]);
+  assert.notEqual(keys[1], keys[0], "the api knows an order by its key: a new word is a new one");
 });
 
 test("quench: the caller gone during the re-check — no stop order after it (#8202)", async (t) => {

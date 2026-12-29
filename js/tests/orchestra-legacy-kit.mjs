@@ -149,6 +149,11 @@ export async function machine(t, runs, given = {}) {
       );
       return say(items.length ? { items, next_since: items.at(-1).order_seq } : { items });
     }
+    if (path === "/places/v1/me/standings" && world.standings) {
+      const at = url.searchParams.get("standing");
+      const items = world.standings.filter((x) => `s${x.standing_seq}` === at);
+      return say({ items, truncated: false });
+    }
     const stop = /^\/places\/v1\/standings\/s(\d+)\/stop$/.exec(path);
     if (stop) {
       const { reason_code, holder_gen } = JSON.parse(raw);
@@ -165,6 +170,27 @@ export async function machine(t, runs, given = {}) {
       };
       world.orders.push(order);
       return say(order, 201);
+    }
+    // The open cases under the call's: children {<number>: entries}, opened by the run's own seat.
+    if (path === "/cases/v1/rooms" && url.searchParams.get("parent") === "42" && world.children)
+      return say({
+        parent: { realm: "r5", seq: 42 },
+        items: Object.entries(world.children).map(([seq, entries]) => ({
+          realm: "r5",
+          seq: Number(seq),
+          opened_by_standing: { realm: "r5", standing_seq: 7 },
+          last_entry_id: entries.at(-1).id,
+        })),
+      });
+    const child = /^\/cases\/v1\/rooms\/(\d+)\/history$/.exec(path)?.[1];
+    if (world.children?.[child]) {
+      const items = world.children[child].filter((e) => e.id > since);
+      return say({
+        realm: "r5",
+        room_seq: Number(child),
+        items,
+        cursor: items.at(-1)?.id ?? since,
+      });
     }
     if (path === "/cases/v1/rooms/42") return say({ realm: "r5", seq: 42, status: "open" });
     if (path === "/cases/v1/rooms/42/history") {

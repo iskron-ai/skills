@@ -133,6 +133,49 @@ test("exit stop: a failed order after the exit stops once more and ends only on 
   assert.equal(readRuns(g.auth).own.state, "stopping");
 });
 
+// The api knows an order by its key (#7518, #15410): the same key is the same order in whatever
+// state, so the one repeated stop after a finished order must carry another, or nothing is laid.
+test("exit stop: the exit order itself failed — the repeat is a new order, a lost answer is not", async (t) => {
+  const f = await exited(t);
+  const laid = new Map();
+  let lost = true;
+  let over = false;
+  const a = await api(
+    t,
+    (p) => {
+      if (lost) return [503, {}];
+      if (laid.has(p.client_key)) return [201, laid.get(p.client_key)];
+      if (over) return [410, { errors: [{ rule: "standing_already_ended" }] }];
+      laid.set(p.client_key, stopOrder(SEAT, p, laid.size + 1));
+      return [201, laid.get(p.client_key)];
+    },
+    () =>
+      laid.size && over
+        ? [
+            orderRow({
+              id: "r5-o1",
+              standing_id: SEAT,
+              state: "failed",
+              issued_at: new Date().toISOString(),
+            }),
+          ]
+        : [],
+  );
+  const pass = () => observeExec(f.auth, a.url, "synthetic");
+  await pass();
+  lost = false;
+  await pass();
+  assert.equal(readRuns(f.auth).own.order_id, "r5-o1");
+  assert.equal(a.stops[1].client_key, a.stops[0].client_key, "a lost answer is asked again");
+  over = true;
+  for (let i = 0; i < 3; i++) await pass();
+  assert.equal(a.stops.length, 3, "one repeat");
+  assert.notEqual(a.stops[2].client_key, a.stops[1].client_key, "of a finished order: a new one");
+  const own = readRuns(f.auth).own;
+  assert.deepEqual([own.state, own.why], ["ended", "seat_gone_after_exit"]);
+  assert.equal(own.tree.state, "removed");
+});
+
 // The release review of f44ebe17: the seat's bridge refused the order (seat_not_held), the window
 // passed, the daemon closed the terminal (reaped: closed client_exited) — and the kept order_id
 // held the run stopping for good, no stop by the exit reason, its slot and tree taken.
