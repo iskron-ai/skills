@@ -3,11 +3,15 @@
 // #7513, #5042, #7517, #7518, #8203; decisions of case №4050): a real daemon against the fake NKS
 // and a substitute `orca` on the daemon's PATH (orchestra-raise-kit.mjs).
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { bindExecRaised } from "../bridge/exec-raised.ts";
+import { foldTape, quench } from "../bridge/orchestra-quench.ts";
+import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { isClientKey } from "../shared/client-key.ts";
 import { ackOrder } from "./fake-orders.mjs";
 import {
@@ -173,8 +177,73 @@ test("quench: a composition_changed refusal of a never-sat seat past the window 
   assert.equal(stops[0].body.if_signal_n, 2);
 });
 
+// The exit observer reads the same tape from a cursor of its own (exec-raised.ts), so a signal the
+// tact has acted on comes to the row once more: heard again, the spent idle_due sent the refused
+// stop anew. The readers are called in the order seen on a loaded machine, with no clock between.
+test("quench: a refused stop is not sent again when the observer reads the spent idle_due", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-twice-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const seat = { realm: RN, standing_seq: 801, channel_seq: 3, holder_gen: 1, standing: "@t:a" };
+  const heard = (n, cause) => ({
+    standing: seat,
+    room: { realm: RN, seq: Number(ROOM) },
+    spawned_for: { room: Number(ROOM), invite: 9 },
+    n,
+    cause,
+    rooms: [],
+  });
+  let tape = [heard(1, "left"), heard(2, "idle_due")];
+  const stops = [];
+  const reads = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    const say = (status, out) =>
+      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(out));
+    if (req.method === "POST") {
+      stops.push(JSON.parse(body).if_signal_n);
+      return say(409, { errors: [{ rule: "composition_changed" }] });
+    }
+    const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
+    const items = tape.filter((s) => s.n > since);
+    reads.push(items.length);
+    say(200, { items, cursor: String(tape.at(-1).n) });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const key = `${RN}|${ROOM}|9`;
+  writeRuns(dir, {
+    [key]: {
+      ...{ realm: RN, room: ROOM, invite: 9, karta: 931, harness: "opencode", state: "launched" },
+      ...{ at: new Date().toISOString(), tree: { state: "ready" } },
+    },
+  });
+  /** A tact over what its own cursor has not passed: the fold, then the end. */
+  const tact = async (signals) => {
+    const runs = readRuns(dir);
+    foldTape(RN, signals, runs);
+    await quench(dir, base, "synthetic", runs, async () => []);
+    writeRuns(dir, runs);
+  };
+  const observer = () => bindExecRaised(dir, base, "synthetic", [RN]);
+
+  await tact(tape);
+  assert.deepEqual(stops, [2], "the idle_due is acted on once");
+  await observer();
+  assert.deepEqual(reads, [2], "the observer read both signals anew");
+  await tact([]);
+  assert.deepEqual(stops, [2], "the refused stop does not go again");
+  // The next idle_due is a new word, whoever reads it first.
+  tape = [...tape, heard(3, "idle_due")];
+  await observer();
+  await tact([heard(3, "idle_due")]);
+  assert.deepEqual(stops, [2, 3]);
+});
+
 test("quench: the caller gone during the re-check — no stop order after it (#8202)", async (t) => {
-  const o = await leading(t);
+  // The client lives: an exit seen by the observer would rightly order its own stop.
+  const o = await leading(t, { env: { FAKE_ORCA_WAIT_EXIT: "0" } });
   await o.queue([invite(9, GOOD)]);
   await o.step();
   await o.queue([], [signal(1, 9, [ROOM])]);
@@ -185,8 +254,9 @@ test("quench: the caller gone during the re-check — no stop order after it (#8
         [REALM]: {
           invites: [],
           signals: [signal(1, 9, [ROOM]), signal(2, 9, []), idleSignal(3, 9, "idle_due")],
-          // The tact's read answers; the re-check is held until released — past the client's ceiling.
-          raised_holds: [false, true],
+          // The tact's read answers; the re-check — from the tape's end — is held until released,
+          // past the client's ceiling.
+          raised_hold_from: "c3",
         },
       },
     },

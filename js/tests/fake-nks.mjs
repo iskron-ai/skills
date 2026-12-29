@@ -889,12 +889,16 @@ export async function startFakeNks(opts = {}) {
       // raised_holds: держать ли каждое следующее чтение ленты по очереди — до /control
       // {raised_release}; медленная перепроверка при быстром первом чтении без часов (#8202,
       // №4050). raisedHeld — сколько чтений встало на удержание.
-      if (state?.raised_holds?.shift()) {
+      // raised_hold_from: "<cursor>" — удержать один раз именно чтение от этого курсора, кто бы ни
+      // читал ленту до него (наблюдатель выхода читает её своим курсором на своём таймере).
+      const since = u.searchParams.get("since");
+      const from = since !== null && state?.raised_hold_from === since;
+      if (from) delete state.raised_hold_from;
+      if (state?.raised_holds?.shift() || from) {
         st.raisedHeld++;
         await new Promise((r) => st.raisedRelease.push(r));
       }
       const signals = state?.signals ?? [];
-      const since = u.searchParams.get("since");
       const at = since ? signals.findIndex((s) => s.cursor === since) : -1;
       const start = since && at >= 0 ? at + 1 : 0; // за пройденным курсором ничего не появляется
       const limit = Math.min(Number(u.searchParams.get("limit")) || 200, 200);
