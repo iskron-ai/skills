@@ -624,8 +624,12 @@ export async function startFakeNks(opts = {}) {
    * Место вне каналов фейка (сигнал проб без моста) стоит на канале, названном его id.
    */
   const signalOut = (s, realm) => {
-    const { id: _id, standing, ...rest } = s;
-    if (!standing) return book.out(rest, realm);
+    const { id: _id, standing: at_, ...rest } = s;
+    if (!at_) return book.out(rest, realm);
+    // Место одной строкой — его id; дело сигнала, не названное пробой, — дело её пары.
+    const standing = typeof at_ === "string" ? { id: at_, standing: "@tester:raised" } : at_;
+    if (typeof at_ === "string" && !rest.room && rest.spawned_for)
+      rest.room = { id: rest.spawned_for.room };
     const { id, holder_gen, ...named } = standing;
     const at = [...st.channels].find(([, c]) =>
       [...c.places.values()].some((p) => p.standing_id === id),
@@ -752,12 +756,23 @@ export async function startFakeNks(opts = {}) {
         session: req.headers["x-nks-session-id"] ?? null,
       });
       const a = st.refuseAnswer;
-      if (a) return json(res, a.status, a.body ?? { title: "Not Found" });
+      if (a)
+        return json(
+          res,
+          a.status,
+          a.body ??
+            (a.status < 300
+              ? { ...receipt, entry_id: 500 + st.refuses.length }
+              : { title: "Not Found" }),
+        );
       const item = (st.orchestra?.realms?.[slug(book.canon(realm))]?.invites ?? []).find(
         (i) => i.entry_id === call.invite && book.room(i.room_id) === call.room,
       );
       if (!item) return json(res, 404, { code: "call_unknown" });
-      const by = opts.refusalBy ?? /\bid\s+([0-9a-f-]{36})\b/i.exec(st.whoami)?.[1] ?? "tester";
+      const by =
+        opts.refusalBy ??
+        /\b(?:id\s+([0-9a-f-]{36})|user_seq: (\d+))\b/i.exec(st.whoami)?.slice(1).find(Boolean) ??
+        "tester";
       const had = (item.refusals ?? []).find((r) => r.by_user === by);
       if (had?.reason === call.reason)
         return json(res, 200, { ...receipt, entry_id: had.entry_id });

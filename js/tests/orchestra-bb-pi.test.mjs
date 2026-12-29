@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { bb, CALL } from "./bb-raise-kit.mjs";
 import { BUILT_BRIDGE, BUILT_EXTENSION } from "./built.mjs";
 import { invite, REALM } from "./dsh-kit.mjs";
+import { seatName } from "./fake-seat.mjs";
 
 test("bb pi: one invite pins the brief, the three tools and a seat on the same daemon", async (t) => {
   const o = await bb(t);
@@ -60,7 +61,7 @@ test("bb pi: one invite pins the brief, the three tools and a seat on the same d
     const seat = await tools
       .get("iskron_stand")
       .execute("call", { realm: REALM, karta: "931" }, undefined, undefined, ctx);
-    const id = seat.details.structuredContent?.seats?.[0]?.seat_id;
+    const id = seatName(seat.details.structuredContent?.seats?.[0]);
     assert.ok(id, JSON.stringify(seat.content));
     // The daemon lays the seat onto the row in its tact's order, after the stand's answer.
     await o.until(1, (r) => r.standing_id === id);

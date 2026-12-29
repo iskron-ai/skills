@@ -11,24 +11,25 @@ import { fileURLToPath } from "node:url";
 import { goDormant, stepDormant } from "../bridge/orchestra-dsh-dormant.ts";
 import { endCause } from "../bridge/orchestra-run-end.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
+import { caseAsked, casePage, caseStatus } from "./fake-cases.mjs";
 
 test("pending waking body holds the sleep without a full history read", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "share-pending-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const r = {
-    realm: "@a/b",
-    room: "room",
+    realm: "r1",
+    room: "42",
     invite: 9,
     state: "dormant",
     harness: "opencode",
     at: "2026-11-01T00:00:00Z",
-    standing_id: "seat",
+    standing_id: "r1/s801",
     exec: { session: "s" },
     dormant: {
       since: "2026-11-01T01:00:00Z",
       cursor: 10,
-      seats: ["seat"],
-      karta: "role",
+      seats: ["r1/s801"],
+      karta: "r1#931",
       asks: {},
     },
   };
@@ -38,26 +39,27 @@ test("pending waking body holds the sleep without a full history read", async (t
     {
       id: 10,
       kind: "progress",
-      author_standing_id: "seat",
+      author_standing_id: "r1/s801",
       line: { key: "k", verdict: "partial" },
     },
-    { id: 11, kind: "progress", author_standing_id: "other", line: { key: "k", verdict: "ok" } },
+    { id: 11, kind: "progress", author_standing_id: "r1/s802", line: { key: "k", verdict: "ok" } },
     {
       id: 12,
       kind: "said",
-      author_standing_id: "other",
-      to_standing_id: "seat",
+      author_standing_id: "r1/s802",
+      to_standing_id: "r1/s801",
       body_pending: true,
     },
   ];
   let full = 0;
   const server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
-    if (!req.url.includes("/history")) return res.end(JSON.stringify({ status: "open" }));
-    const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
+    const at = caseAsked(req);
+    if (!at) return res.writeHead(400).end("{}");
+    if (!at.history) return res.end(JSON.stringify(caseStatus(at)));
+    const { since } = at;
     if (!since) full++;
-    const items = entries.filter((e) => e.id > since);
-    res.end(JSON.stringify({ items, cursor: items.at(-1)?.id ?? since }));
+    res.end(JSON.stringify(casePage(entries, at)));
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -88,10 +90,10 @@ const ask = (id, author, target = {}) => ({
   author_standing_id: author,
   ...target,
 });
-const said = (id, target = "other", extra = {}) => ({
+const said = (id, target = "r1/s802", extra = {}) => ({
   id,
   kind: "said",
-  author_standing_id: "other",
+  author_standing_id: "r1/s802",
   to_standing_id: target,
   ...extra,
 });
@@ -106,13 +108,13 @@ async function scene(
   const fake = fileURLToPath(new URL("./fake-bb.mjs", import.meta.url));
   writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`, { mode: 0o755 });
   const r = {
-    realm: "@a/b",
-    room: "room",
+    realm: "r1",
+    room: "42",
     invite: 9,
     state: "dormant",
     harness: carrier === "dsh" ? "dsh" : "opencode",
     at: "2026-11-01T00:00:00Z",
-    standing_id: "seat",
+    standing_id: "r1/s801",
     rooms,
     tree: { state: "ready" },
     ...(carrier === "bb"
@@ -132,8 +134,8 @@ async function scene(
     dormant: {
       since: "2026-11-01T01:00:00Z",
       cursor: 10,
-      seats: ["seat"],
-      karta: "role",
+      seats: ["r1/s801"],
+      karta: "r1#931",
       asks: {},
       ...(exitFrom ? { exit_from: exitFrom } : {}),
     },
@@ -144,8 +146,10 @@ async function scene(
   let wakes = 0;
   const server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
-    if (!req.url.includes("/history")) return res.end(JSON.stringify({ status: "open" }));
-    const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
+    const at = caseAsked(req);
+    if (!at) return res.writeHead(400).end("{}");
+    if (!at.history) return res.end(JSON.stringify(caseStatus(at)));
+    const { since } = at;
     if (!since) {
       full++;
       if (race) {
@@ -156,8 +160,7 @@ async function scene(
       }
       if (refuse) return res.writeHead(503).end("{}");
     }
-    const items = entries.filter((e) => e.id > since);
-    res.end(JSON.stringify({ items, cursor: items.at(-1)?.id ?? since }));
+    res.end(JSON.stringify(casePage(entries, at)));
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -190,7 +193,7 @@ async function scene(
 
 for (const verdict of ["partial", "ok"]) {
   test(`another seat's ${verdict} ends bb sleep as need exhausted`, async (t) => {
-    const s = await scene(t, { entries: [line(10, "seat"), line(11, "other", verdict)] });
+    const s = await scene(t, { entries: [line(10, "r1/s801"), line(11, "r1/s802", verdict)] });
     await s.step();
     assert.equal(s.r.state, "ended");
     assert.equal(s.r.why, "dormant_no_open_share");
@@ -202,8 +205,8 @@ for (const verdict of ["partial", "ok"]) {
 test("another seat answers the role's ask", async (t) => {
   const s = await scene(t, {
     entries: [
-      ask(10, "lead", { to_karta_node_id: "role" }),
-      { id: 11, kind: "answer", author_standing_id: "other", in_reply_to: 10 },
+      ask(10, "r1/s804", { to_karta_node_id: "r1#931" }),
+      { id: 11, kind: "answer", author_standing_id: "r1/s802", in_reply_to: 10 },
     ],
   });
   await s.step();
@@ -211,9 +214,9 @@ test("another seat answers the role's ask", async (t) => {
 });
 
 for (const [label, entries, rooms] of [
-  ["own partial", [line(10, "seat"), said(11)], undefined],
-  ["own unanswered ask", [ask(10, "seat"), said(11)], undefined],
-  ["empty rooms and open line", [line(10, "seat"), said(11)], 0],
+  ["own partial", [line(10, "r1/s801"), said(11)], undefined],
+  ["own unanswered ask", [ask(10, "r1/s801"), said(11)], undefined],
+  ["empty rooms and open line", [line(10, "r1/s801"), said(11)], 0],
 ]) {
   test(`${label} keeps sleeping and does not reread full history`, async (t) => {
     const s = await scene(t, { entries, rooms });
@@ -228,7 +231,7 @@ for (const [label, entries, rooms] of [
 test("waking word wins over closure", async (t) => {
   const s = await scene(t, {
     carrier: "oc",
-    entries: [line(10, "seat"), line(11, "other", "ok"), said(12, "seat")],
+    entries: [line(10, "r1/s801"), line(11, "r1/s802", "ok"), said(12, "r1/s801")],
   });
   await s.step();
   assert.equal(s.full(), 0);
@@ -237,7 +240,10 @@ test("waking word wins over closure", async (t) => {
 });
 
 test("full history refusal holds cursor and sleep", async (t) => {
-  const s = await scene(t, { refuse: true, entries: [line(10, "seat"), line(11, "other", "ok")] });
+  const s = await scene(t, {
+    refuse: true,
+    entries: [line(10, "r1/s801"), line(11, "r1/s802", "ok")],
+  });
   await s.step();
   assert.equal(s.r.state, "dormant");
   assert.equal(s.r.dormant.cursor, 10);
@@ -245,7 +251,10 @@ test("full history refusal holds cursor and sleep", async (t) => {
 });
 
 test("changed registry row is not ended on stale history", async (t) => {
-  const s = await scene(t, { race: true, entries: [line(10, "seat"), line(11, "other", "ok")] });
+  const s = await scene(t, {
+    race: true,
+    entries: [line(10, "r1/s801"), line(11, "r1/s802", "ok")],
+  });
   await s.step();
   assert.equal(s.r.state, "dormant");
   assert.equal(readRuns(s.dir).k.why, "other_writer");
@@ -255,7 +264,7 @@ test("OpenCode pending exit returns to its former state", async (t) => {
   const s = await scene(t, {
     carrier: "oc",
     exitFrom: "raised",
-    entries: [line(10, "seat"), line(11, "other", "ok")],
+    entries: [line(10, "r1/s801"), line(11, "r1/s802", "ok")],
   });
   await s.step();
   assert.equal(s.r.state, "raised");
@@ -265,7 +274,7 @@ test("OpenCode pending exit returns to its former state", async (t) => {
 test("case-led dsh is not ended by loss of share", async (t) => {
   const s = await scene(t, {
     carrier: "dsh",
-    entries: [line(10, "seat"), line(11, "other", "ok")],
+    entries: [line(10, "r1/s801"), line(11, "r1/s802", "ok")],
   });
   await s.step();
   assert.equal(s.r.state, "dormant");
@@ -276,7 +285,7 @@ test("review: another live case holds the run until rooms falls to one", async (
   const s = await scene(t, {
     carrier: "oc",
     rooms: 2,
-    entries: [line(10, "seat"), line(11, "other", "ok")],
+    entries: [line(10, "r1/s801"), line(11, "r1/s802", "ok")],
   });
   await s.step();
   assert.equal(s.r.state, "dormant");
@@ -290,11 +299,11 @@ test("review: another live case holds the run until rooms falls to one", async (
 });
 
 test("another case holds cursor without hiding a later waking word", async (t) => {
-  const entries = [line(10, "seat"), line(11, "other", "ok")];
+  const entries = [line(10, "r1/s801"), line(11, "r1/s802", "ok")];
   const s = await scene(t, { carrier: "oc", rooms: 2, entries });
   await s.step();
   assert.equal(s.r.dormant.cursor, 10);
-  entries.push(said(12, "seat"));
+  entries.push(said(12, "r1/s801"));
   await s.step();
   assert.equal(s.wakes(), 1);
   assert.equal(s.full(), 0);
@@ -304,7 +313,7 @@ test("pending share without work in calling case sleeps while another case holds
   const s = await scene(t, {
     carrier: "oc",
     rooms: 2,
-    entries: [line(10, "seat"), line(11, "other", "ok")],
+    entries: [line(10, "r1/s801"), line(11, "r1/s802", "ok")],
   });
   s.r.dormant.share_pending = true;
   await s.step();
@@ -317,7 +326,7 @@ for (const rooms of [1, 2]) {
     const s = await scene(t, {
       carrier: "oc",
       rooms,
-      entries: [line(10, "seat"), line(11, "other", "ok")],
+      entries: [line(10, "r1/s801"), line(11, "r1/s802", "ok")],
     });
     s.r.state = "raised";
     s.r.process_end = { kind: "exited", code: 0, at: "t", session: "s" };

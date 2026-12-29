@@ -13,7 +13,8 @@
 // holder's generation (#15404); the state here keeps the ids the probes name (fake-addresses.mjs).
 // A stop and an answer carry client_key (#15410): the same key with the same body gives the
 // former receipt, with another body — 422; a stale holder_gen — 409, nothing done.
-import { positive } from "./fake-addresses.mjs";
+import { clientKey } from "../shared/client-key.ts";
+import { positive, PUBLIC } from "./fake-addresses.mjs";
 
 const OPEN = new Set(["issued", "accepted"]);
 
@@ -75,22 +76,27 @@ export function ordersControl(st, patch) {
 /** The order as the api names it: its address, its seat's, the holder it is for. */
 export function orderOut(st, o, more = {}) {
   const book = st.addresses;
-  const { id: _i, standing_id, realm: _r, ...rest } = o;
+  const { id: _i, standing_id, realm: _r, unnamed, ...rest } = o;
   const seat = book.seat(standing_id, o.realm);
   return {
     kind: "stop",
     ...rest,
     ...seat,
     holder_gen: genOf(st, o),
-    order_seq: book.order(o.id, seat.realm),
+    ...(unnamed ? {} : { order_seq: book.order(o.id, seat.realm) }),
     ...more,
   };
 }
 /** The generation an order is for; one a probe laid into the list itself — the holder's now. */
 const genOf = (st, o) => o.holder_gen ?? st.addresses.holder(o.standing_id).gen;
 
-function putOrder(st, o) {
+function putOrder(st, asked_) {
   const book = st.addresses;
+  // A probe may name the seat as the bridge does: "r5/s812".
+  const by = /^(r\d+)\/(s\d+)$/.exec(asked_.standing_id);
+  const o = by
+    ? { ...asked_, standing_id: book.seatRef(by[1], by[2]) ?? asked_.standing_id }
+    : asked_;
   const at = seatOf(st, o.standing_id);
   const place = at?.c.places.get(at.realm);
   const karta = o.karta_seq ?? (Number(place?.karta) || 931);
@@ -178,13 +184,15 @@ async function standingsRoute(st, req, res, p, authed, { json, asked, wsFrame })
     const receipt =
       status >= 200 && status < 300 && id
         ? orderOut(st, {
-            id: said?.id ?? `ord-of-${id}`,
+            id: said?.id ?? "unnamed",
             kind: "stop",
             standing_id: id,
             realm,
             holder_gen: ask.holder_gen,
             reason_code: ask.reason_code,
             state: "issued",
+            // An answer the probe laid without an id names no order.
+            ...(said && !said.id ? { unnamed: true } : {}),
           })
         : status === 410 && !said?.errors
           ? refusal("standing_ended")
@@ -315,4 +323,25 @@ export async function ordersRoute(st, req, res, p, { json, asked, wsFrame }) {
   st.orders.keys.set(ask.client_key, { said, status: 200, body: receipt });
   json(res, 200, receipt);
   return true;
+}
+
+/** The agent's bridge answers the order a probe called `id` with `state`, as it closes it. */
+export function ackOrder(fake, id, state, pat = "probe-pat") {
+  const o = orderOut(fake.state, fake.state.orders.list.get(id));
+  return fetch(`${fake.base}/api/places/v1/me/orders/${o.order_seq}/ack`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${pat}`,
+      "content-type": "application/json",
+      "user-agent": "iskron-bridge/0.0.0",
+      "x-nks-realm": o.realm,
+      "x-nks-public-addresses": PUBLIC,
+    },
+    body: JSON.stringify({
+      standing_seq: o.standing_seq,
+      holder_gen: o.holder_gen,
+      client_key: clientKey(),
+      state,
+    }),
+  });
 }

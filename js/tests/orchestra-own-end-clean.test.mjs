@@ -104,7 +104,7 @@ test("a registration proven while the run lived, laid after its exit ended the r
     why: "claude_ended_completed",
   });
   const identity = runIdentity(readRuns(f.auth).own);
-  assert.equal(applyRegistered(f.auth, { key: "own", identity, seat: SEAT }), true);
+  assert.equal(applyRegistered(f.auth, { key: "own", identity, seat: SEAT, holder_gen: 1 }), true);
   await observeExec(f.auth, a.url, "synthetic");
   await observeExec(f.auth, a.url, "synthetic");
   assert.deepEqual(a.revokes, [{ session: SEAT_SESSION, realm: f.row.realm }]);

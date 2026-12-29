@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { MIND_FENCE } from "../delivery/words/mindfence.ts";
+import { launchEnv } from "./fake-addresses.mjs";
 import { startBridge, textOf } from "./ownseat-kit.mjs";
 
 const CORPUS_PATH = fileURLToPath(new URL("../../fixtures/oracle-golden/v1.json", import.meta.url));
@@ -26,7 +27,7 @@ const STRIP_ENV = [
   "ISKRON_BRIDGE_CAPABILITIES",
   "ISKRON_DEV_ORACLE",
 ];
-const SPAWNED_JSON = JSON.stringify({ room: "00000000-0000-4000-8000-000000000001", invite: 1 });
+const SPAWNED_JSON = launchEnv({ room: 1, invite: 1 });
 const INIT = { protocolVersion: "2025-06-18", capabilities: {} };
 
 function renderLookCard(node) {

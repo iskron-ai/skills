@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { setup, stand, textOf, write } from "./ownseat-kit.mjs";
 
 const realm = "@nks/nks-dev";
-const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+const pair = { invite: 7, room: 1317 };
 for (const scenario of ["accepted", "denied", "rebind"]) {
   test(`spawned_for: secretary 502 then register ${scenario}`, async (t) => {
     const denied = scenario === "denied";

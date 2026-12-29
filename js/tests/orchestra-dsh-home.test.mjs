@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { invite, leadingDsh, REALM, ROOM } from "./dsh-kit.mjs";
+import { invite, leadingDsh, REALM, RN, ROOM } from "./dsh-kit.mjs";
 
 test("dsh: a call raised in its role's home opens the task with the pair and the role", async (t) => {
   const o = await leadingDsh(t, {
@@ -17,7 +17,10 @@ test("dsh: a call raised in its role's home opens the task with the pair and the
   const r = await o.step();
   assert.match(r.out, /invite 9: launched/, r.out);
   const task = o.dshCalls()[0].argv.at(-1);
-  const line = `iskron/spawned_for: {"invite":9,"room":"${ROOM}","karta":931} `;
-  assert.ok(task.startsWith(`${line}start ${REALM} #931 `), task);
-  assert.deepEqual(JSON.parse(o.dshCalls()[0].spawned_for), { invite: 9, room: ROOM });
+  const line = `iskron/spawned_for: {"realm":"${RN}","spawned_for":{"room":${ROOM},"invite":9},"karta":931} `;
+  assert.ok(task.startsWith(`${line}start ${RN} #931 `), task);
+  assert.deepEqual(JSON.parse(o.dshCalls()[0].spawned_for), {
+    realm: "r5",
+    spawned_for: { room: Number(ROOM), invite: 9 },
+  });
 });

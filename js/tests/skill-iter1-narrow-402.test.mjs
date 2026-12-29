@@ -17,6 +17,7 @@ import { createSpawnStarts } from "../opencode/spawned-for.ts";
 import { newScope, runIn } from "../shared/scope.ts";
 import { BUILT } from "./built.mjs";
 import { invite, leadingDsh, REALM, ROOM } from "./dsh-kit.mjs";
+import { launchEnv } from "./fake-addresses.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
@@ -85,20 +86,20 @@ test("dsh-profile.yml sets toolCallTimeoutMs and ISKRON_BRIDGE_TIMEOUT >= 240000
 });
 
 test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_collab and use both mediators by default (#13185)", async () => {
-  const uuid = "70efab85-1f3b-46a2-a279-c9e806a9b371";
+  const room = "1317";
   const karta = 12345;
   const inv = 987;
-  const pair = { invite: inv, room: uuid, karta };
+  const pair = { realm: "r5", spawned_for: { room: Number(room), invite: inv }, karta };
   const prefix = `${SPAWN_LINE} ${JSON.stringify(pair)} `;
 
   // 1. Raw mode (undefined) stays byte-for-byte identical.
   assert.equal(
-    ORCHESTRA.ru.brief(REALM, karta, uuid, inv),
-    `oracle, work, collab. iskron_collab: войди в ${uuid} (${REALM}).`,
+    ORCHESTRA.ru.brief(REALM, karta, room, inv),
+    `oracle, work, collab. iskron_collab: войди в ${room} (${REALM}).`,
   );
   assert.equal(
-    ORCHESTRA.en.brief(REALM, karta, uuid, inv),
-    `oracle, work, collab. iskron_collab: join ${uuid} (${REALM}).`,
+    ORCHESTRA.en.brief(REALM, karta, room, inv),
+    `oracle, work, collab. iskron_collab: join ${room} (${REALM}).`,
   );
   // Every bridge-raised brief and continuation ends with the rule: a person only by an ask card
   // in the case, never a channel message, and no turn ends on an unsent question (#13573).
@@ -107,20 +108,20 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
   const SENT_EN =
     " Address a person whose answer you need only by an ask card in your case (the person's karta and standing, with a recommendation), never by a direct channel message: a person never writes into cases and a channel reply cannot wake a sleeping run, while the card's answer lands in the case and wakes it. Never end a turn on a question to a person or a role without having sent it that way.";
   assert.equal(
-    ORCHESTRA.ru.dshBrief(REALM, karta, uuid),
-    `start ${REALM} #${karta} дело ${uuid}. Загрузи oracle, work и collab. Займи своё место по «Старту», затем через iskron_collab войди в дело и прочти поручение.${SENT_RU}`,
+    ORCHESTRA.ru.dshBrief(REALM, karta, room),
+    `start ${REALM} #${karta} дело ${room}. Загрузи oracle, work и collab. Займи своё место по «Старту», затем через iskron_collab войди в дело и прочти поручение.${SENT_RU}`,
   );
   assert.equal(
-    ORCHESTRA.en.dshBrief(REALM, karta, uuid),
-    `start ${REALM} #${karta} case ${uuid}. Load oracle, work and collab. Take your seat per Start, then join the case and read the assignment via iskron_collab.${SENT_EN}`,
+    ORCHESTRA.en.dshBrief(REALM, karta, room),
+    `start ${REALM} #${karta} case ${room}. Load oracle, work and collab. Take your seat per Start, then join the case and read the assignment via iskron_collab.${SENT_EN}`,
   );
   assert.equal(
-    ORCHESTRA.ru.dshContinue(`№${uuid}`, 42),
-    `Продолжение зова: в деле №${uuid} новая запись [42] для тебя — встань на место, прочти дело и доведи свою долю до исхода строки.${SENT_RU}`,
+    ORCHESTRA.ru.dshContinue(`№${room}`, 42),
+    `Продолжение зова: в деле №${room} новая запись [42] для тебя — встань на место, прочти дело и доведи свою долю до исхода строки.${SENT_RU}`,
   );
   assert.equal(
-    ORCHESTRA.en.dshContinue(`№${uuid}`, 42),
-    `Call continuation: case №${uuid} has a new entry [42] for you — take your seat, read the case and bring your share of the row to its outcome.${SENT_EN}`,
+    ORCHESTRA.en.dshContinue(`№${room}`, 42),
+    `Call continuation: case №${room} has a new entry [42] for you — take your seat, read the case and bring your share of the row to its outcome.${SENT_EN}`,
   );
   for (const [lang, sent] of [
     ["ru", SENT_RU],
@@ -129,9 +130,9 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
     for (const mode of [undefined, "oracle_collab", "oracle_case", "graph_collab"]) {
       const W = ORCHESTRA[lang];
       for (const text of [
-        W.dshBrief(REALM, karta, uuid, mode),
-        W.dshContinue(`№${uuid}`, 42, mode),
-        W.dshContinueSeat(`№${uuid}`, 2, mode),
+        W.dshBrief(REALM, karta, room, mode),
+        W.dshContinue(`№${room}`, 42, mode),
+        W.dshContinueSeat(`№${room}`, 2, mode),
       ])
         assert.ok(text.endsWith(sent), `${lang} ${mode ?? "raw"}: the sent-question rule: ${text}`);
     }
@@ -139,7 +140,7 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
   // 2. oracle_collab mode (ru & en).
   for (const lang of ["ru", "en"]) {
     const W = ORCHESTRA[lang];
-    const db = W.dshBrief(REALM, karta, uuid, "oracle_collab");
+    const db = W.dshBrief(REALM, karta, room, "oracle_collab");
     assert.ok(db.startsWith(`start ${REALM} #${karta} `), `${lang} dshBrief start prefix: ${db}`);
     assert.doesNotMatch(db, /по «Старту»|by the Start/i, `${lang} dshBrief must not say by Start`);
     assert.doesNotMatch(db, /iskron_case/, `${lang} dshBrief must not reference iskron_case`);
@@ -151,7 +152,7 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
     assert.match(db, /iskron_stand/, `${lang} dshBrief names iskron_stand`);
     assert.match(db, /iskron_collab/, `${lang} dshBrief names iskron_collab`);
 
-    const sb = W.brief(REALM, karta, uuid, inv, "oracle_collab");
+    const sb = W.brief(REALM, karta, room, inv, "oracle_collab");
     assert.doesNotMatch(sb, /iskron_case/, `${lang} brief must not reference iskron_case`);
     assert.match(sb, /oracle,work,collab/, `${lang} brief names oracle,work,collab`);
     assert.match(sb, /iskron_stand/, `${lang} brief names iskron_stand`);
@@ -161,7 +162,7 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
       `${lang} oracle_collab prompt length ${(prefix + sb).length} > ${BRIEF_MAX}: ${prefix + sb}`,
     );
 
-    const dc = W.dshContinue(`№${uuid} (realm="${REALM}")`, 42, "oracle_collab");
+    const dc = W.dshContinue(`№${room} (realm="${REALM}")`, 42, "oracle_collab");
     assert.ok(!dc.startsWith("start "), `${lang} dshContinue must not start with 'start '`);
     assert.ok(dc.includes("[42]"), dc);
     assert.match(dc, /oracle[\s\S]*work[\s\S]*collab/, dc);
@@ -173,12 +174,12 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
   // 3. oracle_case mode (ru & en).
   for (const lang of ["ru", "en"]) {
     const W = ORCHESTRA[lang];
-    const db = W.dshBrief(REALM, karta, uuid, "oracle_case");
+    const db = W.dshBrief(REALM, karta, room, "oracle_case");
     assert.doesNotMatch(db, /по «Старту»|by the Start/i, db);
     assert.match(db, /\boracle\b[\s\S]*\bwork\b/, db);
     assert.match(db, /iskron_stand/, db);
     assert.match(db, /iskron_case\(action="join"/, db);
-    const sb = W.brief(REALM, karta, uuid, inv, "oracle_case");
+    const sb = W.brief(REALM, karta, room, inv, "oracle_case");
     assert.ok(
       (prefix + sb).length <= BRIEF_MAX,
       `${lang} oracle_case prompt length ${(prefix + sb).length} > ${BRIEF_MAX}`,
@@ -188,11 +189,11 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
   // 4. graph_collab mode (ru & en).
   for (const lang of ["ru", "en"]) {
     const W = ORCHESTRA[lang];
-    const db = W.dshBrief(REALM, karta, uuid, "graph_collab");
+    const db = W.dshBrief(REALM, karta, room, "graph_collab");
     assert.doesNotMatch(db, /iskron_case/, db);
     assert.match(db, /\bcollab\b/, db);
     assert.match(db, /iskron_collab/, db);
-    const sb = W.brief(REALM, karta, uuid, inv, "graph_collab");
+    const sb = W.brief(REALM, karta, room, inv, "graph_collab");
     assert.doesNotMatch(sb, /iskron_case/, sb);
     assert.match(sb, /iskron_collab/, sb);
     assert.ok(
@@ -203,13 +204,13 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
 
   // 5. SPAWNED_FOR.taken and SPAWNED_FOR.held + createSpawnStarts with useCollab.
   for (const lang of ["ru", "en"]) {
-    const rawTaken = SPAWNED_FOR[lang].taken(REALM, uuid, inv);
-    const rawHeld = SPAWNED_FOR[lang].held("@alari:proba", REALM, uuid, inv);
+    const rawTaken = SPAWNED_FOR[lang].taken(REALM, room, inv);
+    const rawHeld = SPAWNED_FOR[lang].held("@alari:proba", REALM, room, inv);
     assert.match(rawTaken, /iskron_case\(action="join"/);
     assert.match(rawHeld, /iskron_case\(action="join"/);
 
-    const collabTaken = SPAWNED_FOR[lang].taken(REALM, uuid, inv, true);
-    const collabHeld = SPAWNED_FOR[lang].held("@alari:proba", REALM, uuid, inv, true);
+    const collabTaken = SPAWNED_FOR[lang].taken(REALM, room, inv, true);
+    const collabHeld = SPAWNED_FOR[lang].held("@alari:proba", REALM, room, inv, true);
     assert.doesNotMatch(collabTaken, /iskron_case/);
     assert.doesNotMatch(collabHeld, /iskron_case/);
     assert.match(collabTaken, /iskron_collab\(realm="/);
@@ -217,15 +218,24 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
   }
 
   const starts = createSpawnStarts(async () => []);
-  const barePair = { invite: inv, room: uuid };
-  await starts.prompt("s-collab", `${SPAWN_LINE} ${JSON.stringify(barePair)}\nhello`, "m1");
+  const barePair = { invite: inv, room: Number(room) };
+  await starts.prompt("s-collab", `${SPAWN_LINE} ${launchEnv(barePair)}\nhello`, "m1");
   starts.verify(
     "s-collab",
     { action: "register", realm: REALM, karta: "931", name: "proba", spawned_for: barePair },
     {
       structuredContent: {
         action: "register",
-        seats: [{ seat_id: "seat-1", standing: "@alari:proba", spawned_for: barePair }],
+        seats: [
+          {
+            realm: "r5",
+            standing_seq: 1,
+            channel_seq: 1,
+            holder_gen: 1,
+            standing: "@alari:proba",
+            spawned_for: barePair,
+          },
+        ],
       },
     },
   );
@@ -246,9 +256,9 @@ test("ORCHESTRA briefs & SPAWNED_FOR cover oracle_collab, oracle_case, graph_col
 });
 
 test("orchestra dsh raises and wakes with narrow oracle_collab brief when worktree profile is collab (#13185)", async (t) => {
-  const SEAT = "11111111-1111-4111-8111-111111111111";
-  const KARTA = "22222222-2222-4222-8222-222222222222";
-  const LEAD = "33333333-3333-4333-8333-333333333333";
+  const SEAT = "r5/s801";
+  const KARTA = "r5#931";
+  const LEAD = "r5/s804";
   const n = 51;
   const openShare = {
     id: n - 1,

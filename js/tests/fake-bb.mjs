@@ -134,7 +134,7 @@ async function runWorkerTurn(threadId, worktree, promptText) {
           `${SERVICE_ID}bb-root-1`,
         );
         const s = res.result?.structuredContent?.seats?.[0];
-        standing = s?.seat_id ?? null;
+        standing = s?.standing_seq ? `${s.realm}/s${s.standing_seq}` : null;
         seatName = s?.standing ?? null;
         if (!standing) why = JSON.stringify(res);
         // FAKE_BB_SEAT_KEEP — the runtime's bridge lives until bb unloads the runtime, as real.
@@ -152,7 +152,7 @@ async function runWorkerTurn(threadId, worktree, promptText) {
           },
         });
         const s = res.result?.structuredContent?.seats?.[0];
-        standing = s?.seat_id ?? null;
+        standing = s?.standing_seq ? `${s.realm}/s${s.standing_seq}` : null;
         seatName = s?.standing ?? null;
         if (!standing) why = JSON.stringify(res);
         client.child.stdin.end();

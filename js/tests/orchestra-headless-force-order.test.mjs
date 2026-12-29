@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { BUILT_BRIDGE } from "./built.mjs";
 import { REALM, ROOM } from "./dsh-kit.mjs";
+import { launchEnv } from "./fake-addresses.mjs";
 import { headlessInvite, leadingHeadless } from "./headless-kit.mjs";
 import { alive } from "./headless-proc-kit.mjs";
 
@@ -66,7 +67,7 @@ test("force order: a harness a person started has no row — the stop word only,
       "--json",
       // A pair of an invite no run of the daemon has: the seat stands, no registry row names it.
       "-c",
-      `mcp_servers.p.env.ISKRON_SPAWNED_FOR=${JSON.stringify(JSON.stringify({ invite: 98, room: ROOM }))}`,
+      `mcp_servers.p.env.ISKRON_SPAWNED_FOR=${JSON.stringify(launchEnv({ room: Number(ROOM), invite: 98 }))}`,
       // A person's own session reaches the same daemon by its own config.
       "-c",
       `mcp_servers.p.env.ISKRON_BRIDGE_AUTH_DIR=${JSON.stringify(o.dir)}`,

@@ -13,13 +13,14 @@ import { stepDormant } from "../bridge/orchestra-dsh-dormant.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { opencodeSleepable } from "../bridge/orchestra-sleepable.ts";
 import { execTestEnvironment } from "./exec-test-env.mjs";
+import { caseAsked, casePage, caseStatus, realmList, stopOrder } from "./fake-cases.mjs";
 
 async function fixture(t, changes = {}, share = true, status = "open", journal = 200) {
   const dir = mkdtempSync(join(tmpdir(), "opencode-sleep-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const row = {
-    realm: "@x/one",
-    room: "room",
+    realm: "r5",
+    room: "42",
     invite: 1,
     karta: 3,
     launcher: "l",
@@ -29,7 +30,8 @@ async function fixture(t, changes = {}, share = true, status = "open", journal =
     worktree: "/tree",
     at: "start",
     state: "raised",
-    standing_id: "seat",
+    standing_id: "r5/s801",
+    holder_gen: 1,
     closed: "client_exited",
     tree: { state: "ready", exit: "exit" },
     process_end: { kind: "unknown", at: "exit", session: "ses_1" },
@@ -44,29 +46,32 @@ async function fixture(t, changes = {}, share = true, status = "open", journal =
       return res.end(JSON.stringify({ cursor: "c", items: [] }));
     if (req.url.startsWith("/places/v1/me/orders"))
       return res.end(JSON.stringify({ items: [], next_since: 0 }));
-    if (req.url === "/places/v1/standings/seat/stop") {
+    if (req.url.startsWith("/graph/v1/realms"))
+      return res.end(JSON.stringify(realmList({ 5: "@x/one" })));
+    if (req.url === "/places/v1/standings/s801/stop") {
       stops.push(req.url);
-      return res.end(JSON.stringify({ id: "order" }));
+      let body = "";
+      req.on("data", (c) => (body += c));
+      return req.on("end", () => res.end(JSON.stringify(stopOrder("r5/s801", JSON.parse(body)))));
     }
-    if (req.url === "/cases/v1/rooms/room") return res.end(JSON.stringify({ status }));
-    if (req.url.startsWith("/cases/v1/rooms/room/history")) {
+    const at = caseAsked(req);
+    if (at?.seq === 42 && !at.history) return res.end(JSON.stringify(caseStatus(at, status)));
+    if (at?.seq === 42) {
       if (journal !== 200) return res.writeHead(journal).end("{}");
-      const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
       const entries = [
         ...(share
           ? [
               {
                 id: 2,
                 kind: "progress",
-                author_standing_id: "seat",
+                author_standing_id: "r5/s801",
                 line: { key: "work", verdict: "partial" },
               },
             ]
           : []),
         ...extra,
       ];
-      const items = entries.filter((entry) => entry.id > since);
-      return res.end(JSON.stringify({ items, cursor: items.at(-1)?.id ?? since }));
+      return res.end(JSON.stringify(casePage(entries, at)));
     }
     res.writeHead(404).end("{}");
   });
@@ -95,7 +100,7 @@ test("OpenCode exit with an open share sleeps before any exit stop", async (t) =
   await observeExec(f.dir, f.base, "token");
   const r = readRuns(f.dir).own;
   assert.equal(r.state, "dormant");
-  assert.deepEqual(r.dormant.seats, ["seat"]);
+  assert.deepEqual(r.dormant.seats, ["r5/s801"]);
   assert.equal(r.dormant.cursor, 2);
   assert.deepEqual(f.stops, []);
 });
@@ -139,7 +144,7 @@ test("an OpenCode exit whose case journal answers 503 sends no stop and waits", 
 test("an OpenCode sleep expires without a continuation", async (t) => {
   const f = await fixture(t, {
     state: "dormant",
-    dormant: { since: "2020-01-01T00:00:00Z", cursor: 1, seats: ["seat"], asks: {} },
+    dormant: { since: "2020-01-01T00:00:00Z", cursor: 1, seats: ["r5/s801"], asks: {} },
   });
   const runs = readRuns(f.dir);
   await stepDormant(f.dir, f.base, "token", runs, { own: new Map() });
@@ -150,7 +155,7 @@ test("an OpenCode sleep expires without a continuation", async (t) => {
 test("an addressed word remains waiting; unsupported continuation never launches dsh", async (t) => {
   const f = await fixture(t);
   await observeExec(f.dir, f.base, "token");
-  f.extra.push({ id: 3, kind: "said", author_standing_id: "other", to_standing_id: "seat" });
+  f.extra.push({ id: 3, kind: "said", author_standing_id: "r5/s802", to_standing_id: "r5/s801" });
   const runs = readRuns(f.dir);
   let launches = 0;
   await stepDormant(f.dir, f.base, "token", runs, { own: new Map() }, undefined, Date.now(), () => {
@@ -175,9 +180,9 @@ async function sleepingExec(t, server, orca = {}) {
     exec: { attempt: "a", receipt: "r", server: server ?? "", model: {}, session: "ses_1" },
     terminal: "term_old",
     runtime: "runtime",
-    dormant: { since: new Date().toISOString(), cursor: 2, seats: ["seat"], asks: {} },
+    dormant: { since: new Date().toISOString(), cursor: 2, seats: ["r5/s801"], asks: {} },
   });
-  f.extra.push({ id: 3, kind: "said", author_standing_id: "other", to_standing_id: "seat" });
+  f.extra.push({ id: 3, kind: "said", author_standing_id: "r5/s802", to_standing_id: "r5/s801" });
   return { ...f, root: env.root };
 }
 const raises = (root) =>

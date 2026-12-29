@@ -22,7 +22,7 @@ const SETTLE_MS = 3_000;
 
 test("Codex without BB_THREAD_ID parks by its confirmed launch pair", async () => {
   await converse(async (c) => {
-    const pair = { room: "11111111-1111-4111-8111-111111111111", invite: 7 };
+    const pair = { room: 1317, invite: 7 };
     c.fake.state.structured = true;
     c.fake.state.futureArgs.iskron_channel = ["spawned_for"];
     const first = await c.open({ client: "codex", env: { BB_THREAD_ID: "" } });
@@ -31,8 +31,9 @@ test("Codex without BB_THREAD_ID parks by its confirmed launch pair", async () =
     const at = new Date().toISOString();
     writeRuns(c.dir, {
       codex: {
-        ...pair,
-        realm: "@nks/nks-dev",
+        room: String(pair.room),
+        invite: pair.invite,
+        realm: "r5",
         karta: 931,
         harness: "codex",
         state: "raised",

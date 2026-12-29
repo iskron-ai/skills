@@ -11,11 +11,12 @@ import { dormantFromEnds, goDormant, stepDormant } from "../bridge/orchestra-dsh
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { prepareTree } from "../bridge/orchestra-tree.ts";
 import { cleanupEndedTrees } from "../bridge/orchestra-tree-clean.ts";
+import { caseAsked, casePage, caseStatus } from "./fake-cases.mjs";
 import { fixture } from "./tree-fixture.mjs";
 
-const SEAT = "11111111-1111-4111-8111-111111111111";
-const KARTA = "22222222-2222-4222-8222-222222222222";
-const LEAD = "33333333-3333-4333-8333-333333333333";
+const SEAT = "r5/s801";
+const KARTA = "r5#931";
+const LEAD = "r5/s804";
 const entry = (id, kind, fields = {}) => ({
   id,
   kind,
@@ -44,10 +45,9 @@ async function caseApi(t, entries) {
         }),
       );
     if (!req.url.startsWith("/cases/v1/rooms/")) return res.writeHead(404).end("{}");
-    if (!req.url.includes("/history")) return res.end(JSON.stringify({ status: "open" }));
-    const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
-    const items = state.entries.filter((e) => e.id > since);
-    res.end(JSON.stringify({ items, cursor: items.at(-1)?.id ?? since, numbering: "case" }));
+    const at = caseAsked(req);
+    if (!at) return res.writeHead(400).end("{}");
+    res.end(JSON.stringify(at.history ? casePage(state.entries, at) : caseStatus(at)));
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -56,9 +56,9 @@ async function caseApi(t, entries) {
 }
 
 const exited = (over = {}) => ({
-  realm: "@nks/test",
+  realm: "r5",
   author: "@tester:lead",
-  room: "room-1",
+  room: "42",
   invite: 900,
   karta: 931,
   launcher: "l",
@@ -159,7 +159,7 @@ test("entry: an ended call of a graph outside the boundary @nks/other does not s
   assert.equal(await prepareTree(f.auth, f.runs, "own", f.source), null);
   // The fixture's tree belongs to its own graph, room and invite: the row keeps them.
   const { realm, room, invite, worktree, tree } = f.row;
-  assert.notEqual(realm, "@nks/other");
+  assert.notEqual(realm, "r6");
   Object.assign(f.row, exited({ realm, room, invite, worktree, tree }), {
     stop_outcome: "stopped",
     closed: "client_exited",
@@ -171,7 +171,7 @@ test("entry: an ended call of a graph outside the boundary @nks/other does not s
     entry(900, "invite", { to_karta_node_id: KARTA }),
     entry(901, "progress", { author_standing_id: SEAT, line: { key: "s", verdict: "partial" } }),
   ]);
-  await dormantFromEnds(api.base, "key", f.runs, ["@nks/other"]);
+  await dormantFromEnds(api.base, "key", f.runs, ["r6"]);
   assert.equal(api.state.requests, 0, "nothing read outside the boundary");
   assert.equal(f.row.state, "ended");
   await cleanupEndedTrees(f.auth, f.runs);
@@ -195,18 +195,20 @@ async function exitApi(t) {
       return res.end(JSON.stringify({ cursor: "c", items: [] }));
     if (req.url.startsWith("/places/v1/me/orders"))
       return res.end(JSON.stringify({ items: [], next_since: 1 }));
-    if (req.url === `/places/v1/standings/${SEAT}/stop`)
+    if (req.url === `/places/v1/standings/s801/stop`)
       return res
         .writeHead(410)
         .end(JSON.stringify({ errors: [{ rule: "standing_already_ended" }] }));
     if (req.url.startsWith("/cases/v1/rooms/")) {
       state.caseReads++;
-      if (!req.url.includes("/history")) return res.end(JSON.stringify({ status: "open" }));
-      const items = [
+      const at = caseAsked(req);
+      if (!at) return res.writeHead(400).end("{}");
+      if (!at.history) return res.end(JSON.stringify(caseStatus(at)));
+      const entries = [
         entry(1, "invite", { to_karta_node_id: KARTA }),
         entry(2, "progress", { author_standing_id: SEAT, line: { key: "s", verdict: "partial" } }),
-      ].filter((e) => e.id > Number(new URL(req.url, "http://x").searchParams.get("since")));
-      return res.end(JSON.stringify({ items, cursor: items.at(-1)?.id ?? 0, numbering: "case" }));
+      ];
+      return res.end(JSON.stringify(casePage(entries, at)));
     }
     res.writeHead(404).end("{}");
   });
@@ -220,7 +222,7 @@ test("entry: the boundary narrowed after the raise — the exit watcher arms no 
   const f = fixture(t);
   assert.equal(await prepareTree(f.auth, f.runs, "own", f.source), null);
   const { realm, room, invite, worktree, tree } = f.row;
-  assert.notEqual(realm, "@nks/other");
+  assert.notEqual(realm, "r6");
   // Raised inside the boundary, seated; its dsh exited cleanly — the watcher's own path.
   Object.assign(f.row, exited({ realm, room, invite, worktree, tree }), {
     state: "raised",
@@ -230,7 +232,7 @@ test("entry: the boundary narrowed after the raise — the exit watcher arms no 
   f.row.tree.exit = "observed-exit";
   writeRuns(f.auth, f.runs);
   const api = await exitApi(t);
-  await observeExec(f.auth, api.base, "synthetic", ["@nks/other"]);
+  await observeExec(f.auth, api.base, "synthetic", ["r6"]);
   const own = readRuns(f.auth).own;
   assert.equal(api.state.caseReads, 0, "no case read outside the boundary");
   assert.equal(own.state, "ended", own.why);

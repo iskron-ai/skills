@@ -72,8 +72,12 @@ const numbering = (from = 0) => {
   const back = new Map();
   let last = from;
   const bind = (key, n) => (to.set(key, n), back.set(n, key), n);
+  const next = () => {
+    while (back.has(++last)); // a number given by hand (`bind`) is not given again
+    return last;
+  };
   return {
-    of: (key) => to.get(key) ?? bind(key, ++last),
+    of: (key) => to.get(key) ?? bind(key, next()),
     has: (key) => to.has(key),
     key: (n) => back.get(n),
     bind,
@@ -165,7 +169,12 @@ export function createAddresses(st, slug) {
   const seat = (raw, hint) => {
     const id = own(raw);
     const said = /^(r[1-9]\d*)\/s([1-9]\d*)$/.exec(String(id)); // a probe names the seat by its address
-    if (said) return { realm: said[1], standing_seq: Number(said[2]) };
+    if (said) {
+      const n = Number(said[2]);
+      // …and is found by it again, unless a seat of the fake's own carries the number.
+      if (!seatNumbers(said[1]).key(n)) seatNumbers(said[1]).bind(id, n);
+      return { realm: said[1], standing_seq: n };
+    }
     if (!homes.has(id)) homes.set(id, realm(placeOf(id)?.realm ?? hint ?? "r5"));
     const r = homes.get(id);
     return { realm: r, standing_seq: seatNumbers(r).of(id) };
@@ -225,7 +234,7 @@ export function createAddresses(st, slug) {
         else o[`${pair[1]}_standing`] = x ? seat(x, here) : null;
       } else if (k === "seat_id") Object.assign(o, seat(x, here));
       else if (k === "channel_id") o.channel_seq = channels.of(x);
-      else if (k === "room_id") o.room_seq = room(x);
+      else if (k === "room_id") o.room_seq = x == null ? null : room(x);
       else if (k === "order_id") o.order_seq = orders(here).of(x);
       else if (k === "user_id") o.user_seq = user(x);
       else if (k === "author_user_id") o.author_user_seq = x == null ? null : user(x);
@@ -362,7 +371,7 @@ export function createAddresses(st, slug) {
         : {
             room: {
               // The case names its own graph (#15406); an unnamed one is the seat's.
-              ...out(at, r, "room"),
+              ...out(typeof at === "string" ? { id: at } : at, r, "room"),
               realm: at?.realm == null ? r : realm(at.realm),
               ...(entry === undefined ? {} : { entry_id: entry }),
             },

@@ -15,6 +15,7 @@ import {
   invite,
   leading,
   REALM,
+  RN,
   ROOM,
   signal,
 } from "./orchestra-raise-kit.mjs";
@@ -71,7 +72,7 @@ test("only: a dry run reads what the selected execution reads — no other graph
 
 test("tact: a frozen graph's invites never reach the case history read (#12607)", async (t) => {
   const o = await leading(t, { extraRealm: TEAM });
-  const ROOM2 = "8f0c6a51-2b7e-4c1d-9a3e-5d2f7b1c0e94";
+  const ROOM2 = "1400";
   // TEAM's snapshot is unusable (one invite without a case): the graph is frozen whole, and its
   // other invite — whose case history this fake does not serve — is never read for.
   const elsewhere = { ...invite(10, GOOD), room_id: ROOM2 };
@@ -109,7 +110,7 @@ test("tact: a graph that does not read is frozen — its launch neither expires 
   };
   await both({ invites: [invite(9, GOOD)] });
   assert.match((await o.step()).out, /invite 9: launched/);
-  const key = `${REALM}|${ROOM}|9`;
+  const key = `${RN}|${ROOM}|9`;
   await new Promise((done) => setTimeout(done, 2_000));
   const before = o.runs()[key];
   assert.equal(before.state, "launched");
@@ -157,5 +158,5 @@ test("tact: a graph that does not read keeps its cursor and gets no stop; the ot
   const again = await o.step();
   assert.match(again.out, /invite 9: no_join, stop_ordered/, again.out + again.err);
   assert.equal(stopsSent(o).length, 1);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping");
 });

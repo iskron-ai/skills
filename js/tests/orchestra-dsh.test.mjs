@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { invite, leadingDsh, MODEL, REALM, ROOM } from "./dsh-kit.mjs";
+import { invite, leadingDsh, MODEL, RN, ROOM } from "./dsh-kit.mjs";
 
 test("dsh: a call is raised as the bridge's own dsh process in its own tree, the pair in the environment", async (t) => {
   const o = await leadingDsh(t, {
@@ -26,11 +26,17 @@ test("dsh: a call is raised as the bridge's own dsh process in its own tree, the
   // The launch's process is named by pid and birth time (#12752).
   assert.ok(Number.isSafeInteger(run.dsh.pid) && run.dsh.pid > 1);
   assert.match(run.dsh.born ?? "", /\d{1,2}:\d{2}:\d{2}/, "the birth time from ps");
-  assert.match(run.worktree, new RegExp(`^${o.checkout}/\\.worktrees/orchestra-[a-f0-9-]+$`));
+  assert.match(
+    run.worktree,
+    new RegExp(`^${o.checkout}/\\.worktrees/orchestra-op_[A-Za-z0-9_-]{22}$`),
+  );
   const [call, ...more] = o.dshCalls();
   assert.equal(more.length, 0, "exactly one dsh process");
   assert.equal(call.cwd, run.worktree);
-  assert.deepEqual(JSON.parse(call.spawned_for), { invite: 9, room: ROOM });
+  assert.deepEqual(JSON.parse(call.spawned_for), {
+    realm: "r5",
+    spawned_for: { room: Number(ROOM), invite: 9 },
+  });
   assert.equal(call.orchestra, null, "the raised agent gets no raising consent");
   // --patch is a launcher option: before --json, which the app takes (real dsh refuses it after).
   assert.deepEqual(call.argv.slice(0, 3), ["headless", "--patch", o.patch]);
@@ -50,7 +56,7 @@ test("dsh: a call is raised as the bridge's own dsh process in its own tree, the
   const brief = call.argv.at(-1);
   assert.equal(call.argv.length, 11);
   assert.doesNotMatch(brief, /spawned_for/, brief);
-  assert.ok(brief.startsWith(`start ${REALM} #931 `), brief);
+  assert.ok(brief.startsWith(`start ${RN} #931 `), brief);
   assert.ok(brief.includes(ROOM) && brief.includes("iskron_collab"), brief);
   assert.ok(!call.argv.includes("--model"), "dsh headless has no --model");
   // final and the exit: the slot is free, the tree goes by the ordinary cleanup.

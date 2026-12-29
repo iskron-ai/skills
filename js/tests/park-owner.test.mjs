@@ -19,10 +19,10 @@ import { spooledFrames, spoolFrame } from "../bridge/spool.ts";
 import { state } from "../bridge/transport.ts";
 import { spoolFilePathOf } from "../shared/standings.ts";
 
-const key = "probe--931--_nks_test";
-const seat = { realm: "@nks/test", name: "probe", karta: 931 };
-const pair = { room: "725414c2-7078-4dfa-a5b9-140adb3b3422", invite: 7 };
-const id = "seat-7248";
+const key = "probe--931--r9";
+const seat = { realm: "r9", name: "probe", karta: 931 };
+const pair = { realm: "r9", room: 1317, invite: 7 };
+const id = "r9/s7248";
 const url = "ws://localhost/channel/ws/old";
 function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), "park-owner-"));
@@ -33,7 +33,8 @@ function setup(t) {
   });
   const row = {
     ...seat,
-    ...pair,
+    room: String(pair.room),
+    invite: pair.invite,
     standing_id: id,
     harness: "dsh",
     state: "dormant",

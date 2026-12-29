@@ -16,14 +16,14 @@ import { applyRegistered, proveRegistered } from "../bridge/orchestra-register-b
 import { expireLaunches } from "../bridge/orchestra-run-ends.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { RAISE_WINDOW_MS } from "../bridge/orchestra-window.ts";
-import { REALM, ROOM } from "./dsh-kit.mjs";
+import { RN, ROOM } from "./dsh-kit.mjs";
 import { headlessInvite, leadingHeadless } from "./headless-kit.mjs";
 import { harness as spawnHarness } from "./headless-proc-kit.mjs";
 import { readings } from "./proc-rules-kit.mjs";
 import { removeDir } from "./teardown-kit.mjs";
 
-const KARTA = "22222222-2222-4222-8222-222222222222";
-const LEAD = "33333333-3333-4333-8333-333333333333";
+const KARTA = "r5#931";
+const LEAD = "r5/s804";
 const MEMBER = { pid: 999_951, born: "Sun Dec 13 02:42:15 2026" };
 
 const holder = (born, ids) => ({
@@ -54,7 +54,7 @@ async function dshRun(t) {
   const born = await birthOf(proc.pid);
   exits.clear();
   const r = {
-    realm: REALM,
+    realm: RN,
     room: ROOM,
     invite: 23,
     harness: "dsh",
@@ -69,7 +69,7 @@ async function dshRun(t) {
 
 test("dsh continuation: bindOwnSeats raises a woken dsh run once its tree holds its bound seat, sparing it past RAISE_WINDOW_MS", async (t) => {
   const { r, io } = await dshRun(t);
-  const seat = randomUUID();
+  const seat = "r5/s801";
   const past = new Date(Date.now() - RAISE_WINDOW_MS - 60_000).toISOString();
   const runs = {
     k: {
@@ -122,7 +122,7 @@ test("woken continuation: foreign process claims never overwrite standing_id, wh
 });
 
 test("dsh continuation negative controls: unresumed seat, foreign seat or stale pid stays launched and expires past RAISE_WINDOW_MS", async (t) => {
-  const seat = randomUUID();
+  const seat = "r5/s801";
   const other = randomUUID();
   for (const [why, list] of [
     ["no holder in tree", []],
@@ -159,11 +159,11 @@ test("continuation register-bind: proveRegistered + applyRegistered raises woken
     const ours = await spawnHarness(t, args);
     const born = await birthOf(ours.root);
     exits.clear();
-    const seat = randomUUID();
-    const key = `${REALM}|${ROOM}|23`;
+    const seat = "r5/s801";
+    const key = `${RN}|${ROOM}|23`;
     writeRuns(dir, {
       [key]: {
-        realm: REALM,
+        realm: RN,
         room: ROOM,
         invite: 23,
         karta: 48,
@@ -187,9 +187,10 @@ test("continuation register-bind: proveRegistered + applyRegistered raises woken
     const foreign = await proveRegistered(
       dir,
       {
-        realm: REALM,
-        seat: randomUUID(),
-        pair: { invite: 23, room: ROOM },
+        realm: RN,
+        holder_gen: 1,
+        seat: "r5/s802",
+        pair: { realm: RN, invite: 23, room: Number(ROOM) },
         pid: 888_888,
         session: "s-foreign",
       },
@@ -200,9 +201,10 @@ test("continuation register-bind: proveRegistered + applyRegistered raises woken
     const proof = await proveRegistered(
       dir,
       {
-        realm: REALM,
+        realm: RN,
+        holder_gen: 1,
         seat,
-        pair: { invite: 23, room: ROOM },
+        pair: { realm: RN, invite: 23, room: Number(ROOM) },
         pid: ours.child,
         session: "s-own",
       },
@@ -215,9 +217,10 @@ test("continuation register-bind: proveRegistered + applyRegistered raises woken
     const afterRaised = await proveRegistered(
       dir,
       {
-        realm: REALM,
-        seat: randomUUID(),
-        pair: { invite: 23, room: ROOM },
+        realm: RN,
+        holder_gen: 1,
+        seat: "r5/s802",
+        pair: { realm: RN, invite: 23, room: Number(ROOM) },
         pid: ours.child,
         session: "s-after",
       },
