@@ -51,6 +51,9 @@ export interface CaseEntry {
   author: string | null;
   key: string | null;
   verdict: string | null;
+  /** Assignment form and answer choice, from the case's payload (#14753). */
+  form?: string | null;
+  choice?: string | null;
   /** The line's own term. */
   due: string | null;
   body_pending: boolean;
@@ -102,6 +105,8 @@ function entryOf(v: unknown): CaseEntry {
     author: text(e.author),
     key: field(e.line, "key"),
     verdict: field(e.line, "verdict"),
+    form: text(p.form),
+    choice: text(p.choice),
     due: field(e.line, "due") ?? field(e.line, "due_at"),
     body_pending: e.body_pending === true,
     aborted: e.aborted === true,

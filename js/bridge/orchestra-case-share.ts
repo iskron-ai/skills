@@ -16,17 +16,27 @@ export function shareJudgment(
   karta?: string,
 ): { open: boolean; why: string } {
   const own = new Set(seats);
+  // A take starts the holder's partial share before its first progress (#14753).
+  // Keep the original entry number/author so later progress and transfers decide by key.
+  const asks = new Map(entries.filter((e) => e.kind === "ask").map((e) => [e.n, e]));
+  const movements = entries.flatMap((e): CaseEntry[] => {
+    if (e.kind === "progress") return [e];
+    if (e.kind !== "answer" || e.choice !== "take" || !e.in_reply_to) return [];
+    const ask = asks.get(e.in_reply_to);
+    return ask?.form === "assignment" && ask.key
+      ? [{ ...e, key: ask.key, verdict: "partial" }]
+      : [];
+  });
   const progress = new Map<string, CaseEntry>();
-  for (const e of entries) {
-    if (e.kind !== "progress" || !e.author_standing_id || !own.has(e.author_standing_id)) continue;
+  for (const e of movements) {
+    if (!e.author_standing_id || !own.has(e.author_standing_id)) continue;
     if (!e.key || !e.verdict) throw new Error("invalid_progress_line");
     const previous = progress.get(e.key);
     if (!previous || previous.n < e.n) progress.set(e.key, e);
   }
   const continued = (line: CaseEntry): CaseEntry | undefined =>
-    entries.find(
+    movements.find(
       (e) =>
-        e.kind === "progress" &&
         e.key === line.key &&
         e.n > line.n &&
         !!e.author_standing_id &&
