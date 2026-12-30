@@ -12,7 +12,7 @@ import { COVER, heardSeats, heldBy, rootPlugin, writeAgents } from "./rootseat-k
 
 const T = { timeout: 90_000 };
 const R = "@nks/nks-dev";
-const ROOM = "70efab85-1f3b-46a2-a279-c9e806a9b371";
+const ROOM = 1317;
 
 const WORK = {
   "вход в дело": [{ tool: "iskron_case", input: { realm: R, action: "join", room: ROOM } }],

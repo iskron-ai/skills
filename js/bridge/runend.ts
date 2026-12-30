@@ -23,7 +23,7 @@ import { END_EVENTS, type EndEvent, reportEnd } from "./endreport.ts";
 import { endOnWord } from "./endword.ts";
 import { localSocketPathOf, releaseStanding, standingIdIn } from "./hold.ts";
 import { keepHoldRecord } from "./holdkeep.ts";
-import { dropHoldRecord, readHoldRecord, sessionOfBridge } from "./holdrecord.ts";
+import { dropHoldRecord, type HoldRecord, readHoldRecord, sessionOfBridge } from "./holdrecord.ts";
 import { H } from "./holdstate.ts";
 import { holdLate } from "./latehold.ts";
 import { leavingLine, released } from "./muxhold.ts";
@@ -216,17 +216,19 @@ export async function nextRunAfterEnd(): Promise<void> {
  * listen. The agent died while it was in flight: the seat joins the death window, which ends it
  * by that socket's token; a satellite's goes the same way at once — it has no window, its end is
  * its death; a run keeping its seats keeps this one in the hold record. `id` — the seat's
- * platform id from the reply. false — the run goes on: hold it as ever.
+ * platform id from the reply, `binding` — the reply's own receipt of it. false — the run goes on:
+ * hold it as ever.
  */
 export function lateSeat(
   seat: Standing,
   socket: string,
   status: string | null,
   id: string | null,
+  binding?: HoldRecord["binding"],
 ): boolean {
   if (!R.run || !R.late) return false;
   if (R.late === "hold") {
-    holdLate(seat, socket, status);
+    holdLate(seat, socket, status, binding);
     return true;
   }
   const key = seatKeyOf(seat);

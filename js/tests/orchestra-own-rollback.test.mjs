@@ -26,8 +26,8 @@ function slept(t) {
   mkdirSync(tree);
   const runs = {
     own: {
-      realm: "@nks/nks-dev",
-      room: "r",
+      realm: "r5",
+      room: "1317",
       invite: 5,
       karta: 931,
       launcher: "l",
@@ -39,7 +39,7 @@ function slept(t) {
       at: AT,
       closed: "client_exited",
       process_end: { kind: "exited", code: 0, at: AT, session: "ses-1" },
-      dormant: { since: AT, cursor: 7, seats: ["seat-1"] },
+      dormant: { since: AT, cursor: 7, seats: ["r5/s801"] },
       dsh: {
         pid: 999999,
         events: join(auth, "e"),

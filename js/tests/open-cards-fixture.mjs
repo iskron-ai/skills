@@ -1,12 +1,14 @@
-// my_open_cards на проводе 0.181.0 (граф @nks/nks-dev, узлы #10167, #11419): счёт, старшая
-// и до пяти старших карточек, каждая с делом, записью, ключом, временем вопроса и спросившим.
+// my_open_cards на проводе (граф @nks/nks-dev, узлы #10167, #11419, #2218): счёт, старшая и до
+// пяти старших карточек, каждая с делом {realm, seq}, записью, ключом, временем вопроса и
+// спросившим местом {realm, standing_seq, standing, karta_seq}.
 export const card = (i, asker = {}) => ({
-  room: { id: `room-uuid-${i}`, number: 4330 + i, realm: "@nks/nks-dev" },
+  room: { seq: 4330 + i, realm: "r5" },
   entry_id: 40 + i,
   key: `card-key-${i}`,
   asked_at: `2026-11-1${i}T12:00:00Z`,
   asker: {
-    standing_id: `seat-uuid-${i}`,
+    realm: "r5",
+    standing_seq: 950 + i,
     standing: `@asker:seat-${i}`,
     karta_seq: 900 + i,
     ...asker,
@@ -17,7 +19,7 @@ export const card = (i, asker = {}) => ({
 export const FIVE = [
   card(1),
   card(2),
-  card(3, { standing_id: null, standing: null }),
+  card(3, { realm: null, standing_seq: null, standing: null }),
   card(4),
   card(5, { karta_seq: null }),
 ];

@@ -11,19 +11,16 @@ import { batchHead, caseCountLines, frameToText } from "../shared/frame-text.ts"
 import { setLang } from "../shared/lang.ts";
 import { quiet } from "../shared/quietframe.ts";
 import { staleBatch } from "../shared/stalebatch.ts";
-import { closing, directWord, ME_ID, progress, ROOM } from "./room-frames.mjs";
+import { wordSeq } from "./fake-addresses.mjs";
+import { closing, directWord, inRoom, ME_SEAT, progress } from "./room-frames.mjs";
 
-const REALM = "@nks/nks-dev";
+const REALM = "r5";
+const WORD = String(wordSeq("w-1"));
 const narrow = (f) => ({ ...f, "iskron/collab": true });
-const inCase = (f, seq = 7) => ({
-  ...f,
-  id: `${f.id}-${seq}`,
-  room: { ...ROOM, id: `r-${seq}`, seq, realm: REALM },
-});
+const inCase = (f, seq = 7) => inRoom(f, seq);
 const mayObject = () => {
   const f = inCase(closing());
-  f.to_standing_id = ME_ID;
-  f.line.fields.may_object = [{ id: ME_ID }];
+  f.line.fields.may_object = [ME_SEAT];
   return f;
 };
 const word = () => ({
@@ -43,8 +40,8 @@ const HINTS = [
   [
     "reply to a direct word",
     (m) => frameToText(m(word()), ""),
-    'iskron_channel(action="send", realm=@nks/nks-dev, karta=48, standing=@boris:probe, in_reply_to=w-1, text=…)',
-    [`realm="${REALM}"`, "@boris:probe", "#48", "w-1"],
+    `iskron_channel(action="send", realm=r5, karta=48, standing=@boris:probe, in_reply_to=${WORD}, text=…)`,
+    [`realm="${REALM}"`, "@boris:probe", "#48", WORD],
   ],
   [
     "one case's records",

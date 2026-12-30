@@ -215,9 +215,9 @@ test("the switch off: no seating; on: the seating", async (t) => {
 
 // The orchestrator's task of a call raised in its role's home (bridge/orchestra-raise-gates.ts
 // homeLine): the pair line with the role, then the brief.
-const ROOM = "725414c2-7078-4dfa-a5b9-140adb3b3422";
+const ROOM = 1317;
 const homeTask = (karta) =>
-  `iskron/spawned_for: {"invite":9,"room":"${ROOM}","karta":${karta}} start @probe/seat #${karta} дело ${ROOM}.`;
+  `iskron/spawned_for: {"realm":"r5","spawned_for":{"room":${ROOM},"invite":9},"karta":${karta}} start @probe/seat #${karta} дело ${ROOM}.`;
 
 test("a task naming the call's role seats that role; a task without it — the cover's", async (t) => {
   const { auth } = repo(t);

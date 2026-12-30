@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { createMux } from "../bridge/muxroute.ts";
 import { newSub } from "../bridge/muxsub.ts";
 import { newScope, runIn } from "../shared/scope.ts";
+import { nameOf } from "./fake-addresses.mjs";
 import { attachMux } from "./fake-mux.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { sleep, waitFor } from "./mux-kit.mjs";
@@ -53,8 +54,8 @@ test("two sessions subscribe one seat secret: the second is refused naming the h
       `the refusal names the holding session:\n${b.notes.join("\n")}`,
     );
     mux.say("twice", "to the seat", "m-t1");
-    await waitFor("A's frame", () => a.frames.some((f) => f?.id === "m-t1"));
-    assert.ok(!b.frames.some((f) => f?.id === "m-t1"), "no frame went to the second");
+    await waitFor("A's frame", () => a.frames.some((f) => nameOf(f?.id) === "m-t1"));
+    assert.ok(!b.frames.some((f) => nameOf(f?.id) === "m-t1"), "no frame went to the second");
     assert.deepEqual(a.evicted, [], "the first holder was not evicted");
   } finally {
     m.release(subA); // nothing wanted: the link shuts after its grace and the process may exit

@@ -12,14 +12,25 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { orderKey } from "./fake-addresses.mjs";
 import { saidKind, stand, textOf, until } from "./ownseat-kit.mjs";
-import { acks, NKS, orderOnDisk, pause, seatId, standing, states } from "./stoporder-kit.mjs";
+import {
+  acks,
+  entryOf,
+  NKS,
+  orderFile,
+  orderOnDisk,
+  pause,
+  seatId,
+  standing,
+  states,
+  stoppedBy,
+} from "./stoporder-kit.mjs";
 
 process.env.ISKRON_ORDER_HALT_MS = "1500"; // the bridges of this file wait so long for the harness
 const HALTS = { experimental: { "iskron/halts": {} } };
-const halted = (b, params) => b.call("iskron/halted", params);
-const stoppedBy = (b, order) =>
-  b.notifications.find((n) => n.params?.data?.kind === "stopped" && n.params.data.order === order);
+const halted = (b, { order, ...said }) =>
+  b.call("iskron/halted", { order: orderKey(order), ...said });
 
 test("a harness that confirms its stop: stopped is answered only after its halted", async (t) => {
   const { fake, b, id } = await standing(t, "proba", HALTS);
@@ -79,12 +90,8 @@ test("an accepted left by a bridge that ended before the outcome: the next bridg
   await fake.control({ stop_order: { id: "ord-r", standing_id: "gone-seat", frame: false } });
   fake.state.orders.list.get("ord-r").state = "accepted";
   mkdirSync(join(dir, "orders"), { recursive: true });
-  const base = `${new URL(fake.mcpUrl).origin}/api`;
-  const left = { id: "ord-r", standing: "gone-seat", state: "accepted", base, acked: false };
-  writeFileSync(
-    join(dir, "orders", "ord-r.json"),
-    JSON.stringify({ ...left, at: Date.now(), pid: 2 ** 22 + 7 }),
-  );
+  const left = entryOf(fake, "ord-r", "gone-seat", { state: "accepted", pid: 2 ** 22 + 7 });
+  writeFileSync(orderFile(dir, "ord-r"), JSON.stringify(left));
   await fake.control({ ws_send: JSON.stringify({ type: "hello", pending: 0, standings: [] }) });
   await until(() => acks(fake, "ord-r").length, `the outcome:\n${b.stderr}`);
   // The read and the repeat may both answer it: the same outcome, idempotent at the api.

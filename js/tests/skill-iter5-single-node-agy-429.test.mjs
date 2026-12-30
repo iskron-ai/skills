@@ -86,7 +86,7 @@ test("#13218 UTF-8 >16KiB: endHung spares live parent across multi-byte sliding 
 test("#13217 & #13218: dshBrief/dshContinue keep graph_collab free of oracle and enforce 1 known #N + no headless schedule", () => {
   const skill = (name) => readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8");
   const REALM = "@nks/nks-dev";
-  const ROOM = "c5a38abb-a249-4e32-8b9f-2b6723eaab03";
+  const ROOM = "1317";
   // The rule of a person only by an ask card closes every brief (#13573; skill-iter1 holds its text).
   const sent = (l) =>
     ORCHESTRA[l]

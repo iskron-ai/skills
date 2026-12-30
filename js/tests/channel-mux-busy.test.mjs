@@ -143,23 +143,39 @@ test("the seat's model: B then C with B's PATCH answering last ends on C", async
   );
 });
 
-test("a seat id unknown on a channel of one seat: the tact line goes without standing_id and lands; standing_required is a journal line", async () => {
+// On public addresses every hello and register names the seat's number (#15404): a line said before
+// hello goes by it even on a channel of one seat — the server never has to guess whose it is.
+test("a line said before hello on a channel of one seat: the tact line names the seat's address and lands; standing_required is a journal line", async () => {
+  await withMux(async ({ fake, mux, session, journal }) => {
+    mux.helloLagMs = 500;
+    const a = await session();
+    ok(await a.stand({ realm: REALM, karta: 931, name: "noid-a", status: "занят N" }), "A");
+    const chan = channelOf(fake, "noid-a");
+    const conn = await muxCarrying(fake, mux, [chan]);
+    await waitFor("the line on the one seat", () => busyOf(fake, "noid-a") === "занят N");
+    const rows = mux.ticks.flatMap((t) => t.entries).filter((e) => e.status === "занят N");
+    const id = seatIdOf(fake, "noid-a");
+    assert.ok(rows.length && rows.every((e) => e.standing_id === id), JSON.stringify(rows));
+    assert.equal(fake.state.counts.status_requests, 0, "no POST");
+    mux.push({ type: "error", channel_id: chan, code: "standing_required" });
+    await waitFor("the refusal in the journal", () =>
+      /refused a frame: standing_required/.test(journal()),
+    );
+    assert.ok(!conn.closed && conn.subs.has(chan), "the connection and the subscription live");
+  });
+});
+
+// A server whose hello names no number is not one of this format: the bridge confirms nothing by
+// it — no line goes, the seat is not taken for heard.
+test("a hello without the seat's number is not a hello: no subscription, no line on the wire", async () => {
   await withMux(
     async ({ fake, mux, session, journal }) => {
-      await fake.control({ registerNoId: true, helloNoIds: true });
       const a = await session();
-      ok(await a.stand({ realm: REALM, karta: 931, name: "noid-a", status: "занят N" }), "A");
-      const chan = channelOf(fake, "noid-a");
-      const conn = await muxCarrying(fake, mux, [chan]);
-      await waitFor("the line on the one seat", () => busyOf(fake, "noid-a") === "занят N");
-      const rows = mux.ticks.flatMap((t) => t.entries).filter((e) => e.status === "занят N");
-      assert.ok(rows.length && rows.every((e) => !("standing_id" in e)), JSON.stringify(rows));
-      assert.equal(fake.state.counts.status_requests, 0, "no POST");
-      mux.push({ type: "error", channel_id: chan, code: "standing_required" });
-      await waitFor("the refusal in the journal", () =>
-        /refused a frame: standing_required/.test(journal()),
-      );
-      assert.ok(!conn.closed && conn.subs.has(chan), "the connection and the subscription live");
+      await a.stand({ realm: REALM, karta: 931, name: "bare-a", status: "занят B" });
+      await waitFor("the refused hello", () => /invalid_public_hello/.test(journal()));
+      await sleep(700);
+      assert.deepEqual(mux.sent("tick"), [], "no tact under an unconfirmed hello");
+      assert.notEqual(busyOf(fake, "bare-a"), "занят B", "no line landed");
     },
     { noIds: true },
   );
@@ -360,7 +376,7 @@ test("superseded by another connection: the bridge touches the old seat's line n
     );
     try {
       const from = conn.frames.length;
-      other.send({ type: "subscribe", secret: secretOf(fake, chan), ref: "theirs" });
+      other.subscribe(secretOf(fake, chan), "theirs");
       await waitFor("A told its seat is taken", () => told(a, "evicted").length);
       a.bye();
       await sleep(1500);

@@ -14,12 +14,13 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { ORCHESTRA } from "../delivery/index.ts";
+import { launchEnv } from "./fake-addresses.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { PAT, stand, startBridge, textOf } from "./ownseat-kit.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REALM = "@nks/nks-dev";
-const PAIR = { invite: 30, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+const PAIR = { invite: 30, room: 1317 };
 const CLIENTS = ["antigravity-client", "claude-code", "dsh-mcp-client", "unknown-cli"];
 const ORCH_RU =
   "Слушает и будит сессию по id демон оркестратора моста — отдельный сторож watchdog-exit в автономном прогоне не запускай.";
@@ -30,7 +31,7 @@ const UNHEARD_RU = /Сторож к этому месту не прицепле�
 const standText = async (b, a) => textOf(await stand(b, a));
 const busyText = (b, status) => standText(b, { realm: REALM, status });
 const spawnEnv = (invite, extra = {}) => ({
-  ISKRON_SPAWNED_FOR: JSON.stringify({ ...PAIR, invite }),
+  ISKRON_SPAWNED_FOR: launchEnv({ ...PAIR, invite }),
   ...extra,
 });
 

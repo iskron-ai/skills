@@ -56,6 +56,9 @@ export interface OrchestraWords {
   lead: (lines: string) => string;
   /** Исход по одному зову: граф, дело (id), номер зова в деле и код исхода (коды — слова api и моста). */
   leadRow: (realm: string, room: string, invite: number, code: string) => string;
+  /** Запуск прежней сборки, чьё дело не доказано, и зов, который мог быть его зовом (#15497). */
+  legacyRun: (karta: number, state: string, at: string, tree: string) => string;
+  legacyHeld: () => string;
   /** Отказ подъёма назван в деле зова сейчас (#12929). */
   caseRefused: (code: string) => string;
   /** bb_project_missing: команда, которой человек сам добавит проект копии в bb (#13826). */
@@ -167,7 +170,7 @@ const shellWord = (s: string): string =>
 export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
   ru: {
     usage: () =>
-      "использование: orchestra <on|off|status|step [--dry-run] [--only UUID/номер]|demands> [--realm <граф>]… [--auth-dir <dir>] [--lang en|ru]\nДля --only нужен ровно один --realm; дело задаётся UUID, номер зова — положительным целым.\n" +
+      "использование: orchestra <on|off|status|step [--dry-run] [--only дело/зов]|demands> [--realm <граф>]… [--auth-dir <dir>] [--lang en|ru]\nДля --only нужен ровно один --realm и положительные целые номера дела и записи приглашения.\n" +
       "              orchestra on --launcher <имя> [--model <id>]… [--limit N] [--host <машина>] — описание запускателя в mind, если его нет\n" +
       "              orchestra on --notify <карта|@владелец/граф#карта> — роль, которой одно слово на каждую перемену неполного такта\n" +
       "              orchestra auto <on|off> — поднятые агенты работают без подтверждений либо осторожно; on набирает сам человек в терминале\n",
@@ -217,6 +220,9 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       `клон ${repository}: ${state}${why ? ` (${why})` : ""} (${at})`,
     lead: (lines) => `ведение: ${lines}`,
     leadRow: (realm, room, invite, code) => `${realm} дело ${room} зов ${invite}: ${code}`,
+    legacyRun: (karta, state, at, tree) =>
+      `запуск прежней сборки (роль #${karta}, ${state}, ${at}) не связан со своим делом — мост его не ведёт и дерево ${tree} не убирает, закончи этого агента сам`,
+    legacyHeld: () => "задержан: им мог быть поднят запуск прежней сборки — позови новым зовом",
     caseRefused: (code) => `${code} (отказ назван в деле)`,
     caseRefusedAlready: (code) => `${code} (отказ уже в деле)`,
     bbProjectHint: (name, root) =>
@@ -328,7 +334,7 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
   },
   en: {
     usage: () =>
-      "usage: orchestra <on|off|status|step [--dry-run] [--only UUID/invite]|demands> [--realm <graph>]… [--auth-dir <dir>] [--lang en|ru]\n--only requires exactly one --realm, a case UUID and a positive invite number.\n" +
+      "usage: orchestra <on|off|status|step [--dry-run] [--only case/invite]|demands> [--realm <graph>]… [--auth-dir <dir>] [--lang en|ru]\n--only requires exactly one --realm and positive case and invitation entry numbers.\n" +
       "       orchestra on --launcher <name> [--model <id>]… [--limit N] [--host <machine>] — describes the launcher in mind unless one lies there\n" +
       "       orchestra on --notify <karta|@owner/graph#karta> — the role told once per change of an incomplete tact\n" +
       "       orchestra auto <on|off> — raised agents work without confirmations, or carefully; on is typed by the person at a terminal\n",
@@ -378,6 +384,9 @@ export const ORCHESTRA: Readonly<Record<Lang, OrchestraWords>> = {
       `clone ${repository}: ${state}${why ? ` (${why})` : ""} (${at})`,
     lead: (lines) => `leading: ${lines}`,
     leadRow: (realm, room, invite, code) => `${realm} case ${room} invite ${invite}: ${code}`,
+    legacyRun: (karta, state, at, tree) =>
+      `a launch of an earlier build (role #${karta}, ${state}, ${at}) is not linked to its case — the bridge neither leads it nor clears its tree ${tree}, end that agent yourself`,
+    legacyHeld: () => "held: an earlier build may have raised by it — call by a new invite",
     caseRefused: (code) => `${code} (refused in the case)`,
     caseRefusedAlready: (code) => `${code} (refused in the case already)`,
     bbProjectHint: (name, root) =>

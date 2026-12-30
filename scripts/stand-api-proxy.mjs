@@ -8,12 +8,12 @@
 //
 //   node scripts/stand-api-proxy.mjs --port 18091 --target 8091 [--ack-log F] [--journal-root D] [--req-log F]
 //
-// --ack-log — every POST /me/orders/{id}/ack as one JSON line {t, done, order, state, status,
-// disk}: when the request came, when the api answered, the order, the state the bridge sent and
+// --ack-log — every POST /places/v1/me/orders/{N}/ack as one JSON line {t, done, order, state, status,
+// disk}: when the request came, when the api answered, the order's address rN-oM, the state the bridge sent and
 // the api's status. No headers, no credentials. stand-run.mjs and stand-run-opencode.mjs read it
 // by their own --ack-log to see accepted answered before the outcome.
 // --journal-root — where the drivers' run dirs live (their tmpdir): as an accepted comes in, the
-// proxy reads that order's journal entry (stand-*/…/orders/<id>.json) and logs its state as
+// proxy reads that order's journal entry (stand-*/…/orders/<id>.<server>.json) and logs its state as
 // `disk` — an independent snapshot that the order was on disk before its accepted went out. The
 // newest run dir is searched first, harness homes and node_modules never; `walk` is its time, `api`
 // — when the api's answer ended (done is when the bridge got it).
@@ -49,7 +49,9 @@ const acceptedDelay = Number(arg("--ack-delay-accepted", "0"));
 const tickLog = arg("--tick-log", null);
 const reqLog = arg("--req-log", null);
 const SKIP = new Set(["home", "node_modules"]);
-const ACK = /^\/me\/orders\/([0-9a-f-]+)\/ack(?:\?|$)/;
+const ACK = /^\/places\/v1\/me\/orders\/([1-9]\d*)\/ack(?:\?|$)/;
+// The order's address as the bridge keys its journal: its graph rides the ack's X-NKS-Realm.
+const orderOf = (req, ack) => `${req.headers["x-nks-realm"]}-o${ack[1]}`;
 
 // The order's journal state on disk right now, searched under the drivers' run dirs; null — none.
 // Asynchronous: the walk holds only its own ack, never the sockets this process carries.
@@ -72,7 +74,10 @@ async function diskState(id) {
       const p = join(dir, e.name);
       if (e.name === "orders") {
         try {
-          return JSON.parse(await readFile(join(p, `${id}.json`), "utf8")).state ?? null;
+          // <id>.<server>.json, or <id>.json of a former build.
+          const f = (await readdir(p)).find((n) => n.startsWith(`${id}.`) && n.endsWith(".json"));
+          if (!f) continue;
+          return JSON.parse(await readFile(join(p, f), "utf8")).state ?? null;
         } catch {
           continue;
         }
@@ -126,7 +131,7 @@ const server = http.createServer((req, res) => {
   req.on("end", async () => {
     const body = Buffer.concat(chunks);
     // The journal as it stands while this ack is still in the proxy, before the api sees it.
-    const disk = ack ? await diskState(ack[1]) : undefined;
+    const disk = ack ? await diskState(orderOf(req, ack)) : undefined;
     const walk = Date.now() - t;
     let state = null;
     if (ack)
@@ -141,7 +146,7 @@ const server = http.createServer((req, res) => {
     const note = (rec) => {
       if (!ack || logged || !ackLog) return;
       logged = true;
-      appendFileSync(ackLog, JSON.stringify({ t, order: ack[1], state, ...answered, disk, walk, hold, ...rec }) + "\n");
+      appendFileSync(ackLog, JSON.stringify({ t, order: orderOf(req, ack), state, ...answered, disk, walk, hold, ...rec }) + "\n");
     };
     res.on("close", () => note({ aborted: Date.now() }));
     const up = http.request(

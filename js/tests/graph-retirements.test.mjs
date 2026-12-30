@@ -38,13 +38,13 @@ test("graph retirement registry: restart before and after actual old-reader rece
   assert.equal(store().accept(old), true);
   assert.equal(store().accept(latest), true);
   assert.equal(store().accept({ ...old, id: "late-old" }), false);
-  assert.equal(seenIds(seen).has("ev:9"), false);
-  writeFileSync(seen, "latest\ncev:10\nevs:10\n");
+  assert.equal(seenIds(seen).has("ev:r5|9"), false);
+  writeFileSync(seen, "latest\ncev:r5|10\nevs:r5|10\n");
   store().reconcile();
-  assert.equal(seenIds(seen).has("ev:9"), false, "id/count/stale are not live receipt");
-  writeFileSync(seen, "latest\nev:10\n");
+  assert.equal(seenIds(seen).has("ev:r5|9"), false, "id/count/stale are not live receipt");
+  writeFileSync(seen, "latest\nev:r5|10\n");
   store().reconcile();
-  assert.equal(seenIds(seen).has("ev:9"), true);
+  assert.equal(seenIds(seen).has("ev:r5|9"), true);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).entries, []);
   assert.equal(store().accept({ ...old, id: "after-restart" }), false);
 });
@@ -56,14 +56,14 @@ test("graph retirement registry: transitive latest, isolation, stop without rece
   other.body.realm_slug = "other";
   for (const f of [version("a", 9, 1), other, version("b", 10, 2), version("c", 11, 3)])
     s.accept(f);
-  writeFileSync(seen, "ev:11\n");
+  writeFileSync(seen, "ev:r5|11\n");
   s.reconcile();
-  assert.ok(seenIds(seen).has("ev:9"));
-  assert.ok(seenIds(seen).has("ev:10"));
-  assert.ok(!seenIds(seen).has("ev:12"));
+  assert.ok(seenIds(seen).has("ev:r5|9"));
+  assert.ok(seenIds(seen).has("ev:r5|10"));
+  assert.ok(!seenIds(seen).has("ev:r5|12"));
   s.clear();
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).entries, []);
-  assert.ok(!seenIds(seen).has("ev:12"));
+  assert.ok(!seenIds(seen).has("ev:r5|12"));
 });
 
 test("graph retirement registry: stale carrier leaves live retirement waiting for ev latest", (t) => {
@@ -74,14 +74,14 @@ test("graph retirement registry: stale carrier leaves live retirement waiting fo
   store().accept(latest);
   writeFileSync(seen, deliveryKeys(latest).join("\n") + "\n");
   const has = (k) => seenIds(seen).has(k);
-  assert.ok(has("evs:9"));
+  assert.ok(has("evs:r5|9"));
   assert.equal(eventIn(old, has), false);
   store().reconcile();
   assert.equal(JSON.parse(readFileSync(path, "utf8")).entries.length, 1);
-  assert.equal(has("ev:9"), false);
-  writeFileSync(seen, readFileSync(seen, "utf8") + "ev:10\n");
+  assert.equal(has("ev:r5|9"), false);
+  writeFileSync(seen, readFileSync(seen, "utf8") + "ev:r5|10\n");
   store().reconcile();
-  assert.ok(has("ev:9"));
+  assert.ok(has("ev:r5|9"));
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).entries, []);
 });
 
@@ -107,10 +107,10 @@ test("graph retirement registry: independent owners' reads preserve new links an
   const successor = store();
   first.accept(version("first", 9, 1));
   successor.accept(version("second", 10, 2));
-  writeFileSync(seen, "ev:10\nforeign-client-mark\n");
+  writeFileSync(seen, "ev:r5|10\nforeign-client-mark\n");
   first.reconcile();
-  assert.ok(seenIds(seen).has("ev:9"));
-  assert.ok(seenIds(seen).has("ev:10"));
+  assert.ok(seenIds(seen).has("ev:r5|9"));
+  assert.ok(seenIds(seen).has("ev:r5|10"));
   assert.ok(seenIds(seen).has("foreign-client-mark"));
 });
 
@@ -119,9 +119,9 @@ test("graph retirement registry: stop keeps already delivered retirement, clears
   const s = store();
   s.accept(version("old", 9, 1));
   s.accept(version("latest", 10, 2));
-  writeFileSync(seen, "ev:10\n");
+  writeFileSync(seen, "ev:r5|10\n");
   s.clear();
-  assert.ok(seenIds(seen).has("ev:9"));
+  assert.ok(seenIds(seen).has("ev:r5|9"));
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).entries, []);
 });
 
@@ -130,7 +130,7 @@ test("graph retirement registry: bounded keys fail closed without trimming undel
   const s = store();
   s.accept(version("first", 1, 1));
   const data = JSON.parse(readFileSync(path, "utf8"));
-  data.entries[0].retiredKeys = Array.from({ length: SEEN_KEEP - 1 }, (_, i) => `ev:${i + 2}`);
+  data.entries[0].retiredKeys = Array.from({ length: SEEN_KEEP - 1 }, (_, i) => `ev:r5|${i + 2}`);
   writeFileSync(path, JSON.stringify(data));
   const before = readFileSync(path, "utf8");
   assert.throws(() => store().accept(version("overflow", SEEN_KEEP + 1, 2)), /limit/);

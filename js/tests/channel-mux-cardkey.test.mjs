@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { names } from "./fake-addresses.mjs";
 import { channelOf, muxCarrying, sleep, textOf, waitFor, withMux } from "./mux-kit.mjs";
 import { ask } from "./room-frames.mjs";
 
@@ -33,7 +34,7 @@ for (const how of [{ in_reply_to: "[12]" }, {}])
       await waitFor(thirteen.id, () => a.heard(thirteen.id));
       mux.push({ ...twelve, id: `${twelve.id}-repeat`, repeat: true, repeat_n: 1 });
       mux.push({ ...thirteen, id: `${thirteen.id}-repeat`, repeat: true, repeat_n: 1 });
-      const inTurn = (id) => a.frames.some((f) => f.t === "rpc" && JSON.stringify(f).includes(id));
+      const inTurn = (id) => a.frames.some((f) => f.t === "rpc" && names(JSON.stringify(f), id));
       await waitFor("[13]'s repeat in the turn", () => inTurn(`${thirteen.id}-repeat`), 5000);
       await sleep(300);
       // Only an answer the server took mutes its own card.

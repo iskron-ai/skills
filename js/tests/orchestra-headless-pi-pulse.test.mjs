@@ -46,7 +46,10 @@ test("pi: the turn's word mid-stand — exactly one register of the seat, no 409
   assert.equal(registers.length, 1, `registers: ${JSON.stringify(registers)}`);
   assert.ok(rec.standing, `the stand refused: ${rec.why}`);
   const pair = registers[0].arguments.spawned_for;
-  assert.deepEqual(typeof pair === "string" ? JSON.parse(pair) : pair, { invite: N, room: ROOM });
+  assert.deepEqual(typeof pair === "string" ? JSON.parse(pair) : pair, {
+    room: Number(ROOM),
+    invite: N,
+  });
   assert.equal(rec.later, "ok", "the call after the stand answers, no cached refusal");
   assert.doesNotMatch(journal, /machine's probe/, "a first stand is no return");
 });

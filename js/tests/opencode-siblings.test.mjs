@@ -50,13 +50,15 @@ const SIBLING_STOPS = {
       });
   },
 };
+// noId: register's receipt names no seat. A hello without numbers is no hello on public addresses
+// (#15404), so a bridge that never learns its seat holds no socket at all.
 for (const [how, put] of Object.entries(SIBLING_STOPS))
   for (const noId of [false, true])
-    test(`real bridges: a sibling satellite put out by ${how}${noId ? ", the bridges not knowing their seats' ids" : ""} — the live satellite and the root go on`, async () => {
+    test(`real bridges: a sibling satellite put out by ${how}${noId ? ", the seats' numbers named by hello alone" : ""} — the live satellite and the root go on`, async () => {
       const fake = await startFakeNks({ pat: "nks_pat_plugin" });
       await fake.control({
         richTools: true,
-        ...(noId ? { registerNoId: true, helloNoIds: true } : {}),
+        ...(noId ? { registerNoId: true } : {}),
       });
       const dir = mkdtempSync(join(tmpdir(), "iskron-sibling-stop-"));
       const rec = await plugin(

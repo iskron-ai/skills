@@ -3,17 +3,19 @@
 // never a lost launch. A title is for the person and recognizes no launch.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { bindParents, noteAsk } from "../bridge/orchestra-bb-parents.ts";
 import { ORCHESTRA } from "../delivery/index.ts";
 import { firstLineSpawn } from "../shared/spawned-for.ts";
 import { bb, CALL } from "./bb-raise-kit.mjs";
 import { BUILT_BRIDGE } from "./built.mjs";
-import { invite, REALM, ROOM } from "./dsh-kit.mjs";
+import { invite, REALM, RN, ROOM } from "./dsh-kit.mjs";
 import { bridgeClient } from "./fake-bridge-client.mjs";
-import { bornOf, killAndWait } from "./teardown-kit.mjs";
+import { bornOf, killAndWait, removeDir } from "./teardown-kit.mjs";
 
 const ROLE = "📜 Iskron Skills Dev";
 const OPENING = "Доставка каталога скиллов в RU-дом";
@@ -88,7 +90,7 @@ function age(o, min) {
 function layRun(o, n, over) {
   const file = join(o.dir, "run", "orchestra-runs.json");
   const f = JSON.parse(readFileSync(file, "utf8"));
-  Object.assign(f.runs[`${REALM}|${ROOM}|${n}`], over);
+  Object.assign(f.runs[`${RN}|${ROOM}|${n}`], over);
   lay(file, f);
 }
 
@@ -150,9 +152,9 @@ test("bb tree: a raised agent's own call rises under its thread by the registry 
   await o.step();
   const b = o.spawns()[0];
   assert.equal(b.parent, "thr_a");
-  layRun(o, 1, { standing_id: "seat-b" });
+  layRun(o, 1, { standing_id: "r5/s802" });
   // B's seat as the bridge names a launch's one (launchSeatName, #12942).
-  const id = createHash("sha256").update(`${ROOM}|1`).digest("hex").slice(0, 12);
+  const id = createHash("sha256").update(`${RN}|${ROOM}|1`).digest("hex").slice(0, 12);
   await o.queue([call(2, { author: `@tester:mac.one.model.run-${id}` })]);
   assert.match((await o.step()).out, /invite 2: launched/);
   assert.deepEqual(placed(o.spawns()[1]), [b.id, "off"]);
@@ -165,8 +167,8 @@ test("bb tree: the platform's call after a seat's end takes the earlier run's pa
   await o.queue([call(1, { author: "@tester:a" })]);
   await o.step();
   // The run ended: its row stays in the registry (#12741).
-  layRun(o, 1, { state: "ended", closed: "client_exited", standing_id: "seat-gone" });
-  const payload = { cause: "ownerless", gone_standing: "seat-gone", holon: null };
+  layRun(o, 1, { state: "ended", closed: "client_exited", standing_id: "r5/s803" });
+  const payload = { cause: "ownerless", gone_standing: "r5/s803", holon: null };
   await o.queue([call(5, { author: null, payload, attrs: {} })]);
   const r = await o.step();
   assert.match(r.out, /invite 5: launched/, r.out);
@@ -174,6 +176,22 @@ test("bb tree: the platform's call after a seat's end takes the earlier run's pa
   assert.deepEqual(placed(again), ["thr_a", "off"]);
   assert.equal(again.title, first.title);
   assert.equal(again.title, `${ROLE} · ${OPENING}`);
+});
+
+test("bb tree: an invite into the case of the same number in another graph is no word on this call", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-bbg-"));
+  t.after(() => removeDir(dir));
+  const caller = "@tester:a";
+  const ask = (realm) => noteAsk(dir, [caller], "thr_a", ROOM, [931], realm);
+  const parentOf = (invite) => {
+    const row = { realm: RN, room: ROOM, invite, karta: 931, author: caller, at: now() };
+    bindParents(dir, [row], {}, [], [RN]);
+    return row.bb_parent;
+  };
+  ask("r6");
+  assert.equal(parentOf(1), undefined);
+  ask(RN);
+  assert.equal(parentOf(2), "thr_a");
 });
 
 test("bb tree: a caller outside bb, or on another machine — a root thread without the flags", async (t) => {
@@ -315,8 +333,8 @@ test("bb brief: the parent link is said to be the tree's alone, and the spawn li
   const { prompt } = o.spawns()[0];
   assert.ok(prompt.includes(ORCHESTRA.en.bbParentBrief?.() ?? "no such brief"), prompt);
   const got = firstLineSpawn(prompt);
-  assert.deepEqual(got.pair, { invite: 1, room: ROOM });
-  assert.ok(got.rest.startsWith(`start ${REALM} #931`));
+  assert.deepEqual(got.pair, { realm: RN, invite: 1, room: Number(ROOM) });
+  assert.ok(got.rest.startsWith(`start ${RN} #931`));
   for (const lang of ["ru", "en"])
     assert.match(ORCHESTRA[lang].bbParentBrief(), /BB.*`bb thread tell`/, lang);
 });

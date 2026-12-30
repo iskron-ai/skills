@@ -13,7 +13,7 @@ import { spawnThread } from "../bridge/orchestra-bb-spawn.ts";
 import { orcaLaunch } from "../bridge/orchestra-orca.ts";
 import { launchOwn } from "../bridge/orchestra-own-launch.ts";
 import { passNew } from "../bridge/orchestra-pass.ts";
-import { invite, REALM } from "./dsh-kit.mjs";
+import { invite } from "./dsh-kit.mjs";
 import { execFixture } from "./exec-fixture.mjs";
 import { HOST, machine } from "./orchestra-default-kit.mjs";
 
@@ -53,9 +53,9 @@ function early(t) {
   const dir = mkdtempSync(join(tmpdir(), "iskron-race-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const gone = join(dir, "gone");
-  const scope = { open: () => (existsSync(gone) ? [] : [REALM]) };
+  const scope = { open: () => (existsSync(gone) ? [] : ["r5"]) };
   const got = passNew(
-    { realm: REALM, author: "@tester:lead" },
+    { realm: "r5", author: "@tester:lead" },
     { account: "tester", own: new Map() },
     scope,
   );
@@ -100,8 +100,8 @@ test("Orca: a pass outlived by its root starts no terminal", async (t) => {
 test("the bridge's own process: not started, the row waits for the next tact", async (t) => {
   const e = early(t);
   const run = {
-    realm: REALM,
-    room: "r",
+    realm: "r5",
+    room: "1317",
     invite: 1,
     harness: "claude",
     worktree: e.dir,

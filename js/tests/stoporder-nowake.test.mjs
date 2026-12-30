@@ -9,6 +9,8 @@ import { spawn } from "node:child_process";
 import { test } from "node:test";
 
 import { OPENCODE_CLIENT } from "../shared/clients.ts";
+import { frameKey, names } from "./fake-addresses.mjs";
+import { orderOut } from "./fake-orders.mjs";
 import { FILE, NODE, stand, textOf, until } from "./ownseat-kit.mjs";
 import { addressed, ME } from "./room-frames.mjs";
 import { journal, pause, seatId, standing } from "./stoporder-kit.mjs";
@@ -18,7 +20,10 @@ const word = (id) =>
   JSON.stringify({ type: "message", id, provenance: { from_person: true }, body: `word ${id}` });
 const kindAt = (b, kind) => b.notifications.findIndex((n) => n.params?.data?.kind === kind);
 const given = (b, id) =>
-  b.notifications.filter((n) => JSON.stringify(n.params?.data ?? {}).includes(id));
+  b.notifications.filter((n) => {
+    const said = JSON.stringify(n.params?.data ?? {});
+    return said.includes(id) || names(said, id) || names(said, id, "r7");
+  });
 
 test("a stop frame with a slow api: a person's word after it never reaches the client", async (t) => {
   const { fake, dir, b, id } = await standing(t);
@@ -31,7 +36,9 @@ test("a stop frame with a slow api: a person's word after it never reaches the c
   assert.deepEqual(given(b, "after-stop"), [], "the word was given after the stop was heard");
   assert.match(
     journal(dir),
-    /frame after-stop for proba--931--_nks_nks-dev not given: its stop order is heard/,
+    new RegExp(
+      `frame ${frameKey("after-stop")} for proba--931--_nks_nks-dev not given: its stop order is heard`,
+    ),
     "standings.log names the frame not given",
   );
 });
@@ -86,7 +93,8 @@ function slowReads(fake, ms, perPage = Infinity) {
         .filter((o) => o.seq > since && ["issued", "accepted"].includes(o.state))
         .slice(0, perPage);
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ items, next_since: items.at(-1)?.seq ?? since }));
+      const out = items.map((o) => orderOut(fake.state, o));
+      res.end(JSON.stringify({ items: out, next_since: items.at(-1)?.seq ?? since }));
     }, late);
     answer.unref();
     return true;
@@ -212,7 +220,11 @@ function watchdog(t, dir) {
 // read stops the seat.
 test("a stale batch whose timer fires during the orders read after a reconnect goes to no one when the read stops the seat", async (t) => {
   const { fake, b, id } = await standing(t);
-  const stale = { stale: true, room: "r1", provenance: { via: "room", from_karta_seq: 5 } };
+  const stale = {
+    stale: true,
+    room: { seq: 1, entry_id: 1 },
+    provenance: { via: "room", from_karta_seq: 5 },
+  };
   await fake.control({ ws_send: JSON.stringify({ ...JSON.parse(word("stale-one")), ...stale }) });
   await pause(150); // in the stale batch; its timer fires in 1.5 s
   await fake.control({ stop_order: { id: "ord-stale", standing_id: id, frame: false } });

@@ -5,7 +5,7 @@ export const SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 export const SPAWNED_FOR = {
   ru: {
     invalid: () =>
-      "spawned_for: нужна полная пара {invite: положительное безопасное целое, room: UUID}; неверный JSON, повтор ключа или конфликт источников. Место не занимай.",
+      "spawned_for: проверь граф и номера дела и приглашения, JSON, повтор ключа или конфликт источников. Место не занимай.",
     echo: () =>
       "Register не подтвердил spawned_for той же парой. Подъём не подтверждён; работу не начинай.",
     initial: () =>
@@ -17,7 +17,7 @@ export const SPAWNED_FOR = {
     unbound: () =>
       "spawned_for: привязка взятого места к этой сессии ещё не восстановлена после проходящего отказа; мост повторит её перед следующим вызовом. Этот вызов не выполнен; другое место или вызов без пары её не заменяют.",
     schema: () =>
-      "Основание запуска: номер приглашения внутри дела и UUID дела. Регистрация должна подтвердить ту же пару; отказ не обходится другим именем или take.",
+      "Основание запуска: номер дела в графе и номер записи приглашения в деле. Регистрация должна подтвердить оба номера в том же графе.",
     taken: (realm: string, room: string, invite: number, useCollab = false) =>
       useCollab
         ? `Тебя взяли по зову ${invite} дела ${room} в графе ${realm}: регистрация подтвердила пару. До любой работы войди в это дело и прочти поручение через ${tool("collab")}(realm="${realm}", room="${room}", what="Войти в дело по зову и прочесть постановку"); не вошёл — не работай, скажи почему.`
@@ -31,7 +31,7 @@ export const SPAWNED_FOR = {
   },
   en: {
     invalid: () =>
-      "spawned_for requires {invite: positive safe integer, room: UUID}; invalid JSON, duplicate key or conflicting sources. Do not take a seat.",
+      "spawned_for: check graph, case and invitation numbers, JSON, duplicate keys or conflicting sources. Do not take a seat.",
     echo: () =>
       "Register did not confirm the same spawned_for pair. Launch is not confirmed; do not start work.",
     initial: () =>
@@ -43,7 +43,7 @@ export const SPAWNED_FOR = {
     unbound: () =>
       "spawned_for: the taken seat is not yet bound to this session again after a passing refusal; the bridge retries before the next call. This call did not run; another seat or a call without the pair does not replace it.",
     schema: () =>
-      "Launch basis: the invitation number within its case and the case UUID. Register must confirm the same pair; do not bypass a refusal with another name or take.",
+      "Launch basis: case number in the graph and invitation entry number in the case. Register must confirm both numbers in the same graph.",
     taken: (realm: string, room: string, invite: number, useCollab = false) =>
       useCollab
         ? `You were taken for invite ${invite} of case ${room} in graph ${realm}: register confirmed the pair. Before any work enter that case and read its assignment via ${tool("collab")}(realm="${realm}", room="${room}", what="Enter the invited case and read the assignment"); not entered — do not work, say why.`
@@ -63,7 +63,7 @@ export const spawnedForSchema = (description: string) => ({
   additionalProperties: false,
   properties: {
     invite: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-    room: { type: "string", format: "uuid" },
+    room: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
   },
   required: ["invite", "room"],
 });

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { startBridge } from "./device-harness.mjs";
+import { launchEnv } from "./fake-addresses.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { placeOf, textOf } from "./ownseat-kit.mjs";
 
@@ -23,7 +24,7 @@ const INIT = {
   capabilities: { experimental: { "iskron/structured": {} } },
   clientInfo: { name: "stand-probe", version: "0" },
 };
-const PAIR = { invite: 4, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+const PAIR = { invite: 4, room: 1317 };
 const REALM = "@nks/nks-dev";
 
 async function launched(t) {
@@ -35,7 +36,7 @@ async function launched(t) {
     ISKRON_BRIDGE_TOKEN: PAT,
     ISKRON_BRIDGE_NO_UPDATE: "1",
     ISKRON_BRIDGE_DAEMON: "0",
-    ISKRON_SPAWNED_FOR: JSON.stringify(PAIR),
+    ISKRON_SPAWNED_FOR: launchEnv(PAIR),
   });
   t.after(async () => {
     await fake.stop();

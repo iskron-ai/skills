@@ -7,17 +7,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { parseLauncher } from "../bridge/orchestra-launchers.ts";
-import { REALM, ROOM } from "./dsh-kit.mjs";
+import { RN, ROOM } from "./dsh-kit.mjs";
 import { headlessInvite, leadingHeadless, MODELS } from "./headless-kit.mjs";
 
-const KARTA = "22222222-2222-4222-8222-222222222222";
+const KARTA = "r5#931";
 const entry = (id, kind, extra = {}) => ({
   id,
   kind,
   to_standing_id: null,
   to_karta_node_id: null,
   in_reply_to: null,
-  author_standing_id: "33333333-3333-4333-8333-333333333333",
+  author_standing_id: "r5/s804",
   author: "@tester:lead",
   payload: {},
   ...extra,
@@ -74,7 +74,7 @@ test("agy: stream-json print mode in the run's tree, -p last with the brief, the
   assert.match(flag(call.argv, "--print-timeout"), /^\d+s$/);
   assert.equal(call.argv.at(-3), "--dangerously-skip-permissions");
   assert.equal(call.argv.at(-2), "-p");
-  assert.ok(call.argv.at(-1).startsWith(`start ${REALM} #931 `), call.argv.at(-1));
+  assert.ok(call.argv.at(-1).startsWith(`start ${RN} #931 `), call.argv.at(-1));
   assert.equal(
     flag(call.argv, "--log-file"),
     run.dsh.mark,
@@ -82,10 +82,16 @@ test("agy: stream-json print mode in the run's tree, -p last with the brief, the
   );
   assert.ok(!run.dsh.mark.startsWith(run.worktree), "the log lies outside the tree");
   assert.equal(call.cwd, run.worktree);
-  assert.deepEqual(JSON.parse(call.spawned_for), { invite: 55, room: ROOM });
+  assert.deepEqual(JSON.parse(call.spawned_for), {
+    realm: "r5",
+    spawned_for: { room: Number(ROOM), invite: 55 },
+  });
   // Review round 2, finding 8: the bridge inherits agy's environment — the daemon's auth dir in it.
   assert.equal(call.auth_dir, o.dir);
-  assert.deepEqual(JSON.parse(o.seats()[0].spawned_for), { invite: 55, room: ROOM });
+  assert.deepEqual(JSON.parse(o.seats()[0].spawned_for), {
+    realm: "r5",
+    spawned_for: { room: Number(ROOM), invite: 55 },
+  });
   assert.match(run.dsh.session, /^[0-9a-f-]{36}$/, "init's conversation_id");
 });
 

@@ -16,11 +16,19 @@ export async function execFixture(t) {
     writeFileSync(join(root, "control.json"), JSON.stringify(control));
   };
   set({});
-  const key = runKey("@x/one", "room", 1);
+  const key = runKey("r1", "42", 1);
+  const standing = {
+    realm: "r1",
+    standing_seq: 12,
+    standing: "@probe:agent",
+    channel_seq: 9,
+    holder_gen: 2,
+  };
+  const order = { ...standing, order_seq: 17, kind: "stop", state: "issued" };
   const runs = {
     [key]: {
-      realm: "@x/one",
-      room: "room",
+      realm: "r1",
+      room: "42",
       invite: 1,
       karta: 3,
       launcher: "own",
@@ -70,7 +78,13 @@ export async function execFixture(t) {
       answer = {
         cursor: "exec-page-1",
         items: [
-          { spawned_for: { room: "room", invite: 1 }, standing_id: "seat", n: 1, rooms: ["room"] },
+          {
+            spawned_for: { room: 42, invite: 1 },
+            room: { realm: "r1", seq: 42 },
+            standing,
+            n: 1,
+            rooms: [{ realm: "r1", seq: 42 }],
+          },
         ],
       };
     else if (req.url.startsWith("/places/v1/me/orders")) {
@@ -78,19 +92,19 @@ export async function execFixture(t) {
       answer = {
         items:
           orders.length && !control.gone && since === "0"
-            ? [{ id: "order", standing_id: "seat", state: control.stopped ? "stopped" : "issued" }]
+            ? [{ ...order, seq: 1, state: control.stopped ? "stopped" : "issued" }]
             : [],
         next_since: 1,
       };
-    } else if (req.url === "/places/v1/standings/seat/stop") {
+    } else if (req.url === "/places/v1/standings/s12/stop") {
       orders.push({ payload, row: structuredClone(row) });
       stopSeen();
       if (control.gone) {
         res.writeHead(410);
-        res.end("{}");
+        res.end(JSON.stringify({ errors: [{ rule: "standing_gone" }] }));
         return;
       }
-      answer = { id: "order" };
+      answer = order;
     } else {
       res.writeHead(404);
       res.end("{}");

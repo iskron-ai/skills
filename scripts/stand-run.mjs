@@ -14,10 +14,11 @@
 // without it the run takes or creates @<self>/bridge-night. --expect-user — whoami must name it.
 // --api, --person — the api beside the MCP and a person it trusts by X-Forwarded-User (a LOCAL
 // carrier's test identity, the graphs' owner): the owner's stop order (#7519) is laid on the
-// seats as the window's button lays it. Without them the order is not run. --api is required:
-// the person takes seats off through it (scripts/stand-person.mjs) — as --person, else as the token.
-// The release batch: the seat's pulse on the board (#7529; with --api read from GET /me/channels,
-// else from the board's text), take onto another name refused while a seat beside stands
+// seats as the window's button lays it. --api is required: the person takes seats off and lays the
+// orders through it (scripts/stand-person.mjs) — as --person, else as the token: a PAT is its
+// person. The order's trace (#7614) needs the ack log of a proxy, --ack-log; with neither it nor
+// --person the trace is named as not run.
+// The release batch: the seat's pulse (#7529; GET /places/v1/me/channels), take onto another name refused while a seat beside stands
 // (#6499, needs --realm2), the `stop` subcommand and its refusal of another owner's address
 // (#7518). Opt-in: the agent's end — a bridge killed
 // without a mark, its seat standing until the death window, then gone (#7493); --with-agent-end
@@ -29,7 +30,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { orderTrace } from "./stand-order.mjs";
-import { personApi } from "./stand-person.mjs";
+import { apiAs, mySeat, orderAddress, personApi, seatNumber as seatId } from "./stand-person.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name, dflt) => {
@@ -64,6 +65,8 @@ if (!token) fail(2, `empty token file ${tokenFile}`);
 if ((statSync(tokenFile).mode & 0o077) !== 0) fail(2, `token file ${tokenFile} is readable by others — chmod 600`);
 if (!apiArg) fail(2, "--api is required: the person takes seats off through the api (#7636)");
 const person = personApi({ api: apiArg, person: personArg, token });
+// The seats' own credential, whoever the person is: the account whose seats and orders these are.
+const holder = apiAs({ api: apiArg, token });
 
 const run = mkdtempSync(join(tmpdir(), "stand-run-"));
 // Every way out, an early setup refusal too, takes the run dir — the token copy with it.
@@ -74,6 +77,9 @@ const envFor = (dir, secret) => {
   const e = { ...process.env, HOME: join(run, "home"), ISKRON_BRIDGE_AUTH_DIR: dir, ISKRON_BRIDGE_URL: URL_, ISKRON_BRIDGE_NO_UPDATE: "1", ISKRON_BRIDGE_DEATH_MS: String(deathMs) };
   delete e.ISKRON_BRIDGE_TOKEN;
   delete e.ISKRON_BRIDGE_LANG; // the default is under test: no variable names the language
+  // The caller's own thread, session and call never ride into the run (#4522).
+  for (const k of Object.keys(e)) if (k === "BB_THREAD_ID" || k === "ISKRON_SPAWNED_FOR" || k.startsWith("OPENCODE")) delete e[k];
+  e.ISKRON_ORCHESTRA_DEFAULT = "0";
   return e;
 };
 const env = envFor(join(run, "auth"), token);
@@ -154,18 +160,11 @@ function open(name, e = env) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// The api directly: as the person (test identity) or as the seats' own credential.
-async function api(method, path, { body, realm, asSeat } = {}) {
-  const h = { "Content-Type": "application/json" };
-  if (asSeat) h.Authorization = `Bearer ${token}`;
-  else Object.assign(h, { "X-Forwarded-User": personArg, "X-Forwarded-User-Pref-Username": personArg });
-  if (realm) h["X-NKS-Realm"] = realm;
-  const r = await fetch(apiArg.replace(/\/$/, "") + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
-  let j = null;
-  try {
-    j = await r.json();
-  } catch {}
-  return { status: r.status, body: j?.data ?? j };
+/** The account's order by its address rN-oM, else the last one of the seat (its key rN/sM). */
+async function myOrder(address, seatKey) {
+  const mine = await holder.raw("GET", "/places/v1/me/orders?limit=200");
+  const items = mine.body?.items ?? [];
+  return { status: mine.status, it: address ? items.find((x) => orderAddress(x) === address) : items.findLast((x) => `${x.realm}/s${x.standing_seq}` === seatKey) };
 }
 const CYR = /[а-яё]/i;
 
@@ -178,53 +177,6 @@ const noteText = (n) => JSON.stringify(n.m.params ?? {});
 const BESIDE_GONE_MS = 90_000;
 /** A word about the main seat: it names it, or it is `stopped` — said of the main seat only. */
 const aboutMain = (n) => noteText(n).includes(nameA) || n.m.params?.data?.kind === "stopped";
-const seatId = (board, name) => channelId(board, name);
-const channelId = (board, name) => {
-  const lines = board.split("\n");
-  for (let i = 0; i < lines.length; i++)
-    if (lines[i].includes(`:${name} —`))
-      for (let j = i + 1; j < i + 8 && j < lines.length; j++) {
-        const m = lines[j].match(/^\s+id ([0-9a-f-]{36})/);
-        if (m) return m[1];
-      }
-  return null;
-};
-// The seat's lines on the board: its head line up to the next seat's.
-const seatBlock = (board, name) => {
-  const lines = board.split("\n");
-  const i = lines.findIndex((l) => l.includes(`:${name} —`));
-  if (i === -1) return [];
-  const j = lines.findIndex((l, k) => k > i && / · @[\w.-]+:\S+ —/.test(l));
-  return lines.slice(i, j === -1 ? i + 10 : Math.min(j, i + 10));
-};
-// The seat's pulse (graph @nks/nks-dev, node #7529): with --api the deepest object of
-// GET /me/channels carrying `pulse` that names the seat, else the board's text.
-function pulseIn(x, key) {
-  if (!x || typeof x !== "object") return null;
-  for (const v of Object.values(x)) {
-    const f = pulseIn(v, key);
-    if (f) return f;
-  }
-  return x.pulse && typeof x.pulse === "object" && JSON.stringify(x).includes(key) ? x.pulse : null;
-}
-function pulseText(block) {
-  const t = block.join("\n");
-  const j = t.match(/pulse[=:]\s*(\{[^\n]*?\})/);
-  if (j)
-    try {
-      return JSON.parse(j[1]);
-    } catch {}
-  const s = t.match(/\bstate[=:]\s*(\w+)/);
-  if (!s) return null;
-  const out = { state: s[1] };
-  const p = t.match(/\bpending[=:]\s*(\d+)/);
-  if (p) out.pending = Number(p[1]);
-  for (const k of ["turn_at", "read_at", "cycle_at"]) {
-    const m = t.match(new RegExp(`\\b${k}[=:]\\s*([^\\s,·]+)`));
-    if (m) out[k] = m[1];
-  }
-  return out;
-}
 const daemonLog = () => {
   const p = join(env.ISKRON_BRIDGE_AUTH_DIR, "run", "daemon.log");
   return existsSync(p) ? readFileSync(p, "utf8") : "";
@@ -313,7 +265,7 @@ try {
   const st = await A.call("iskron_stand", { realm, karta: `#${karta}`, name: nameA, model: "stand-run" });
   check(!st.error && /hello получен/.test(st.text), "stand: seat held, hello", st.text.split("\n")[0]);
   const board = (await readBoard(realm, karta));
-  const idA = channelId(board, nameA);
+  const idA = seatId(board, nameA);
   check(!!idA, "board: seat listed with its id", idA ?? "no id");
   const before = A.notes.length;
   const rv = await person.revoke(realm, idA);
@@ -337,15 +289,9 @@ try {
 
   // Pulse (#7529): the seat's socket carries the agent's liveness — the board shows its state and
   // pending. A bare stdio client is no harness that reports turns: the state is noted, not judged.
-  const pulseOf = async (r, k, name) => {
-    const brd = (await readBoard(r, k));
-    if (!apiArg) return pulseText(seatBlock(brd, name));
-    const ch = await api("GET", "/me/channels", { asSeat: true, realm: r });
-    return pulseIn(ch.body, seatId(brd, name) ?? `:${name}`);
-  };
   await sleep(5_000);
-  const pl = await pulseOf(realm, karta, nameA);
-  check(typeof pl?.state === "string" && typeof pl?.pending === "number", `pulse: the board shows the seat's state and pending (${apiArg ? "GET /me/channels" : "board text"})`, JSON.stringify(pl));
+  const pl = (await mySeat(holder, realm, seatId(await readBoard(realm, karta), nameA)))?.pulse;
+  check(typeof pl?.state === "string" && typeof pl?.pending === "number", "pulse: the seat's state and pending (GET /places/v1/me/channels)", JSON.stringify(pl));
 
   // 3. A seat beside — another graph on the same channel; taken off, it is forgotten without a stop.
   let karta2;
@@ -362,7 +308,7 @@ try {
     karta2 = (k2.text.match(/\(#(\d+)\)/) || [])[1];
     const beside = await A.call("iskron_stand", { realm: realm2Arg, karta: `#${karta2}`, name: nameB, model: "stand-run" });
     check(!beside.error, "seat beside stands in the second graph", beside.text.split("\n")[0].slice(0, 160));
-    const idB = channelId((await readBoard(realm2Arg, karta2)), nameB);
+    const idB = seatId((await readBoard(realm2Arg, karta2)), nameB);
     // take onto another main name while the seat beside stands (#6499): refused before connect.
     const nameT = `night-${stamp}.t`;
     const l3 = standingsLog().length;
@@ -424,11 +370,13 @@ try {
     }
   }
 
-  // 6. The owner's stop order (#7519): laid on a seat by POST /standings/{id}/stop, it reaches
+  // 6. The owner's stop order (#7519): laid on a seat by POST /places/v1/standings/sN/stop, it reaches
   // the bridge as a stop frame the agent never sees; the bridge answers accepted, stops the seat
   // as at a revoke and answers stopped. On the seat beside it ends that seat alone; on the
   // founder it ends the channel whole, the seat beside with it.
-  if (apiArg && personArg && realm2Arg) {
+  if (realm2Arg) {
+    const traced = !!(ackLog || personArg);
+    if (!traced) report.push("SKIP order: its trace (accepted on disk and answered before the stop) — needs a proxy's --ack-log");
     const standBoth = async () => {
       for (const [r, k, n] of [[realm, karta, nameA], [realm2Arg, karta2, nameB]])
         if (!seatId((await readBoard(r, k)), n))
@@ -441,21 +389,18 @@ try {
     const order = async (label, seat, inRealm, wait) => {
       const n0 = A.notes.length;
       const l0 = standingsLog().length;
-      const o = await api("POST", `/standings/${seat}/stop`, {
-        realm: inRealm,
-        body: { reason_code: "person_request", client_id: `stand-run-${stamp}-${label}` },
-      });
-      check(o.status === 201 && !!o.body?.id, `order (${label}): laid, 201`, `${o.status} ${JSON.stringify(o.body).slice(0, 160)}`);
+      const row = await mySeat(holder, inRealm, seat);
+      const o = await person.stop(inRealm, seat, row?.holder_gen);
+      check(o.status === 201 && !!o.order, `order (${label}): laid, 201`, `${o.status} ${JSON.stringify(o.body).slice(0, 160)}`);
       await sleep(wait);
       const notes = A.notes.slice(n0).map(noteText);
       const log = standingsLog().slice(l0);
-      const lines = log.split("\n").filter((l) => o.body?.id && l.includes(`stop order ${o.body.id} for `));
+      const lines = log.split("\n").filter((l) => o.order && l.includes(`stop order ${o.order} for `));
       check(!notes.some((t) => /"type":"stop"/.test(t) || /"kind":"frame"/.test(t)), `order (${label}): the stop frame is not the agent's`, notes.filter((t) => /stop/.test(t)).join(" | ").slice(0, 200));
-      check(lines.length === 1 && lines[0].includes(`for ${seat}: stopped`), `order (${label}): one "stop order … stopped" line`, lines.join(" | ").slice(0, 200) || "none");
-      const mine = await api("GET", "/me/orders?limit=200", { asSeat: true });
-      const it = (mine.body?.items ?? []).find((x) => x.id === o.body?.id);
-      check(it?.state === "stopped" && !!it.acked_at, `order (${label}): the api holds it stopped`, `${mine.status} ${it ? `${it.state} by ${it.by} acked ${it.acked_at}` : "not listed"}`);
-      if (o.body?.id) orderTrace(check, ackLog, label, o.body.id, env.ISKRON_BRIDGE_AUTH_DIR, standingsLog());
+      check(lines.length === 1 && lines[0].includes(`for ${row?.realm}/${seat}: stopped`), `order (${label}): one "stop order … stopped" line`, lines.join(" | ").slice(0, 200) || "none");
+      const { status, it } = o.order ? await myOrder(o.order) : {};
+      check(it?.state === "stopped" && !!it.acked_at, `order (${label}): the api holds it stopped`, `${status} ${it ? `${it.state} by ${it.by} acked ${it.acked_at}` : "not listed"}`);
+      if (o.order && traced) orderTrace(check, ackLog, label, o.order, env.ISKRON_BRIDGE_AUTH_DIR, standingsLog());
       return { notes, log };
     };
     // The main seat alone: its agent is stopped, as by the owner's revoke.
@@ -479,7 +424,7 @@ try {
     const after = founder.log.split("\n");
     check(!after.some((l) => / held /.test(l) && (l.includes(nameA) || l.includes(nameB))), "order (founder): no held after it", after.filter((l) => / held /.test(l)).join(" | ").slice(0, 200));
     report.push(`INFO order (founder): 4001 lines — ${after.filter((l) => /4001/.test(l)).join(" | ").slice(0, 300) || "none"} (beside was ${b2})`);
-  } else report.push("SKIP stop order — needs --api, --person and --realm2");
+  } else report.push("SKIP stop order — needs --realm2");
 
   // 7. The bridge asks the server's prose in its own language (#7593): a ru session reads the
   // tools and whoami in Russian, an en session in English, whatever the server's default.
@@ -511,7 +456,7 @@ try {
     const sst = await S.call("iskron_stand", { realm, karta: `#${karta}`, name: nameS, model: "stand-run" });
     check(!sst.error, "stop: the agent's seat stands", sst.text.split("\n")[0].slice(0, 160));
     await sleep(5_000); // the daemon's snapshot learns the seat's id from hello
-    const idS = seatId(await boardOf(), nameS);
+    const seatKeyS = `${await holder.realmNumber(realm)}/${seatId(await boardOf(), nameS)}`; // rN/sM, as the bridge's log names a seat
     const n0 = S.notes.length;
     const foreign = await sub(["stop", `@stand-run-not-owner:${nameS}`, "--auth-dir", env.ISKRON_BRIDGE_AUTH_DIR]);
     check(foreign.code !== 0, "stop @another:name — refused", (foreign.err || foreign.out).split("\n")[0].slice(0, 200));
@@ -524,16 +469,13 @@ try {
     const notesS = S.notes.slice(n0).map(noteText);
     check(notesS.some((t) => STOP_WORD.test(t)), "stop <seat>: the agent told it is stopped", notesS.find((t) => STOP_WORD.test(t))?.slice(0, 200) ?? `notes: ${notesS.length}`);
     const logS = standingsLog().slice(l0).split("\n");
-    const stopLine = logS.findIndex((l) => (l.includes(nameS) && / stopped /.test(l)) || (idS && l.includes(`for ${idS}: stopped`)));
+    const stopLine = logS.findIndex((l) => (l.includes(nameS) && / stopped /.test(l)) || l.includes(`for ${seatKeyS}: stopped`));
     check(stopLine !== -1, "stop <seat>: standings.log stops it", logS[stopLine]?.slice(0, 200) ?? "none");
     check(stopLine !== -1 && !logS.slice(stopLine + 1).some((l) => l.includes(nameS) && / held /.test(l)), "stop <seat>: no held after it");
     check(!seatId(await boardOf(), nameS), "stop <seat>: the seat is gone from the board");
-    if (apiArg) {
-      const orderId = (sp.out.match(/\((?:приказ|order) ([\w-]+)\)/) || [])[1];
-      const mine = await api("GET", "/me/orders?limit=200", { asSeat: true });
-      const it = (mine.body?.items ?? []).find((x) => (orderId ? x.id === orderId : JSON.stringify(x).includes(idS)));
-      check(it?.state === "stopped", "stop <seat>: /me/orders holds the order stopped", `${mine.status} ${it ? `${it.id} ${it.state} acked ${it.acked_at}` : `not listed (order ${orderId ?? "?"})`}`);
-    } else report.push("SKIP stop <seat>: /me/orders — no --api");
+    const orderId = (sp.out.match(/\((?:приказ|order) ([\w-]+)\)/) || [])[1];
+    const { status, it } = await myOrder(orderId, seatKeyS);
+    check(it?.state === "stopped", "stop <seat>: /me/orders holds the order stopped", `${status} ${it ? `${orderAddress(it)} ${it.state} acked ${it.acked_at}` : `not listed (order ${orderId ?? "?"})`}`);
   } finally {
     await S.close();
   }
@@ -557,27 +499,18 @@ try {
       check(!!kId, `end: before the death window (${deathMs} ms) the killed agent's seat stands`);
       await sleep(deathMs / 2 + 20_000);
       const afterId = seatId(await boardOf(), nameK);
-      const dLog = daemonLog().slice(d0);
-      const waitLine = dLog
-        .split("\n")
-        .find(
-          (l) =>
-            /the end \(session_ended bridge_input_closed\) reported by the socket's token: 200 /.test(l) &&
-            !!kId &&
-            new RegExp(`"waiting"\\s*:\\s*\\[[^\\]]*"${kId}"`).test(l),
-        );
-      const endLine = dLog
-        .split("\n")
-        .find(
-          (l) =>
-            /the end \(process_died\) reported by the socket's token: 200 /.test(l) &&
-            !!kId &&
-            new RegExp(`"ended"\\s*:\\s*\\[[^\\]]*"${kId}"`).test(l),
-        );
+      const dLines = daemonLog().slice(d0).split("\n");
+      // The report's 200 does not print the answer's body; that the answer put THIS seat among the
+      // waiting (or the ended) the bridge says on the seat's own line, and the api's row must agree.
+      const reported = (what) => dLines.some((l) => l.includes(`the end (${what}) reported by the socket's token: 200`));
+      const seatSaid = (re) => dLines.find((l) => l.includes(`${nameK}--`) && re.test(l));
+      const waitLine = reported("session_ended bridge_input_closed") ? seatSaid(/waits on the api for its holder's return/) : null;
+      const endLine = reported("process_died") ? seatSaid(/ended by its dead socket's token/) : null;
+      const gone = afterId ? (await mySeat(holder, realm, afterId))?.attrs?.holder_gone : null;
       check(
-        (!!waitLine && afterId === kId) || (!!endLine && !afterId),
+        !!kId && ((!!waitLine && afterId === kId && gone?.event === "session_ended") || (!!endLine && !afterId)),
         "end: after the death window bridge_input_closed keeps kId waiting (#12730) or legacy process_died ends it",
-        `kId=${kId ?? "none"} afterId=${afterId ?? "none"} wait=${waitLine?.slice(0, 140) ?? "none"} end=${endLine?.slice(0, 140) ?? "none"}`,
+        `kId=${kId ?? "none"} afterId=${afterId ?? "none"} holder_gone=${JSON.stringify(gone ?? null)} wait=${waitLine?.slice(0, 200) ?? "none"} end=${endLine?.slice(0, 200) ?? "none"}`,
       );
       const died = daemonLog().slice(d0).split("\n").find((l) => /without an announced absence — closing its seats/.test(l));
       check(!!died, "end: the daemon closes it as a death (daemon.log)", died?.slice(0, 200) ?? "none");

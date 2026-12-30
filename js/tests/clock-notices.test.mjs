@@ -10,16 +10,7 @@ for (const kind of ["card_unanswered", "line_due"])
   test(`${kind} retains server references and facts in direct and batch rendering`, () => {
     const f = clockNotice(kind);
     for (const text of [frameToText(f, ""), batchLine(f), batchText([f])]) {
-      for (const fact of [
-        "4330",
-        "case-id",
-        "@o/s",
-        "[41]",
-        "clock-key",
-        "@h:recipient",
-        "seat-id",
-        "163",
-      ])
+      for (const fact of ["4330", "r5", "[41]", "clock-key", "@h:recipient", "s906", "163"])
         assert.ok(text.includes(fact), `${fact} missing: ${text}`);
       assert.match(text, kind === "line_due" ? /2026-11-10T12:05:00Z/ : /2026-11-10T12:00:00Z/);
       assert.doesNotMatch(text, /SERVER-BODY|notice_data|\[object Object\]/);
@@ -28,7 +19,7 @@ for (const kind of ["card_unanswered", "line_due"])
 
 test("nullable role recipient and unknown facts are not false or zero", () => {
   const f = clockNotice("card_unanswered", {
-    to: { standing_id: null, standing: null, karta_seq: 163 },
+    to: { realm: null, standing_seq: null, standing: null, karta_seq: 163 },
     listening: null,
     last_act_at: null,
     role_called: null,
@@ -61,13 +52,13 @@ test("a card notice prints each listening fact only when it arrived, never branc
 // the person's fronts; the seat's facts (listening, role called) are no person's and are not
 // printed; whether the person read it the server does not know, and that is said so.
 const PERSON = {
-  room: { id: "b5a3f0de-0000-4000-8000-000000000001", number: 1548, realm: "@cloudless/fluence" },
+  room: { seq: 1548, realm: "r11" },
   entry_id: 35,
   key: "PR spectrum-ng: VL в mesh на чтение",
   took_text: true,
   listening: false,
   last_act_at: null,
-  to: { standing_id: null, standing: null, karta_seq: 2111, kind: "person" },
+  to: { realm: null, standing_seq: null, standing: null, karta_seq: 2111, kind: "person" },
   delivery: {
     fronts: [
       { front: "window", taken: true },
@@ -128,7 +119,7 @@ test("an agent's card notice is as before: seat facts, role called, no delivery 
   const line = batchLine(clockNotice());
   assert.match(
     line,
-    /адресат: @h:recipient \(id: seat-id, роль: 163\); слушает: нет; последний ход: 2026-11-10T12:00:00Z; роль позвана: да$/,
+    /адресат: @h:recipient \(r5 s906, роль: 163\); слушает: нет; последний ход: 2026-11-10T12:00:00Z; роль позвана: да$/,
     line,
   );
   assert.doesNotMatch(line, /человек|прочитано|забрал/, line);

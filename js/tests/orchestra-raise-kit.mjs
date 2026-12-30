@@ -24,7 +24,10 @@ export const NODE = process.env.ISKRON_NODE || process.execPath;
 export const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 const FAKE_ORCA = join(dirname(fileURLToPath(import.meta.url)), "fake-orca.mjs");
 export const REALM = "@nks/nks-dev";
-export const ROOM = "725414c2-7078-4dfa-a5b9-140adb3b3422";
+/** The probes' case by its number in the graph (#15405): a string, as the registry keeps it. */
+export const ROOM = "1317";
+/** REALM as the bridge keeps it: a registry row is `${RN}|${ROOM}|${invite}`. */
+export const RN = "r5";
 export const REPO = "github.com/probe/one";
 
 export function cli(dir, args, env = {}) {
@@ -124,7 +127,7 @@ export const orcaCalls = (log) =>
 export async function waitEnded(o, invite = 9) {
   const until = Date.now() + 15_000;
   while (Date.now() < until) {
-    const r = o.runs()[`${REALM}|${ROOM}|${invite}`];
+    const r = o.runs()[`${RN}|${ROOM}|${invite}`];
     if (r?.state === "ended" && r.tree?.state === "removed") return r;
     await new Promise((done) => setTimeout(done, 50));
   }
@@ -331,7 +334,7 @@ export function leftEntry(id, seat, reason, { karta, by, byId, satelliteOf } = {
       reason,
       ...(by && { by: { handle: "@acct", name: "acct", user: by } }),
       ...(byId && { by: { id: byId } }),
-      ...(karta && { karta: { id: karta, seq: 5 } }),
+      ...(karta && { karta: { id: karta, seq: Number(/(\d+)$/.exec(karta)[1]) } }),
       ...(satelliteOf && { satellite_of: satelliteOf }),
     },
   };
@@ -366,7 +369,7 @@ export const adds = (o) => o.fake.state.calls.filter((c) => c.name === "iskron_a
 export async function runUntil(o, ok, what) {
   const end = Date.now() + 15_000;
   while (Date.now() < end) {
-    if (ok(o.runs()[`${REALM}|${ROOM}|9`])) return o.runs()[`${REALM}|${ROOM}|9`];
+    if (ok(o.runs()[`${RN}|${ROOM}|9`])) return o.runs()[`${RN}|${ROOM}|9`];
     await new Promise((done) => setTimeout(done, 50));
   }
   assert.fail(`${what} not observed: ${JSON.stringify(o.runs())}`);

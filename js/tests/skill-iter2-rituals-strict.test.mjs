@@ -20,6 +20,7 @@ import { pushed, pushedAgain, pushedTo } from "../shared/ritualjudge.ts";
 import * as spawnedForMod from "../shared/spawned-for.ts";
 import { namesTrunk, toTrunk, unreadRefLines } from "../shared/trunkpush.ts";
 import { BUILT } from "./built.mjs";
+import { launchEnv } from "./fake-addresses.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
@@ -350,7 +351,7 @@ test("#13197: OpenAI strict-schema placeholders (spawned_for={invite:0,room:''},
     "graph: '@nks/nks-dev'\nholon: '1506'\nagent_role: '931'\n",
   );
 
-  const envPair = { invite: 77, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+  const envPair = { invite: 77, room: 1317 };
   const initParams = {
     protocolVersion: "2025-06-18",
     capabilities: { experimental: { "iskron/structured": {} } },
@@ -373,7 +374,7 @@ test("#13197: OpenAI strict-schema placeholders (spawned_for={invite:0,room:''},
     spawned_for: { invite: 0, room: "" },
   };
   const spawned = spawnBridge(t, fake.mcpUrl, spawnAuth, cwd, {
-    ISKRON_SPAWNED_FOR: JSON.stringify(envPair),
+    ISKRON_SPAWNED_FOR: launchEnv(envPair),
   });
   await spawned.call("initialize", initParams);
   const strictStandSpawned = await spawned.call("tools/call", {
@@ -522,16 +523,16 @@ test("#13197: OpenAI strict-schema placeholders (spawned_for={invite:0,room:''},
   assert.equal(malformed.result?.isError, true);
 
   // 4. dshBrief (oracle_collab & oracle_case) and narrow SKILL.md texts encode no-repeat seating & 2-step entry.
-  const uuid = "70efab85-1f3b-46a2-a279-c9e806a9b371";
+  const room = "1317";
   for (const lang of ["ru", "en"]) {
-    const collabBrief = ORCHESTRA[lang].dshBrief(REALM, 931, uuid, "oracle_collab");
+    const collabBrief = ORCHESTRA[lang].dshBrief(REALM, 931, room, "oracle_collab");
     assert.doesNotMatch(collabBrief, /iskron_case/);
     assert.match(collabBrief, /\boracle\b[\s\S]*\bwork\b[\s\S]*\bcollab\b/);
     assert.match(collabBrief, /spawned_for=\{invite:0,room:""\}/);
     assert.match(collabBrief, /take/);
     assert.match(collabBrief, /плагин|plugin/i);
 
-    const caseBrief = ORCHESTRA[lang].dshBrief(REALM, 931, uuid, "oracle_case");
+    const caseBrief = ORCHESTRA[lang].dshBrief(REALM, 931, room, "oracle_case");
     assert.match(caseBrief, /spawned_for=\{invite:0,room:""\}/);
     assert.match(caseBrief, /плагин|plugin/i);
   }

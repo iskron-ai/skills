@@ -99,7 +99,7 @@ test("bb: a spawn that keeps failing is refused in the case and frees its slot a
   assert.match(last.out, /invite 2: launched/, last.out);
   assert.deepEqual(
     o.fake.state.refuses.map((r) => r.body),
-    [{ room: ROOM, invite: 1, reason: "bb_spawn_failed_1" }],
+    [{ room: Number(ROOM), invite: 1, reason: "bb_spawn_failed_1" }],
   );
   assert.equal(o.run(1).state, "refused");
   assert.equal(o.run(1).tree.state, "removed");

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { closing, ME, ME_ID, roomFrame, said } from "./room-frames.mjs";
+import { closing, inRoom, ME, ME_SEAT, roomFrame, said } from "./room-frames.mjs";
 
 process.env.ISKRON_STANDING_PART = "quiet"; // the suite registers only its own parts' probes
 const { connected, runClient, sendRoom, waitFor } = await import("./standing.suite.mjs");
@@ -14,7 +14,7 @@ const QUIET_MS = 2500;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The seat's own author, as a person's own seat speaks: its role is the account's role. */
-const MYSELF = { kind: "standing", id: ME_ID, standing: ME, name: "proba", karta: { seq: 3 } };
+const MYSELF = { kind: "standing", ...ME_SEAT, standing: ME, name: "proba", karta: { seq: 3 } };
 const own = (kind, entry_id, extra = {}) => {
   const f = roomFrame(kind, { entry_id, author: MYSELF, ...extra });
   f.provenance = { ...f.provenance, user_karta_seq: 3 };
@@ -116,7 +116,7 @@ test("the seat's own join and own word never wake watchdog-exit", async (t) => {
   const { fake, dir, key } = await seat(t);
   const wd = watch(t, dir, key);
   await waitFor(() => /слушаю стояние/.test(wd.out + wd.err), "the watchdog to attach");
-  await sendRoom(fake, own("joined", 20, { fields: { standing: { id: ME_ID, standing: ME } } }));
+  await sendRoom(fake, own("joined", 20, { fields: { standing: { ...ME_SEAT, standing: ME } } }));
   await sendRoom(fake, own("said", 21, { key: "said", stack: "interrupt", body: "ЭХО-СВОЁ" }));
   await quietThenGenuine(fake, wd, ["ЭХО-СВОЁ"]);
 });
@@ -133,22 +133,39 @@ test("a closing of a case the seat left does not wake watchdog-exit", async (t) 
 
 test("a left case is kept by graph: joining the same number in another graph does not wake on the left one", async (t) => {
   const { fake, dir, key, bridge } = await seat(t);
+  // A delivery's graph is its seat's (#15406): the other graph's case comes to a seat beside there.
+  const st = await bridge.call("tools/call", 52, {
+    name: "iskron_stand",
+    arguments: { realm: "@nks/drugoy", karta: 48, name: "proba-b" },
+  });
+  const besideKey = /watchdog (\S+--48--\S+)/.exec(JSON.stringify(st))?.[1];
+  assert.ok(besideKey, JSON.stringify(st));
+  // A new hello names both seats; the probe is about the left case, not about the stand.
+  const before = new Set(fake.state.ws);
+  await fake.control({ ws_close: 1012 });
+  await waitFor(
+    () => fake.state.ws.size === 1 && ![...fake.state.ws].some((x) => before.has(x)),
+    "the socket opened anew",
+  );
   const left = await caseCall(bridge, 53, { action: "leave" });
   assert.ok(!left.result?.isError && !left.error, JSON.stringify(left));
-  const other = await caseCall(bridge, 54, { action: "join", realm: "@other/graph" });
+  const other = await caseCall(bridge, 54, { action: "join", realm: "@nks/drugoy" });
   assert.ok(!other.result?.isError && !other.error, JSON.stringify(other));
-  const wd = watch(t, dir, key);
-  await waitFor(() => /слушаю стояние/.test(wd.out + wd.err), "the watchdog to attach");
+  const [main, beside] = [watch(t, dir, key), watch(t, dir, besideKey)];
+  for (const wd of [main, beside])
+    await waitFor(() => /слушаю стояние/.test(wd.out + wd.err), "the watchdog to attach");
   await sendRoom(fake, closing());
   await sleep(QUIET_MS);
-  assert.equal(wd.proc.exitCode, null, `woke on the left case's closing:\n${wd.out}`);
-  const b = closing();
-  Object.assign(b, { id: "room-msg-b-51", entry_id: 51, body: "ЗАКРЫТИЕ-Б" });
-  b.room = { ...b.room, realm: "@other/graph" };
+  for (const wd of [main, beside])
+    assert.equal(wd.proc.exitCode, null, `woke on the left case's closing:\n${wd.out}`);
+  const b = inRoom(closing(), 7, "r7", "room-msg-b-51");
+  Object.assign(b, { to_standing: "@tester:proba-b", entry_id: 51, body: "ЗАКРЫТИЕ-Б" });
+  b.room = { ...b.room, entry_id: 51 };
   b.line = { ...b.line, entry_id: 51 };
   await sendRoom(fake, b);
-  const { exit } = await wd.done;
-  assert.equal(exit, 0, `the joined case's closing must wake:\n${wd.err}`);
-  assert.match(wd.out, /ЗАКРЫТИЕ-Б/);
-  assert.ok(!wd.out.includes("сделано, см. 41"), wd.out);
+  const { exit } = await beside.done;
+  assert.equal(exit, 0, `the joined case's closing must wake:\n${beside.err}`);
+  assert.match(beside.out, /ЗАКРЫТИЕ-Б/);
+  assert.ok(!beside.out.includes("сделано, см. 41"), beside.out);
+  assert.equal(main.proc.exitCode, null, `the left case woke its own seat:\n${main.out}`);
 });

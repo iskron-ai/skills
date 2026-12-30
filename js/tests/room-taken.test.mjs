@@ -18,7 +18,7 @@ const taken = (stack) =>
     entry_id: 12,
     author: PLATFORM,
     stack,
-    fields: { by: { user: "0b6d2c1e-9a4f-4e7d-8c3b-5a1f2e3d4c5b" } },
+    fields: { by: { user_seq: 41 } },
     envelope: { in_reply_to: 9 },
   });
 
@@ -40,8 +40,8 @@ test("taken: the batch line is the short platform line; the frame, addressed to 
   assert.doesNotMatch(frameToText(taken("interrupt"), ""), /неизвестен/);
 });
 
-const SEAT = "11111111-1111-4111-8111-111111111111";
-const KARTA = "22222222-2222-4222-8222-222222222222";
+const SEAT = "r5/s801";
+const KARTA = "r5#931";
 const entry = (n, kind, extra = {}) => ({
   n,
   kind,

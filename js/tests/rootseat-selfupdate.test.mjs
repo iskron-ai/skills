@@ -89,6 +89,7 @@ async function updated(
       ISKRON_BRIDGE_DAEMON_HOME_CHECK_MS: "200",
       ISKRON_BRIDGE_NO_UPDATE: "",
     });
+  if (past) await x.s.fake.control({ past: true }); // the server of that release's day (#15408)
   const before = await rootPlugin(x.s, x.a, env, [], plugin);
   x.up.push(before);
   before.create("root");
@@ -99,6 +100,7 @@ async function updated(
   }
   await until(() => heardSeats(x.s.fake).length === 1, "the root stands before the update");
   const [name] = heardSeats(x.s.fake);
+  if (past) await x.s.fake.control({ past: false }); // the server switched over, the update follows
   // the update: a newer build in the home copy, the plugin reloaded — the old instance stops
   lay(copy, past ? 0 : 1);
   if (daemon)

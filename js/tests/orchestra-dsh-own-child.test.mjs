@@ -57,7 +57,7 @@ test("own child by pair: an old row on the new child's pid neither adopts it nor
   const events = join(dir, "new.events.ndjson");
   const s = await spawnOwn(
     PASS,
-    { worktree: dir, invite: "i", room: "r" },
+    { worktree: dir, realm: "r5", invite: 1, room: "1317" },
     {
       bin: process.execPath,
       argv: ["-e", "setTimeout(() => process.exit(7), 700)"],

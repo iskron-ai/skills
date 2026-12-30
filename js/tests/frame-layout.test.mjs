@@ -23,16 +23,17 @@ import { BUILT_BRIDGE } from "./built.mjs";
 import {
   answer,
   ask,
+  delivery,
   directWord,
   graphPosed,
   HUMAN,
+  inRoom,
   ME,
-  ME_ID,
+  ME_SEAT,
   MY_KARTA,
   MY_REALM,
   PLATFORM,
   progress,
-  ROOM,
   roomFrame,
 } from "./room-frames.mjs";
 import { removeDir } from "./teardown-kit.mjs";
@@ -41,27 +42,25 @@ setLang("ru");
 const times = (text, part) => text.split(part).length - 1;
 const seat = { realm: MY_REALM, karta_seq: MY_KARTA };
 const inCase = (f, seq = 7, realm = MY_REALM) => ({
-  ...f,
-  ...seat,
-  id: `${f.id}-${seq}`,
-  room: { ...ROOM, id: `r-${seq}`, seq, zachin: `Дело ${seq}`, realm },
+  ...inRoom({ ...f, room: { ...f.room, zachin: `Дело ${seq}` } }, seq, realm),
+  karta_seq: MY_KARTA,
 });
 /** A doer's word to the seat. */
 const word = (entry_id, body = `слово ${entry_id}`) =>
   inCase(
     roomFrame("said", {
       entry_id,
-      fields: { to: { id: ME_ID, standing: ME } },
+      fields: { to: { ...ME_SEAT, standing: ME } },
       envelope: { addressee: ME },
       body,
     }),
   );
 const cardOf = (f, key = "k") => ({
-  room: { id: f.room.id, number: f.room.seq, realm: f.room.realm },
+  room: { seq: f.room.seq, realm: f.room.realm },
   entry_id: f.entry_id,
   key,
   asked_at: "2026-12-23T12:00:00Z",
-  asker: { standing_id: null, standing: "@x:lead", karta_seq: 5 },
+  asker: { realm: null, standing_seq: null, standing: "@x:lead", karta_seq: 5 },
 });
 const cards = (...items) => ({
   count: items.length,
@@ -69,7 +68,7 @@ const cards = (...items) => ({
   items,
 });
 const line = (...frames) => wakeLine({ frames, raw: [] });
-const MY_PLACE = { id: ME_ID, standing: ME, name: "proba" };
+const MY_PLACE = { ...ME_SEAT, standing: ME, name: "proba" };
 /** A platform step answering my invite, as the wire carries it (#4939: in_reply_to_from). */
 const step = (kind, entry_id, fields = {}, author = PLATFORM) => {
   const f = inCase(roomFrame(kind, { entry_id, author, fields, envelope: { in_reply_to: 9 } }));
@@ -98,8 +97,8 @@ test("no envelope noise: the graph is named in the head alone, no history call, 
   assert.ok(!text.includes("realm="), text);
   assert.equal(times(text, "iskron_case("), 1, "one hint how to read, for the whole wake");
   assert.ok(!text.includes("карточек"), text);
-  const foreign = layoutText([a, inCase(progress(12), 8, "@other/graph")]);
-  assert.equal(times(foreign, 'realm="@other/graph"'), 1, foreign);
+  const foreign = layoutText([a, inCase(progress(12), 8, "r7")]);
+  assert.equal(times(foreign, 'realm="r7"'), 1, foreign);
 });
 
 test("sections stand by who waits: a person and an open question, then the rest, then the count", () => {
@@ -322,20 +321,19 @@ test("no snapshot in any frame is said as unknown, a zero is not said", () => {
 // of two graphs names both seats in the head, never the first one's alone, and tags the other
 // graph's fragments once (#14708).
 const OTHER_SEAT = {
-  realm: "@other/graph",
+  realm: "r7",
+  to: { realm: "r7", standing_seq: 1 },
   to_standing: "@tester:other",
-  to_standing_id: "id-other",
   karta_seq: 4632,
 };
 const wake = (id, body, extra = {}) => ({
   type: "message",
   id,
+  ...delivery(id),
   origin: "platform",
   provenance: { via: "platform" },
   body,
   to_standing: ME,
-  to_standing_id: ME_ID,
-  realm: MY_REALM,
   karta_seq: MY_KARTA,
   ...extra,
 });
@@ -354,17 +352,15 @@ test("three platform wake-ups of two graphs: one head with both seats, one platf
     wake("tact-3", "ТАКТ-3", { ...OTHER_SEAT, provenance: { via: "platform", wake: "look_up" } }),
   ]);
   assert.ok(
-    text.startsWith(
-      `[iskron · ${MY_REALM} · ${ME} (#${MY_KARTA}); @other/graph · @tester:other (#4632)]\n`,
-    ),
+    text.startsWith(`[iskron · ${MY_REALM} · ${ME} (#${MY_KARTA}); r7 · @tester:other (#4632)]\n`),
     text,
   );
   assert.equal(times(text, "[iskron · "), 1, text);
   assert.equal(times(text, "🔔 Платформа — побудка"), 1, text);
   assert.doesNotMatch(text, /платформа — побудка/, "no «who» line per fragment");
   for (const p of ["ПОСТУ-1", "ПОСТУ-2", "ТАКТ-3"]) assert.equal(times(text, p), 1, text);
-  inOrder(text, ["🔔", "ПОСТУ-1", '(realm="@other/graph")', "ПОСТУ-2", "ТАКТ-3"]);
-  assert.equal(times(text, "@other/graph"), 2, "the head and one tag of its fragments");
+  inOrder(text, ["🔔", "ПОСТУ-1", '(realm="r7")', "ПОСТУ-2", "ТАКТ-3"]);
+  assert.equal(times(text, "r7"), 2, "the head and one tag of its fragments");
   assert.ok(!quiet(text), "a wake of the platform alone is addressed to the seat");
 });
 
@@ -407,7 +403,7 @@ test("wake-text of the built bridge: three gathered wakes of two graphs leave it
   assert.equal(r.status, 0, r.stderr);
   assert.ok(
     r.stdout.startsWith(
-      `[iskron · ${MY_REALM} · ${ME} (#${MY_KARTA}); @other/graph · @tester:other (#4632)]\n\n🔔 Платформа — побудка\nПОСТУ-1\n(realm="@other/graph")\nПОСТУ-2\nТАКТ-3`,
+      `[iskron · ${MY_REALM} · ${ME} (#${MY_KARTA}); r7 · @tester:other (#4632)]\n\n🔔 Платформа — побудка\nПОСТУ-1\n(realm="r7")\nПОСТУ-2\nТАКТ-3`,
     ),
     r.stdout,
   );

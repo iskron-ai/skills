@@ -5,12 +5,11 @@ import { tool } from "../protocol.ts";
 
 export interface ClockNoticeFacts {
   room: number | null;
-  roomId: string | null;
   realm: string | null;
   entry: number | null;
   key: string | null;
   standing: string | null;
-  standingId: string | null;
+  standingAddress: string | null;
   karta: number | null;
   listening: boolean | null;
   lastAct: string | null;
@@ -90,9 +89,9 @@ function clockNotice(
       : ru
         ? "срок строки"
         : "line due";
-  const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (id: ${f.roomId ?? unknown}, ${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
+  const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
   if (kind === "card_unanswered" && f.person) return personCard(lang, f, `${head}: ${ref}`);
-  const who = `${kind === "card_unanswered" ? (ru ? "адресат" : "recipient") : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (id: ${f.standingId ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
+  const who = `${kind === "card_unanswered" ? (ru ? "адресат" : "recipient") : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (${f.standingAddress ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
   // A card's listening facts are printed only as they arrived (#252): an absent one is no «no».
   const facts =
     kind === "card_unanswered"

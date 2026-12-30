@@ -5,12 +5,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { REALM, ROOM } from "./dsh-kit.mjs";
+import { RN, ROOM } from "./dsh-kit.mjs";
 import { headlessInvite, leadingHeadless, MODELS } from "./headless-kit.mjs";
 
-const PERSON_SEAT = "44444444-4444-4444-8444-444444444444";
-const KARTA = "22222222-2222-4222-8222-222222222222";
-const LEAD = "33333333-3333-4333-8333-333333333333";
+const PERSON_SEAT = "r5/s807";
+const KARTA = "r5#931";
+const LEAD = "r5/s804";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const entry = (id, kind, extra = {}) => ({
@@ -72,12 +72,15 @@ test("pi: launched as -p --mode json with its own session uuid, the extension an
   assert.equal(call.argv[call.argv.indexOf("--model") + 1], MODELS.pi);
   assert.equal(call.argv[call.argv.indexOf("-e") + 1], o.extension);
   assert.equal(call.cwd, run.worktree);
-  assert.deepEqual(JSON.parse(call.spawned_for), { invite: 51, room: ROOM });
+  assert.deepEqual(JSON.parse(call.spawned_for), {
+    realm: "r5",
+    spawned_for: { room: Number(ROOM), invite: 51 },
+  });
   assert.equal(call.orchestra, null, "the raised agent gets no raising consent");
   // Review round 2, finding 8: the bridge pi's extension raises finds this daemon, not the home's.
   assert.equal(call.auth_dir, o.dir, "the daemon's auth dir in pi's environment");
   const brief = call.argv.at(-1);
-  assert.ok(brief.startsWith(`start ${REALM} #931 `), brief);
+  assert.ok(brief.startsWith(`start ${RN} #931 `), brief);
   assert.equal(run.dsh.session, id, "the session id is recorded on the row");
   assert.ok(Number.isSafeInteger(run.dsh.pid) && run.dsh.pid > 1);
   assert.equal(o.orcaCalls().length, 0, "orca is never asked for a pi call");

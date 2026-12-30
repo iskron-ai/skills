@@ -9,10 +9,11 @@ import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { test } from "node:test";
 
+import { launchEnv, noPairEcho } from "./fake-addresses.mjs";
 import { setup } from "./ownseat-kit.mjs";
 import { COVER, rootPlugin, writeAgents } from "./rootseat-kit.mjs";
 
-const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+const pair = { invite: 7, room: 1317 };
 
 test(
   "#13942: a stand with status and model and the same pair after the auto-seat goes without the pair and asks no launch receipt",
@@ -27,7 +28,7 @@ test(
     const oc = await rootPlugin(s, project);
     try {
       oc.create("spawn-root", { emit: false });
-      await oc.turn("spawn-root", `iskron/spawned_for: ${JSON.stringify(pair)}\nhello`);
+      await oc.turn("spawn-root", `iskron/spawned_for: ${launchEnv(pair)}\nhello`);
       const r = await oc.turn("spawn-root", "next", () => [
         {
           tool: "iskron_stand",
@@ -61,15 +62,13 @@ test(
     const s = await setup(t);
     const project = realpathSync(s.cwd);
     writeAgents(project, COVER);
-    s.fake.state.structured = false; // register never echoes the pair: the receipt is refused
+    s.fake.state.registerFields = noPairEcho; // register never echoes the pair: the receipt is refused
     s.fake.state.richTools = true; // iskron_channel listed: its connect is a taking call too
     s.fake.state.futureArgs.iskron_channel = ["spawned_for"];
     const oc = await rootPlugin(s, project);
     try {
       oc.create("spawn-bad", { emit: false });
-      await assert.rejects(
-        oc.turn("spawn-bad", `iskron/spawned_for: ${JSON.stringify(pair)}\nhello`),
-      );
+      await assert.rejects(oc.turn("spawn-bad", `iskron/spawned_for: ${launchEnv(pair)}\nhello`));
       const ctx = { sessionID: "spawn-bad", agent: "build", messageID: "m-x", id: "c-x" };
       for (const [tool, input] of [
         ["iskron_stand", { realm: "nks-dev", karta: "931" }],

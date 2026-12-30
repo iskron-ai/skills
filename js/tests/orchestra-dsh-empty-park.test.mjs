@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { readArgs, setConfig } from "../bridge/config.ts";
+import { CFG, readArgs, setConfig } from "../bridge/config.ts";
 import { carrying, parkOf, parkSeat, unpark } from "../bridge/dshpark.ts";
 import { quench } from "../bridge/orchestra-quench.ts";
 
-const seat = "seat-empty-park";
+const seat = "r1/s12";
 function setup(t, parked = true) {
   const dir = mkdtempSync(join(tmpdir(), "empty-park-"));
   setConfig(readArgs(["http://localhost/mcp", "--auth-dir", dir, "--no-browser"]));
@@ -32,6 +32,7 @@ function setup(t, parked = true) {
     invite: 1,
     state: "dormant",
     standing_id: seat,
+    holder_gen: 2,
     harness: "dsh",
     dsh: { pid: 1, events: "" },
     rooms: 0,
@@ -44,10 +45,13 @@ async function run(r, status = 201, reread = async () => []) {
   const old = globalThis.fetch;
   globalThis.fetch = async (_url, options) => {
     sent.push(JSON.parse(options.body));
-    return new Response(JSON.stringify({ id: "order" }), { status });
+    return Response.json(
+      { realm: "r1", standing_seq: 12, holder_gen: 2, order_seq: 3, kind: "stop", state: "issued" },
+      { status },
+    );
   };
   try {
-    await quench("http://localhost", "token", { run: r }, reread);
+    await quench(CFG.authDir, "http://localhost", "token", { run: r }, reread);
   } finally {
     globalThis.fetch = old;
   }

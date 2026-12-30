@@ -8,6 +8,12 @@ export interface ResumeWords {
   /** pending null — hello за 4 с не пришёл. */
   returnedParked: (pending: number | null) => string;
   legacy: (n: string) => string;
+  /** Запись места, которое держали на другом сервере; host — его хост (#15408). */
+  otherServer: (n: string, host: string) => string;
+  /** connect возврата по записи прежней сборки отказан. */
+  connectRefused: (text: string) => string;
+  /** Место прежней сборки (запись без привязки, #15447) занято заново тем же именем. */
+  fromEarlier: (pending: number) => string;
   noRecord: (key: string | undefined, cwd: string | undefined) => string;
   /** Запись ушла по сроку (простой дольше 6 ч): место могло истечь у платформы и выйти из дел (#6649). */
   rejoin: () => string;
@@ -71,6 +77,12 @@ export const RESUME: Readonly<Record<Lang, ResumeWords>> = {
         ? "возврат на место, с которого мост уходил; hello за 4 с не пришёл"
         : `возврат на место, с которого мост уходил (ожидало кадров — ${pending})`,
     legacy: (n) => `есть место прежней сборки без сессии: ${n} — вернуть: ${via}(name="${n}")`,
+    otherServer: (n, host) =>
+      `Отказано (мост): место ${n} записано за другим сервером (${host}), мост подключён не к нему — ничего не отправлено. ` +
+      `Вернуть то место — подключи мост к ${host}; встать здесь — ${via} с другим name либо с take=true, если имя нужно именно это.`,
+    connectRefused: (text) => `connect отказал — ${text}`,
+    fromEarlier: (pending) =>
+      `место возвращено по записи прежней сборки: занято заново тем же именем, очередь и дела при нём (ожидало кадров — ${pending})`,
     noRecord: (key, cwd) =>
       `своей записи держания ${key ? `с ключом ${key}` : `для каталога ${cwd ?? "?"}`} нет`,
     rejoin: () =>
@@ -131,6 +143,12 @@ export const RESUME: Readonly<Record<Lang, ResumeWords>> = {
         : `the return to the seat the bridge had left (frames waiting — ${pending})`,
     legacy: (n) =>
       `there is a seat of an earlier build without a session: ${n} — to bring it back: ${via}(name="${n}")`,
+    otherServer: (n, host) =>
+      `Refused (bridge): the seat ${n} is recorded for another server (${host}), this bridge is not connected to it — nothing was sent. ` +
+      `To bring that seat back — connect the bridge to ${host}; to stand here — ${via} with another name, or with take=true if it must be this one.`,
+    connectRefused: (text) => `connect refused — ${text}`,
+    fromEarlier: (pending) =>
+      `the seat is back by an earlier build's record: taken anew under the same name, its queue and cases with it (frames waiting — ${pending})`,
     noRecord: (key, cwd) =>
       `there is no own hold record ${key ? `with the key ${key}` : `for the directory ${cwd ?? "?"}`}`,
     rejoin: () =>

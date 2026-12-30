@@ -15,12 +15,13 @@ import { writeRuns } from "../bridge/orchestra-runs.ts";
 import { prepareTree } from "../bridge/orchestra-tree.ts";
 import { forgetSeat, seatBoundIn } from "../bridge/seatsession.ts";
 import { holdFilePathOf } from "../shared/standings.ts";
+import { caseAsked, casePage, caseStatus, realmList, seatOf, stopOrder } from "./fake-cases.mjs";
 import { fixture } from "./tree-fixture.mjs";
 
-export const SEAT = "11111111-1111-4111-8111-111111111111";
-export const KARTA = "22222222-2222-4222-8222-222222222222";
+export const SEAT = "r5/s801";
+export const KARTA = "r5#16";
 export const SEAT_SESSION = "mcp-session-of-the-seat";
-const LEAD = "33333333-3333-4333-8333-333333333333";
+const LEAD = "r5/s804";
 const entry = (id, kind, fields = {}) => ({
   id,
   kind,
@@ -48,7 +49,7 @@ export async function api(
     verdict = "partial",
     closed = false,
     unread = false,
-    eventResponse = { ended: [], waiting: [SEAT] },
+    eventResponse = { ended: [], waiting: [seatOf(SEAT)] },
   } = {},
 ) {
   const [stops, events, revokes] = [[], [], []];
@@ -67,15 +68,16 @@ export async function api(
       out = { cursor: "c", items: [] };
     else if (url.startsWith("/places/v1/me/orders")) out = { items: [], next_since: 0 };
     else if (url.startsWith("/places/v1/me/standings")) out = [];
+    else if (url.startsWith("/graph/v1/realms")) out = realmList({ 5: "@probe/own" });
     else if (/^\/places\/v1\/standings\/[^/]+\/stop$/.test(url)) {
       stops.push(JSON.parse(body || "{}"));
-      [status, out] = [201, { id: `order-${stops.length}` }];
-    } else if (url === `/places/v1/standings/${SEAT}` && req.method === "DELETE") {
+      [status, out] = [201, stopOrder(SEAT, stops.at(-1), stops.length)];
+    } else if (url === "/places/v1/standings/s801" && req.method === "DELETE") {
       const session = req.headers["x-nks-session-id"] ?? null;
       revokes.push({ session, realm: req.headers["x-nks-realm"] ?? null });
       if (refuse) [status, out] = [refuse, { title: "Refused" }];
       else if (session === SEAT_SESSION) entries.push(left("self", { id: SEAT }), ownerless);
-      else entries.push(left("person", { user: "account" }));
+      else entries.push(left("person", { user_seq: 41 }));
       if (!refuse) status = 204;
     } else if (/\/channel\/ws\/[^/]+\/event$/.test(url)) {
       events.push(JSON.parse(body || "{}"));
@@ -83,11 +85,14 @@ export async function api(
     } else if (url.startsWith("/cases/v1/rooms/") && url.includes("/history") && unread) {
       [status, out] = [503, { title: "Unavailable" }];
     } else if (url.startsWith("/cases/v1/rooms/") && url.includes("/history")) {
-      const since = Number(new URL(url, "http://x").searchParams.get("since"));
-      const items = entries.filter((e) => e.id > since);
-      out = { items, cursor: items.length ? items[items.length - 1].id : since, numbering: "case" };
-    } else if (url.startsWith("/cases/v1/rooms/")) out = { status: closed ? "closed" : "open" };
-    else status = 404;
+      const at = caseAsked(req);
+      if (at) out = casePage(entries, at);
+      else status = 400;
+    } else if (url.startsWith("/cases/v1/rooms/")) {
+      const at = caseAsked(req);
+      if (at) out = caseStatus(at, closed ? "closed" : "open");
+      else status = 400;
+    } else status = 404;
     res.writeHead(status, { "content-type": "application/json" });
     res.end(status === 204 ? "" : JSON.stringify(out));
   });
@@ -140,7 +145,7 @@ export async function crashed(t, a, fields = {}, { session = SEAT_SESSION } = {}
     statusUrl: null,
     at: Date.now(),
     session: "ses",
-    spawned_for: { invite: 1, room: "room" },
+    spawned_for: { realm: "r5", invite: 1, room: 42 },
   };
   writeFileSync(path, JSON.stringify(rec), { mode: 0o600 });
   return f;
@@ -153,4 +158,4 @@ export const CLEAN = {
 };
 
 /** The platform's ownerless call the api wrote after the seat's own revoke. */
-export const platformCall = (f) => ({ realm: f.row.realm, room: "room", karta: 16, invite: 5 });
+export const platformCall = (f) => ({ realm: f.row.realm, room: "42", karta: 16, invite: 5 });

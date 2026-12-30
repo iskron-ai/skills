@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
+import { names, PUBLIC } from "./fake-addresses.mjs";
 import { attachMux } from "./fake-mux.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { BRIDGE, entrance, env, NODE } from "./status-kit.mjs";
@@ -43,6 +44,8 @@ export async function rawClient(url) {
   return {
     got,
     send: (o) => ws.send(JSON.stringify(o)),
+    subscribe: (secret, ref) =>
+      ws.send(JSON.stringify({ type: "subscribe", public_addresses: PUBLIC, secret, ref })),
     next: (pred) => waitFor("a dispatcher frame", () => got.find(pred), 2000),
     close: () => ws.close(),
   };
@@ -95,8 +98,12 @@ async function seamSession(dir, fake, extra = [], init = INIT, env = {}) {
       });
     },
     stand: (args) => s.rpc("tools/call", { name: "iskron_stand", arguments: args }),
-    /** Сколько кадров сессии несут этот текст. */
-    heard: (text) => frames.filter((f) => JSON.stringify(f).includes(text)).length,
+    /** Сколько кадров сессии несут этот текст — или доставку, которую проба так зовёт. */
+    heard: (text) =>
+      frames.filter((f) => {
+        const raw = JSON.stringify(f);
+        return raw.includes(text) || names(raw, text);
+      }).length,
     bye: () => (link.send({ t: "bye", why: "probe" }), link.close()),
     close: () => link.close(),
   };

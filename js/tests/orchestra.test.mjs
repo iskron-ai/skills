@@ -204,7 +204,7 @@ const signal = (i, cause, extra = {}) => ({
  * the record number in the case, room_id — the case's uuid, payload — the kind's own. */
 const invite = {
   entry_id: 9,
-  room_id: "725414c2-7078-4dfa-a5b9-140adb3b3422",
+  room_id: "1317",
   zachin: "срез 3: подъём исполнителя",
   karta_seq: 931,
   author: "@alari:16-m3.methodology.gpt-6-astra",

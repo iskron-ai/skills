@@ -30,7 +30,9 @@ import { connectSeam, helloFrame, patShaOf } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
 import { socketPathOf } from "../shared/standings.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
+import { frameKey, launchEnv } from "./fake-addresses.mjs";
 import { pastRelease, startFakeNks } from "./fake-nks.mjs";
+import { delivery, ME_ID } from "./room-frames.mjs";
 import { published, publishedBytes, releaseSource, VERSION } from "./skill-release.mjs";
 import { status } from "./status-kit.mjs";
 
@@ -458,8 +460,8 @@ test("spawned_for daemon reads each session environment, never the first thin pr
   await withFake(async ({ fake, bridge }) => {
     fake.state.structured = true;
     fake.state.futureArgs.iskron_channel = ["spawned_for"];
-    const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
-    const a = bridge({ ISKRON_SPAWNED_FOR: JSON.stringify(pair) });
+    const pair = { invite: 7, room: 1317 };
+    const a = bridge({ ISKRON_SPAWNED_FOR: launchEnv(pair) });
     await handshake(a);
     const ra = await stand(a, { realm: "@nks/nks-dev", karta: "931", name: "launch-a" });
     assert.ok(!ra.error && !ra.result?.isError, textOf(ra));
@@ -485,8 +487,8 @@ test("spawned_for thin satellite: the parent's environment pair is never its bas
     fake.state.futureArgs.iskron_channel = ["spawned_for"];
     const CALLER = "host.repo.opus-5";
     await fake.control({ places: [{ karta: "931", name: CALLER, listening: true }] });
-    const parent = { invite: 8, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
-    const s = bridge({ ISKRON_SPAWNED_FOR: JSON.stringify(parent) }, ["--satellite"]);
+    const parent = { invite: 8, room: 1317 };
+    const s = bridge({ ISKRON_SPAWNED_FOR: launchEnv(parent) }, ["--satellite"]);
     await handshake(s);
     const r = await stand(s, { realm: "nks-dev", karta: 931, satellite_of: `@tester:${CALLER}` });
     assert.ok(!r.error && !r.result?.isError, `${textOf(r)}\n${s.stderr}`);
@@ -888,13 +890,15 @@ test("daemon adopts a recorded equal-version release over a candidate", async ()
 });
 const write = (x, name) =>
   x.request("tools/call", { name: "iskron_add_phenomenon", arguments: { realm: "nks-dev", name } });
-// Место рядом возвращается с основным по своей записи держания (#7602); без записи — теряется.
-const dropRecordsIn = (dir, realm) => {
-  for (const f of readdirSync(join(dir, "standings")).filter((x) => x.endsWith(".hold"))) {
-    const path = join(dir, "standings", f);
-    if (JSON.parse(readFileSync(path, "utf8")).realm === realm) rmSync(path);
-  }
-};
+// Место рядом возвращается с основным: канал возвращается целиком (#15447 — previous называет все
+// его места), затем рядом стоящее регистрируется снова (#7602). Отказ этой регистрации — потеря
+// его одного; прежде пробы теряли его, стирая его запись, — теперь это отказ всему каналу.
+const loseBeside = (fake, realm) =>
+  fake.control({
+    registerRefuseNext: [
+      { realm, status: 403, rule: "not_a_member", text: "Forbidden (403): not_a_member" },
+    ],
+  });
 
 // Ревью #280, п.1: записи, посланные в окне смены демона, уходят в новую сессию
 // только после возврата места — иначе они ложатся без автора.
@@ -1909,7 +1913,7 @@ test("a lost seat refuses only its own graph: no-realm calls and rN into a held 
       await waitFor("the beside word", () =>
         a.notifications.some((n) => n.params?.data?.kind === "beside"),
       );
-      dropRecordsIn(dir, "@nks/drugoy");
+      await loseBeside(fake, "@nks/drugoy");
       d.bump();
       await waitFor(
         "the lost word for the beside seat",
@@ -1971,7 +1975,7 @@ test("the bridge's own realm list is past --tools: rN into the held graph goes t
         a.notifications.some((n) => n.params?.data?.kind === "beside"),
       );
       const listsForA = fake.state.counts.realm_list ?? 0;
-      dropRecordsIn(dir, "@nks/drugoy");
+      await loseBeside(fake, "@nks/drugoy");
       d.bump();
       await waitFor(
         "the lost word for the beside seat",
@@ -2117,7 +2121,7 @@ test("the gate holds harness calls until the bridge's own realm list answers: rN
       // алиасов из него, — приговорённый до ответа получил бы unresolved-отказ.
       await fake.control({ realmDelayMs: 1200 });
       const listsBefore = fake.state.counts.realm_list ?? 0;
-      dropRecordsIn(dir, "@nks/drugoy");
+      await loseBeside(fake, "@nks/drugoy");
       d.bump();
       await waitFor(
         "the lost word for the beside seat",
@@ -2532,6 +2536,32 @@ test("SIGTERM of the daemon under a satellite: busy line and seat last until EOF
   });
 });
 
+// The harness may go while the successor still brings the satellite back: the seat is on the board,
+// its register on the way. The run ends then, and its case is left all the same (#6573).
+test("SIGTERM of the daemon, then EOF while the satellite is still returning: its case is left", async () => {
+  await withFake(async ({ fake, dir, bridge }) => {
+    const CALLER = "host.repo.opus-5";
+    await fake.control({ places: [{ karta: "931", name: CALLER, listening: true }] });
+    const s = bridge({}, ["--satellite"]);
+    await handshake(s);
+    const sat = { realm: "nks-dev", karta: 931, satellite_of: `@tester:${CALLER}` };
+    const r = await stand(s, sat);
+    assert.ok(!r.result?.isError, `${textOf(r)}\n${s.stderr}`);
+    await s.request("tools/call", {
+      name: "iskron_case",
+      arguments: { realm: "nks-dev", action: "join", room: "№33" },
+    });
+    await fake.control({ registerToolDelayMs: 2000 });
+    process.kill(daemonPids(dir)[0], "SIGTERM");
+    await waitFor("the seat back", () => /standing resumed from disk/.test(journalOf(dir)), 30_000);
+    await endBridge(s);
+    await waitFor("the case left", () => caseLeaves(fake).length, 5000).catch((e) => {
+      throw new Error(`${e.message}\n${journalOf(dir)}`);
+    });
+    assert.ok(!fake.state.places.has(`931:${CALLER}.sub-1`), "the seat is off the board");
+  });
+});
+
 // The leaving daemon flushes even the last throttled snapshot (#6401).
 test("SIGTERM of the daemon under a satellite: the held-back usage snapshot lands on handover", async () => {
   await withFake(async ({ fake, dir, bridge }) => {
@@ -2832,7 +2862,9 @@ test("a wake batch of 21 held by the gate survives a daemon handover whole: the 
       await waitFor("the read on the new hello", () => reads > 0, 10_000);
       await new Promise((res) => setTimeout(res, 1500));
       const given = (id) =>
-        a.notifications.some((n) => JSON.stringify(n.params?.data ?? {}).includes(`"${id}"`));
+        a.notifications.some((n) =>
+          JSON.stringify(n.params?.data ?? {}).includes(`"${frameKey(id)}"`),
+        );
       assert.ok(!ids.some(given), "held by the gate while the read is open");
       d.bump();
       await waitFor("the handover", () => /handing over to/.test(journalOf(dir)), 10_000);
@@ -2925,9 +2957,12 @@ test("a spool left for hours is not delivered as live: the next hello of the pla
     const standings = join(dir, "standings");
     const hold = readdirSync(standings).find((f) => f.endsWith(".hold"));
     const then = Date.now() - 7 * 3600_000;
+    // The spool keeps a frame as the holder gives it on: its address and the bridge's names of both.
     const frame = {
       type: "message",
-      id: "old-spool-1",
+      ...delivery("old-spool-1"),
+      id: frameKey("old-spool-1"),
+      to_standing_id: ME_ID,
       received_at: new Date(then).toISOString(),
       stale: false,
       content_type: "text/plain",
@@ -3077,7 +3112,8 @@ test("a live frame of a beside seat between the successor's hello and its regist
       };
       const marking = readdirSync(standings).filter(
         (f) =>
-          f.endsWith(".seen") && readFileSync(join(standings, f), "utf8").includes("side-live"),
+          f.endsWith(".seen") &&
+          readFileSync(join(standings, f), "utf8").includes(frameKey("side-live", { realm: "r7" })),
       );
       assert.ok(marking.length > 0, "the seat beside marks its frame");
       for (const f of marking)
@@ -3104,7 +3140,7 @@ test("a spooled frame of a beside seat that did not come back is not given to th
         .find(([, p]) => p.name === "side-s");
       const before = new Set(fake.state.ws);
       const [first] = daemonPids(dir);
-      dropRecordsIn(dir, "@nks/drugoy"); // без записи место рядом не вернётся (#7602)
+      await loseBeside(fake, "@nks/drugoy"); // отказанное в регистрации место рядом не вернётся (#7602)
       d.bump(1500);
       await waitFor(
         "the outgoing session's end",
@@ -3148,7 +3184,7 @@ test("a spooled frame of a beside seat that did not come back is not given to th
       const standings = join(dir, "standings");
       for (const f of readdirSync(standings).filter((x) => x.endsWith(".seen")))
         assert.ok(
-          !readFileSync(join(standings, f), "utf8").includes("side-1"),
+          !readFileSync(join(standings, f), "utf8").includes(frameKey("side-1", { realm: "r7" })),
           `${f} marks side-1`,
         );
     } finally {

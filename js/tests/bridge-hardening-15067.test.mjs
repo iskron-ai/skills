@@ -314,11 +314,17 @@ test("pruneTerminalRuns preserves newest foreign_stop row when an older row in t
   assert.equal("newerForeignStop" in runs, true);
 
   assert.equal(
-    seatHoldsOf({ items: [{ id: "s1", cases: -1, open_lines: [], asked_of: [] }] }, "s1"),
+    seatHoldsOf(
+      { items: [{ realm: "r5", standing_seq: 1, cases: -1, open_lines: [], asked_of: [] }] },
+      "r5/s1",
+    ),
     null,
   );
   assert.deepEqual(
-    seatHoldsOf({ items: [{ id: "s1", cases: 0, open_lines: [], asked_of: [] }] }, "s1"),
+    seatHoldsOf(
+      { items: [{ realm: "r5", standing_seq: 1, cases: 0, open_lines: [], asked_of: [] }] },
+      "r5/s1",
+    ),
     { cases: 0, lines: 0, asked: 0 },
   );
 });
@@ -407,13 +413,15 @@ test("dormantAutoFields covers dsh/pi/claude/codex/agy, preserves due key with a
     req.on("end", () => {
       posted.push({ url: req.url, body: JSON.parse(body || "{}") });
       res.writeHead(201, { "content-type": "application/json" });
-      res.end(JSON.stringify({ room: "r", entry_id: 99 }));
+      res.end(JSON.stringify({ realm: "r5", room: 42, entry_id: 99 }));
     });
   });
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   try {
     const port = srv.address().port;
     const stalled = makeRun({
+      realm: "r5",
+      room: "42",
       state: "dormant",
       dormant: {
         since: new Date(now).toISOString(),
@@ -421,7 +429,7 @@ test("dormantAutoFields covers dsh/pi/claude/codex/agy, preserves due key with a
         unfinished: { key: "Y", retries: MAX_UNFINISHED_RETRIES },
       },
     });
-    const ok = await escalateUnfinished(`http://127.0.0.1:${port}`, "tok", stalled);
+    const ok = await escalateUnfinished("", `http://127.0.0.1:${port}`, "tok", stalled);
     assert.equal(ok, true);
     assert.equal(stalled.dormant.unfinished.escalated, true);
     assert.equal(posted.length, 1);
@@ -440,6 +448,8 @@ test("dormantAutoFields covers dsh/pi/claude/codex/agy, preserves due key with a
     try {
       const port = errSrv.address().port;
       const stalled = makeRun({
+        realm: "r5",
+        room: "42",
         state: "dormant",
         dormant: {
           since: new Date(now).toISOString(),
@@ -447,7 +457,7 @@ test("dormantAutoFields covers dsh/pi/claude/codex/agy, preserves due key with a
           unfinished: { key: "Y", retries: MAX_UNFINISHED_RETRIES },
         },
       });
-      const ok = await escalateUnfinished(`http://127.0.0.1:${port}`, "tok", stalled);
+      const ok = await escalateUnfinished("", `http://127.0.0.1:${port}`, "tok", stalled);
       assert.equal(ok, false, `HTTP ${status} must not escalate`);
       assert.equal(stalled.dormant.unfinished.escalated, undefined);
     } finally {
@@ -610,9 +620,22 @@ test("sendWakeToSeat and deliverAliveWake deliver raw+text via notifications/mes
         res.end(JSON.stringify({ error: "unsupported_media_type" }));
         return;
       }
-      entries.push({ url: req.url, ct, body: JSON.parse(body || "{}") });
+      entries.push({
+        url: req.url,
+        ct,
+        key: req.headers["idempotency-key"],
+        body: JSON.parse(body || "{}"),
+      });
       res.writeHead(status, { "content-type": "application/json" });
-      res.end(JSON.stringify({ ok: status < 300 }));
+      res.end(
+        JSON.stringify({
+          realm: "r5",
+          room_seq: 42,
+          entry_id: 99,
+          kind: "said",
+          numbering: "case",
+        }),
+      );
     });
   });
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
@@ -620,8 +643,10 @@ test("sendWakeToSeat and deliverAliveWake deliver raw+text via notifications/mes
     const port = srv.address().port;
     const base = `http://127.0.0.1:${port}`;
     const r = makeRun({
+      realm: "r5",
+      room: "42",
       state: "dormant",
-      standing_id: "seat-joined-1",
+      standing_id: "r5/s12",
       dormant: {
         since: new Date().toISOString(),
         cursor: 5,
@@ -635,19 +660,25 @@ test("sendWakeToSeat and deliverAliveWake deliver raw+text via notifications/mes
         name: "s",
         url: "wss://example.test/channel/ws/nks_chw_secret123",
         statusUrl: null,
-        spawned_for: { invite: r.invite, room: r.room },
+        spawned_for: { realm: r.realm, invite: r.invite, room: Number(r.room) },
       },
     ];
-    assert.equal(await escalateUnfinished(base, "tok", r, records), false);
-    assert.equal(r.dormant.unfinished.escalated, undefined);
-    status = 201;
-    assert.equal(await escalateUnfinished(base, "tok", r, records), true);
+    const dir = mkdtempSync(join(tmpdir(), "stalled-op-"));
+    try {
+      assert.equal(await escalateUnfinished(dir, base, "tok", r, records), false);
+      assert.equal(r.dormant.unfinished.escalated, undefined);
+      status = 201;
+      assert.equal(await escalateUnfinished(dir, base, "tok", r, records), true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     assert.equal(r.dormant.unfinished.escalated, true);
     assert.equal(entries.length, 2);
-    assert.equal(entries[0].body.client_id, entries[1].body.client_id);
+    assert.match(entries[0].key, /^k_[\w-]{22}$/);
+    assert.equal(entries[0].key, entries[1].key);
     assert.equal(entries[1].body.kind, "said");
     assert.equal(entries[1].body.standing_secret, "nks_chw_secret123");
-    assert.equal(entries[1].body.from_standing_id, "seat-joined-1");
+    assert.deepEqual(entries[1].body.from_standing, { realm: "r5", standing_seq: 12 });
     assert.match(entries[1].body.body, /k-seat/);
   } finally {
     await new Promise((r) => srv.close(r));
@@ -664,8 +695,8 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
   const { writeRuns } = await import("../bridge/orchestra-runs.ts");
 
   const t0 = Date.now();
-  const seat = "seat-oc-alive-1";
-  const room = "00000000-0000-4000-8000-000000000077";
+  const seat = "r5/s12";
+  const room = "77";
   let caseStatus = "open";
   let failReads = false;
   let historyEntries = [];
@@ -678,17 +709,32 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
     const u = new URL(req.url, "http://127.0.0.1");
     res.writeHead(200, { "content-type": "application/json" });
     if (u.pathname.endsWith(`/rooms/${room}`)) {
-      res.end(JSON.stringify({ status: caseStatus }));
+      res.end(JSON.stringify({ realm: "r5", seq: 77, status: caseStatus }));
       return;
     }
     if (u.pathname.endsWith("/rooms")) {
-      res.end(JSON.stringify({ parent: room, items: [] }));
+      res.end(JSON.stringify({ parent: { realm: "r5", seq: 77 }, items: [] }));
       return;
     }
     const since = Number(u.searchParams.get("since") ?? "0");
     const items = historyEntries.filter((e) => e.id > since);
     const cursor = items.length ? items[items.length - 1].id : since;
-    res.end(JSON.stringify({ items, cursor }));
+    res.end(
+      JSON.stringify({
+        realm: "r5",
+        room_seq: 77,
+        numbering: "case",
+        items: items.map(
+          ({ author_standing_id, to_karta_node_id, author_karta_node_id, ...e }) => ({
+            ...e,
+            to_karta_seq: to_karta_node_id === "k-931" ? 931 : null,
+            author_karta_seq: author_karta_node_id === "k-931" ? 931 : null,
+            author_standing: author_standing_id === seat ? { realm: "r5", standing_seq: 12 } : null,
+          }),
+        ),
+        cursor,
+      }),
+    );
   });
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${srv.address().port}`;
@@ -715,7 +761,7 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
   const authDir = mkdtempSync(join(tmpdir(), "iskron-15067-refresh-"));
   const mkOcRun = (dormant) =>
     makeRun({
-      realm: "@nks/nks-dev",
+      realm: "r5",
       room,
       invite: 1,
       state: "dormant",
@@ -1136,6 +1182,7 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
     const { guardUnseatedBbCleanExit } = await import("../bridge/exec-exit.ts");
     const mkUnseated = () =>
       makeRun({
+        realm: "r5",
         room,
         invite: 1,
         state: "launched",
@@ -1178,6 +1225,7 @@ test("stepDormant server_alive refreshes expectations between tacts: future due,
     // countercase 429 before join (no seat joined/acted) -> "proceed" (allows archive/refusal).
     const mkUnseatedErr = (final) =>
       makeRun({
+        realm: "r5",
         room,
         invite: 1,
         state: "launched",
@@ -1468,7 +1516,9 @@ test("bbpark look timer survives when a word arrives while seatEmpty is in fligh
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
-            items: [{ id: "st-bbpark-1", holds: { cases: 0, open_lines: [], asked_of: [] } }],
+            items: [
+              { realm: "r5", standing_seq: 12, holds: { cases: 0, open_lines: [], asked_of: [] } },
+            ],
           }),
         );
       }, 60);
@@ -1486,10 +1536,10 @@ test("bbpark look timer survives when a word arrives while seatEmpty is in fligh
   const row = {
     key: "park-test--931--@nks/nks-dev",
     thread: "thr_test_1",
-    standing: "st-bbpark-1",
+    standing: "r5/s12",
     url,
     seat: {
-      realm: "@nks/nks-dev",
+      realm: "r5",
       karta: "#931",
       name: "park-test",
     },

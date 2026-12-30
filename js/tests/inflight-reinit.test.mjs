@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { BUILT_BRIDGE } from "./built.mjs";
+import { versionDoor } from "./fake-addresses.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 
 for (const kind of ["read", "write"])
@@ -21,6 +22,7 @@ for (const kind of ["read", "write"])
     const heldStarted = new Promise((resolve) => (sawHeld = resolve));
     const deletedSession = new Promise((resolve) => (sawDelete = resolve));
     const proxy = createServer(async (req, res) => {
+      if (versionDoor(req, res)) return;
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = Buffer.concat(chunks);

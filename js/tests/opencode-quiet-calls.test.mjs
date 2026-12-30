@@ -5,8 +5,8 @@ import { test } from "node:test";
 
 import { quietCalls } from "../opencode/quiet-calls.ts";
 
-const room = (seq) => ({ id: `c0ffee00-0000-4000-8000-00000000000${seq}`, seq, realm: "@p/q" });
-const frame = (seq, entry_id, kind, key = "invite:role-1") => ({
+const room = (seq) => ({ seq, realm: "r11" });
+const frame = (seq, entry_id, kind, key = "invite:r11#1") => ({
   type: "message",
   id: `f${seq}-${entry_id}`,
   room: room(seq),
@@ -39,15 +39,18 @@ test("a session raised for an invite hears no invite at all: its own is taken, a
 test("a raised session still hears an invite of its own seat: a call to the seat asks the session", () => {
   const seat = (f, fields, key) => ({
     ...f,
-    to_standing_id: "seat-me",
+    to: { realm: "r11", standing_seq: 1 },
+    to_standing_id: "r11/s1", // as the bridge gives the frame on
     to_standing: "@me:raised",
     line: { ...f.line, fields, ...(key ? { key } : {}) },
   });
-  const byField = seat(frame(7, 5, "invite", "invite:seat-me"), { standing: { id: "seat-me" } });
-  const byKey = seat(frame(8, 5, "invite", "invite:seat-me"), {});
-  const role = seat(frame(4, 5, "invite"), { karta: { id: "role-1", seq: 4 } });
-  const another = seat(frame(9, 5, "invite", "invite:seat-other"), {
-    standing: { id: "seat-other" },
+  const byField = seat(frame(7, 5, "invite", "invite:r11/s1"), {
+    standing: { realm: "r11", standing_seq: 1 },
+  });
+  const byKey = seat(frame(8, 5, "invite", "invite:r11/s1"), {});
+  const role = seat(frame(4, 5, "invite"), { karta: { seq: 1, realm: "r11" } });
+  const another = seat(frame(9, 5, "invite", "invite:r11/s2"), {
+    standing: { realm: "r11", standing_seq: 2 },
   });
   const ev = quietCalls(stale([role, byField, byKey, another]), true);
   assert.deepEqual(ev.frames, [byField, byKey]);

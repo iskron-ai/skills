@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { orderKey } from "./fake-addresses.mjs";
 import { setup, stand, textOf, until } from "./ownseat-kit.mjs";
 import { acks, NKS, seatId, states } from "./stoporder-kit.mjs";
 
@@ -45,7 +46,7 @@ for (const realm of ["r5", NKS, "@nks/foreign"]) {
       worktree: dir,
       terminal: "term_owned",
       runtime: "rt_fake",
-      standing_id: id,
+      standing_id: fake.state.addresses.seatKey(id),
       state: "raised",
       at: "now",
     };
@@ -57,10 +58,14 @@ for (const realm of ["r5", NKS, "@nks/foreign"]) {
     assert.ok(!again.result?.isError, textOf(again));
     await fake.control({ stop_order: { id: "ord-alias", standing_id: id } });
     await until(
-      () => b.notifications.some((n) => n.params?.data?.order === "ord-alias"),
+      () => b.notifications.some((n) => n.params?.data?.order === orderKey("ord-alias")),
       "stop word",
     );
-    await b.call("iskron/halted", { order: "ord-alias", ok: false, code: "client_unbound" });
+    await b.call("iskron/halted", {
+      order: orderKey("ord-alias"),
+      ok: false,
+      code: "client_unbound",
+    });
     await until(
       () => states(fake, "ord-alias").some((s) => ["failed", "stopped"].includes(s)),
       "terminal ack",

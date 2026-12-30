@@ -22,6 +22,7 @@ import { test } from "node:test";
 
 import { CLIENTS } from "../delivery/index.ts";
 import { FRAME_MARK } from "../delivery/protocol.ts";
+import { isClientKey } from "../shared/client-key.ts";
 import {
   holdFilePathOf,
   keyFilePathOf,
@@ -29,6 +30,7 @@ import {
   socketPathOf,
 } from "../shared/standings.ts";
 import { BUILT } from "./built.mjs";
+import { frameKey } from "./fake-addresses.mjs";
 import { addressed, directWord } from "./room-frames.mjs";
 
 const SOURCE =
@@ -157,7 +159,7 @@ test("an addressed frame reaches the session as exactly one next-turn message", 
   const m = sent[0];
   assert.equal(m.role, "user");
   assert.equal(m.source.kind, "dsh-iskron");
-  assert.match(String(m.id), /^[\da-f-]{36}$/);
+  assert.ok(isClientKey(m.id), `the message's own key (#15410): ${m.id}`);
   assert.ok(m.content[0].text.startsWith(FRAME_MARK));
   assert.ok(m.content[0].text.includes("прямое слово соседа"));
   // A repeat of the delivered frame and a word addressed to another seat wake no turn.
@@ -167,7 +169,7 @@ test("an addressed frame reaches the session as exactly one next-turn message", 
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(sent.length, 1);
   const seen = readFileSync(seenFilePathOf(box.authDir, KEY), "utf8").split("\n");
-  assert.ok(seen.includes("direct-1"));
+  assert.ok(seen.includes(frameKey("direct-1")), seen.join());
 });
 
 test("a disposed session detaches and nothing more is sent", async (t) => {

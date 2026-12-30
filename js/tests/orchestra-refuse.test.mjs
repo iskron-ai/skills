@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { invite as dshInvite, leadingDsh } from "./dsh-kit.mjs";
-import { cli, describe, GOOD, invite, leading, REALM, ROOM } from "./orchestra-raise-kit.mjs";
+import { cli, describe, GOOD, invite, leading, RN, ROOM } from "./orchestra-raise-kit.mjs";
 
 const AIDER = { ...GOOD, harness: "aider" };
 const withAider = () => [
@@ -34,8 +34,8 @@ test("a refused raise is named in the case once: our code, the machine's account
   assert.match(r.out, /invite 3: harness_unsupported/, r.out);
   assert.equal(o.fake.state.refuses.length, 1, JSON.stringify(o.fake.state.refuses));
   const [refuse] = o.fake.state.refuses;
-  assert.equal(refuse.realm, REALM);
-  assert.deepEqual(refuse.body, { room: ROOM, invite: 3, reason: "harness_unsupported" });
+  assert.equal(refuse.realm, RN);
+  assert.deepEqual(refuse.body, { room: Number(ROOM), invite: 3, reason: "harness_unsupported" });
   assert.equal(refuse.bearer, "probe-pat", "the machine's account");
   assert.equal(refuse.session, null, "no seat's session");
   // The next tact: the queue carries our refusal with the same code — no take, no second post.
@@ -284,7 +284,7 @@ test("a harness that did not rise after the take: its code is named in the case 
   assert.match(first.out, /invite 11: dsh_exit_3/, first.out);
   assert.deepEqual(
     o.fake.state.refuses.map((x) => x.body),
-    [{ room: ROOM, invite: 11, reason: "dsh_exit_3" }],
+    [{ room: Number(ROOM), invite: 11, reason: "dsh_exit_3" }],
   );
   await o.until(11, (r) => r.tree?.state === "removed");
   await o.step();
@@ -294,16 +294,16 @@ test("a harness that did not rise after the take: its code is named in the case 
 test("failed BB turn before seat reports once even after cleanup, never for a seated run", async () => {
   const { untold } = await import("../bridge/orchestra-refuse.ts");
   const row = {
-    realm: REALM,
+    realm: RN,
     state: "ended",
     bb: { exit: "1" },
     bb_unseated: true,
     end: { why: "bb_failed_error", at: new Date().toISOString() },
   };
-  assert.equal(untold(row, [REALM]), "bb_failed_error");
-  assert.equal(untold({ ...row, standing_id: "s" }, [REALM]), null);
-  assert.equal(untold({ ...row, case_refused: "bb_failed_error" }, [REALM]), null);
-  assert.equal(untold({ ...row, bb_unseated: undefined }, [REALM]), null);
+  assert.equal(untold(row, [RN]), "bb_failed_error");
+  assert.equal(untold({ ...row, standing_id: "s" }, [RN]), null);
+  assert.equal(untold({ ...row, case_refused: "bb_failed_error" }, [RN]), null);
+  assert.equal(untold({ ...row, bb_unseated: undefined }, [RN]), null);
 });
 
 test("pi exit before stand survives an outage past the take term and reports once", async (t) => {
@@ -316,7 +316,7 @@ test("pi exit before stand survives an outage past the take term and reports onc
   const at = new Date().toISOString();
   writeRuns(m.dir, {
     pi: {
-      realm: REALM,
+      realm: RN,
       room: ROOM,
       invite: 5,
       karta: 931,
@@ -335,7 +335,8 @@ test("pi exit before stand survives an outage past the take term and reports onc
     let json = "";
     for await (const chunk of req) json += chunk;
     posts.push(JSON.parse(json));
-    res.writeHead(posts.length === 1 ? 503 : 201).end("{}");
+    const receipt = { realm: RN, room: posts.at(-1).room, entry_id: 501 };
+    res.writeHead(posts.length === 1 ? 503 : 201).end(JSON.stringify(receipt));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
@@ -345,7 +346,7 @@ test("pi exit before stand survives an outage past the take term and reports onc
       rows,
       { id: "", handle: "tester" },
       refuseCall(base, "tok"),
-      [REALM],
+      [RN],
       m.dir,
       base,
     );
@@ -357,5 +358,8 @@ test("pi exit before stand survives an outage past the take term and reports onc
   later.pi.end.at = new Date(Date.now() - 601000).toISOString();
   await send(later);
   await send(readRuns(m.dir));
-  assert.deepEqual(posts, Array(2).fill({ room: ROOM, invite: 5, reason: "bb_failed_error" }));
+  assert.deepEqual(
+    posts,
+    Array(2).fill({ room: Number(ROOM), invite: 5, reason: "bb_failed_error" }),
+  );
 });

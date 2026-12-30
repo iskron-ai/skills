@@ -35,10 +35,9 @@ for (const launch of [false, true])
     fake.state.futureArgs.iskron_channel = ["spawned_for"];
     fake.state.structured = true;
     fake.state.futureArgs.iskron_stand = ["spawned_for"];
-    await fake.control({
-      richTools: true,
-      orchestra: { realms: { [REALM]: { invites: [7, 8].map((n) => call(n, GOOD)) } } },
-    });
+    // The queue's calls are of the very case the invitations name: a refusal goes by both (#15405).
+    const invites = [7, 8].map((n) => ({ ...call(n, GOOD), room_id: "12" }));
+    await fake.control({ richTools: true, orchestra: { realms: { [REALM]: { invites } } } });
     const directory = mkdtempSync(join(tmpdir(), "iskron-limit-"));
     const rec = await plugin(
       {
@@ -53,8 +52,8 @@ for (const launch of [false, true])
     try {
       await until(() => rec.tools().has("iskron_channel"), "tools", 15000);
       const realm = "@nks/nks-dev";
-      const room = { id: "725414c2-7078-4dfa-a5b9-140adb3b3422", seq: 12, realm };
-      const basis = launch ? { spawned_for: { room: room.id, invite: 7 } } : {};
+      const room = { seq: 12, realm };
+      const basis = launch ? { spawned_for: { room: room.seq, invite: 7 } } : {};
       const sat = await rec.call(
         "iskron_stand",
         { realm, karta: 931, name: "proba", ...basis },
@@ -71,7 +70,8 @@ for (const launch of [false, true])
             karta_seq: 931,
             to_standing: "@tester:proba",
             event_kind: "room.invite",
-            line: { entry_id: n, kind: "invite", key: "invite:@tester:proba", fields: {} },
+            line: { entry_id: n, kind: "invite", key: "invite:r5/s1", fields: {} },
+            body: "", // a delivery without a body is a cut one: the bridge reads it whole (#15406)
           }),
         });
       const emit = (type, data = {}) =>
@@ -117,7 +117,7 @@ for (const launch of [false, true])
       assert.deepEqual(
         fake.state.refuses.map((r) => r.body),
         (launch ? [7, 8, 8] : [7, 8]).map((invite) => ({
-          room: room.id,
+          room: room.seq,
           invite,
           reason: "provider.rate-limit",
         })),

@@ -47,6 +47,7 @@ import {
   BUILT_RITUALS_HOOK,
   REPO,
 } from "./built.mjs";
+import { launchEnv } from "./fake-addresses.mjs";
 import { alive, daemonPids } from "./mux-kit.mjs";
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 import { entrance } from "./status-kit.mjs";
@@ -81,10 +82,7 @@ const FULL_TOOLS = [
   inputSchema: { type: "object", properties: { realm: { type: "string" } } },
 }));
 
-const SPAWN_ENV_VAL = JSON.stringify({
-  invite: 17,
-  room: "11111111-2222-4333-8444-555555555555",
-});
+const SPAWN_ENV_VAL = launchEnv({ room: 1317, invite: 17 });
 
 function startCustomBridge(t, serverUrl, authDir, args = [], extraEnv = {}, cwd = undefined) {
   const useNoBrowser = !extraEnv.__ALLOW_FLOW_SYNC;
@@ -522,7 +520,7 @@ test("raw mind & account-settings writes are mechanically refused for --satellit
     realm: "@nks/nks-dev",
     karta: "931",
     model: "opus-4-6",
-    spawned_for: JSON.parse(SPAWN_ENV_VAL),
+    spawned_for: JSON.parse(SPAWN_ENV_VAL).spawned_for,
   });
   assert.ok(!regStand.result?.isError, textOf(regStand));
 
@@ -2327,7 +2325,7 @@ test("delegated stand distinguishes handleless project, mind and unknown rN", as
     fake.mcpUrl,
     dir,
     [],
-    { ISKRON_SPAWNED_FOR: SPAWN_ENV_VAL },
+    { ISKRON_SPAWNED_FOR: launchEnv({ room: 1317, invite: 17 }, "r2234") },
     dir,
   );
   await worker.call("initialize", {

@@ -39,6 +39,8 @@ export interface OracleToolWords {
   emptyIntention: () => string;
   /** One or two halves came, no whole pair; `given` lists the field names as they came. */
   partialPair: (given: string) => string;
+  /** The client's idempotency_key is not of the agreed form (#15410); `name` — the tool. */
+  badKey: (name: string) => string;
   /** Both pairs came and say different things. */
   conflictingPairs: () => string;
   /** The server does not list the Oracle's tool: nothing was sent. */
@@ -123,6 +125,8 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       `Отказано (${tool("oracle")}): цель обращения не названа — заполните intention: чего вы хотите добиться сейчас (прежнее имя поля — why). Ничего не отправлено.`,
     partialPair: (given) =>
       `Отказано (${tool("oracle")}): неполная пара — пришли только ${given}. Нужна одна полная пара: intention и text (прежние имена — why и what). Ничего не отправлено.`,
+    badKey: (name) =>
+      `Отказано (${name}): idempotency_key не той формы — нужны k_ и 22 знака base64url (16 случайных байт). Поле можно не передавать вовсе: мост поставит свой ключ. Ничего не отправлено.`,
     conflictingPairs: () =>
       `Отказано (${tool("oracle")}): пришли поля обеих пар — intention/text и why/what, — и пары не совпадают. Оставьте одну полную пару. Ничего не отправлено.`,
     noServer: () =>
@@ -226,6 +230,8 @@ export const ORACLE_WORDS: Readonly<Record<Lang, OracleToolWords>> = {
       `Refused (${tool("oracle")}): the purpose of the request is not named — fill in intention: what you want to achieve now (the field's former name is why). Nothing was sent.`,
     partialPair: (given) =>
       `Refused (${tool("oracle")}): incomplete pair — only ${given} came. One full pair is needed: intention and text (the former names are why and what). Nothing was sent.`,
+    badKey: (name) =>
+      `Refused (${name}): idempotency_key has a wrong form — k_ and 22 base64url characters (16 random bytes) are needed. The field may be left out: the bridge sets its own key. Nothing was sent.`,
     conflictingPairs: () =>
       `Refused (${tool("oracle")}): fields of both pairs came — intention/text and why/what — and the pairs do not match. Keep one full pair. Nothing was sent.`,
     noServer: () =>

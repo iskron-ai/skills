@@ -13,7 +13,16 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { saidKind, setup, stand, textOf, until } from "./ownseat-kit.mjs";
-import { NKS, orderOnDisk, pause, seatId, standing, states } from "./stoporder-kit.mjs";
+import {
+  entryOf,
+  NKS,
+  orderFile,
+  orderOnDisk,
+  pause,
+  seatId,
+  standing,
+  states,
+} from "./stoporder-kit.mjs";
 
 const CALLER = "host.repo.opus-5";
 const DAY = 24 * 3600_000;
@@ -23,9 +32,7 @@ async function inJournal(fake, dir, id, entry) {
   await fake.control({ stop_order: { id, standing_id: "gone-seat", frame: false } });
   fake.state.orders.list.get(id).state = "accepted";
   mkdirSync(join(dir, "orders"), { recursive: true });
-  const base = `${new URL(fake.mcpUrl).origin}/api`;
-  const e = { id, standing: "gone-seat", base, acked: false, at: Date.now(), ...entry };
-  writeFileSync(join(dir, "orders", `${id}.json`), JSON.stringify(e));
+  writeFileSync(orderFile(dir, id), JSON.stringify(entryOf(fake, id, "gone-seat", entry)));
 }
 
 test("a bridge's start answers an untaken outcome — no seat, no socket", async (t) => {
@@ -74,7 +81,7 @@ test("an untaken outcome past the journal's term is kept and answered; a taken o
   await fake.control({ ws_send: JSON.stringify({ type: "hello", pending: 0, standings: [] }) });
   await until(() => states(fake, "ord-old").length, `the old outcome:\n${b.stderr}`);
   assert.deepEqual([...new Set(states(fake, "ord-old"))], ["failed"]);
-  assert.ok(!existsSync(join(dir, "orders", "ord-done.json")), "a taken entry past its term goes");
+  assert.ok(!existsSync(orderFile(dir, "ord-done")), "a taken entry past its term goes");
 });
 
 async function satellite(t) {

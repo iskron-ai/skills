@@ -205,7 +205,7 @@ test("bb repeat: a role no longer an agent's refuses the call; an unread one is 
 test("bb repeat: a graph out of the boundary is not launched in; past the term the case is told", async (t) => {
   const o = await failed(t);
   const flag = join(o.dir, "run", "orchestra.json");
-  const other = "@nks/other";
+  const other = "@nks/drugoy";
   await o.fake.control({ orchestra: { realms: { [other]: { invites: [], signals: [] } } } });
   writeFileSync(flag, JSON.stringify({ on: true, realms: [other] }));
   // The machine's live place widens the boundary too: it stands in the other graph now.

@@ -32,6 +32,7 @@ import {
   orcaCalls,
   REALM,
   REPO,
+  RN,
   ROOM,
   signal,
 } from "./orchestra-raise-kit.mjs";
@@ -50,7 +51,7 @@ test("raise: the launch waits until Orca shows the new tree", async (t) => {
   assert.match(r.out, /invite 9: launched/, r.out);
   const asked = shows(o);
   assert.equal(asked.length, 3, "asked until Orca showed the tree");
-  const path = o.runs()[`${REALM}|${ROOM}|9`].worktree;
+  const path = o.runs()[`${RN}|${ROOM}|9`].worktree;
   assert.deepEqual(asked[2], ["worktree", "show", "--worktree", `path:${path}`, "--json"]);
   assert.equal(o.launches().length, 1);
 });
@@ -66,7 +67,7 @@ test("raise: an unseen tree retains the taken call for the next tact", async (t)
   await o.queue([invite(9, GOOD)]);
   const r = await o.step();
   assert.match(r.out, /invite 9: orca_tree_unseen, retry/, r.out);
-  const row = o.runs()[`${REALM}|${ROOM}|9`];
+  const row = o.runs()[`${RN}|${ROOM}|9`];
   assert.equal(row.state, "preparing", "the taken call waits for a retry");
   assert.ok(shows(o).length >= 2, "asked more than once");
   assert.equal(o.launches().length, 0, "nothing launched");
@@ -99,7 +100,7 @@ test("raise: Orca's refusal of a launch is kept by its code", async (t) => {
   await o.queue([invite(9, GOOD)]);
   const r = await o.step();
   assert.match(r.out, /invite 9: launch_refused_selector_not_found/, r.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].why, "launch_refused_selector_not_found");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].why, "launch_refused_selector_not_found");
 });
 
 for (const json of [false, true])
@@ -367,7 +368,7 @@ test("launcher: the newest matching home is selected and named in the tact", asy
   const r = await o.step();
   assert.match(r.out, /launcher newer selected: newest description #76/, r.out);
   assert.match(r.out, /invite 9: launched/, r.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].launcher, "newer");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].launcher, "newer");
 });
 
 test("on --launcher: the description lies under the holon of the work with agents; a launcher too long is refused", async (t) => {
@@ -471,7 +472,7 @@ test("clone: no checkout and an allowed repository — Orca clones it over https
   assert.equal(r.code, 0, r.err + r.out);
   assert.deepEqual(clones(o), [cloneCall(o)]);
   assert.match(r.out, /invite 9: launched/, r.out);
-  assert.equal(o.launches()[0][5], `path:${o.runs()[`${REALM}|${ROOM}|9`].worktree}`);
+  assert.equal(o.launches()[0][5], `path:${o.runs()[`${RN}|${ROOM}|9`].worktree}`);
 });
 
 test("clone: the project id is Orca's own — github.com in lower case, another host as git:", async (t) => {
@@ -610,7 +611,7 @@ test("clone: the clone does not hold the tact — it runs in the background, sai
   await settled(o);
   const after = await o.step();
   assert.match(after.out, /invite 9: launched/, after.out);
-  assert.equal(o.launches()[0][5], `path:${o.runs()[`${REALM}|${ROOM}|9`].worktree}`);
+  assert.equal(o.launches()[0][5], `path:${o.runs()[`${RN}|${ROOM}|9`].worktree}`);
 });
 
 test("clone: a timeout is clone_timeout; output beyond any buffer is no failure", async (t) => {
@@ -722,7 +723,7 @@ test("clone: Orca's client gives up waiting (runtime_timeout) — still cloning,
   await until(() => existsSync(join(o.dir, "orca.log.cloned")));
   const after = await o.step();
   assert.match(after.out, /invite 9: launched/, after.out);
-  assert.equal(o.launches()[0][5], `path:${o.runs()[`${REALM}|${ROOM}|9`].worktree}`);
+  assert.equal(o.launches()[0][5], `path:${o.runs()[`${RN}|${ROOM}|9`].worktree}`);
   assert.equal(clones(o).length, 1, "cloned once");
   assert.equal(o.cloneRows()[REPO], undefined, "the clone's row is done");
 });

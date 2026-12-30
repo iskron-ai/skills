@@ -34,7 +34,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { personApi } from "./stand-person.mjs";
+import { apiAs, personApi } from "./stand-person.mjs";
 import { turnMinutes as parseMinutes, secretScrubber } from "./stand-recall-evidence.mjs";
 import { runCleanup, removeRawLogs } from "./stand-recall-cleanup.mjs";
 import {
@@ -189,11 +189,11 @@ const env = {
 {
   let st = 0;
   try {
-    st = (await fetch(apiArg.replace(/\/$/, "") + "/me/channels", { headers: { Authorization: `Bearer ${token}`, "X-NKS-Realm": realm } })).status;
+    st = (await apiAs({ api: apiArg, token }).raw("GET", "/places/v1/me/channels", { realm })).status;
   } catch (e) {
     fail(2, `--api ${apiArg}: ${e.message}`);
   }
-  if (st !== 200) fail(2, `--api ${apiArg}: GET /me/channels → ${st}`);
+  if (st !== 200) fail(2, `--api ${apiArg}: GET /places/v1/me/channels → ${st}`);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -19,6 +19,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { PUBLIC } from "./fake-addresses.mjs";
+
 const sockets = [];
 class FakeWebSocket {
   constructor(url) {
@@ -50,6 +52,16 @@ const { holdSocket, DEAD_TOKEN_CODES, EVICTED_CODE, STOPPED_CODE } = await impor
 );
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A hello the holder confirms: the agreed version, the channel and its one seat (#15404). */
+const HELLO = {
+  type: "hello",
+  public_addresses: PUBLIC,
+  channel_seq: 1,
+  standings: [
+    { realm: "r5", standing_seq: 1, channel_seq: 1, holder_gen: 1, standing: "@tester:tok" },
+  ],
+};
 
 for (const code of DEAD_TOKEN_CODES) {
   test(`a ${code} close arriving after the 1006 guess is not spent — no reopen, one loud call`, async () => {
@@ -187,7 +199,7 @@ test("a silent /version: one band of drops gives the rollout note once; the hell
     for (let i = 0; i < 5; i++) await drop(); // the third asks /version; the fifth asked again
     const rollout = () => notes.filter((n) => /раскатка|rollout/.test(n)).length;
     assert.equal(rollout(), 1, `one band of unavailability, one note:\n${notes.join("\n")}`);
-    sockets[sockets.length - 1].fire("message", { data: JSON.stringify({ type: "hello" }) });
+    sockets[sockets.length - 1].fire("message", { data: JSON.stringify(HELLO) });
     for (let i = 0; i < 2; i++) await drop(); // a new band after the hello: fastDrops was left at 1
     assert.equal(rollout(), 2, `the next band is told again:\n${notes.join("\n")}`);
     holder.close();
@@ -224,20 +236,27 @@ test("handOff of a socket still opening closes it and ends at once, not kept to 
   assert.deepEqual(kept, [], "nothing is spooled from a socket handed off while opening");
 });
 
-test("frames are parsed once and handed on raw plus parsed; non-JSON stays raw", async () => {
+// A frame that is no JSON names no seat: it is handed to none and said aloud, not lost in
+// silence (graph @nks/nks-dev, node #15405) — as the dispatcher's connection does (muxframe.ts).
+test("frames are parsed once and handed on raw plus parsed; non-JSON is named, not handed on", async () => {
   sockets.length = 0;
   const got = [];
-  holdSocket({
+  const notes = [];
+  const holder = holdSocket({
     url: "ws://127.0.0.1:9/channel/ws/tok",
     onFrame: (raw, frame) => got.push([raw, frame]),
     onDeadToken: () => {},
     onServiceAlive: () => {},
+    onNote: (t) => notes.push(t),
   });
   const s = sockets[0];
-  s.fire("message", { data: JSON.stringify({ type: "hello", pending: 2 }) });
+  s.fire("message", { data: JSON.stringify({ ...HELLO, pending: 2 }) });
   s.fire("message", { data: "not json" });
-  assert.equal(got.length, 2);
+  assert.equal(got.length, 1);
   assert.equal(got[0][1].type, "hello");
-  assert.equal(got[1][1], null);
-  assert.equal(got[1][0], "not json");
+  assert.equal(got[0][1].pending, 2);
+  assert.deepEqual(JSON.parse(got[0][0]), got[0][1], "raw and parsed are one frame");
+  assert.deepEqual(notes, ["unreadable_frame"]);
+  assert.equal(holder.alive, true, "the socket stays");
+  holder.close();
 });

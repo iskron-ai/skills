@@ -17,7 +17,7 @@ import { test } from "node:test";
 
 import { ORCHESTRA_WORKTREE_RE } from "../shared/orchestra-folder.ts";
 import { bb, CALL } from "./bb-raise-kit.mjs";
-import { invite, leadingDsh, REALM } from "./dsh-kit.mjs";
+import { invite, leadingDsh, RN } from "./dsh-kit.mjs";
 
 async function retry(t) {
   const o = await bb(t);
@@ -39,7 +39,7 @@ test("temporary BB: retries keep the folder, final refusal removes it with scrat
   assert.equal(statSync(path).mode & 0o777, 0o700);
   assert.ok(ORCHESTRA_WORKTREE_RE.test(`${path}/child`));
   assert.ok(!ORCHESTRA_WORKTREE_RE.test("/tmp/iskron-project/child"));
-  assert.ok(readFileSync(`${path}/.iskron.yaml`, "utf8").includes(REALM));
+  assert.ok(readFileSync(`${path}/.iskron.yaml`, "utf8").includes(RN));
   mkdirSync(`${path}/scratch`);
   writeFileSync(`${path}/scratch/file`, "temporary");
   const outside = `${o.dir}/outside`;

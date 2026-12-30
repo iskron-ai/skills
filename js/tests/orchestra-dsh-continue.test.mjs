@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 
-import { invite, leadingDsh, REALM, ROOM } from "./dsh-kit.mjs";
+import { invite, leadingDsh, RN, ROOM } from "./dsh-kit.mjs";
 
-const SEAT = "11111111-1111-4111-8111-111111111111";
-const OTHER_SEAT = "44444444-4444-4444-8444-444444444444";
-const KARTA = "22222222-2222-4222-8222-222222222222";
-const LEAD = "33333333-3333-4333-8333-333333333333";
+const SEAT = "r5/s801";
+const OTHER_SEAT = "r5/s802";
+const KARTA = "r5#931";
+const LEAD = "r5/s804";
 const SESSION = "session-0b6f1c2e-probe";
 
 const said = (n, to) => ({
@@ -104,7 +104,7 @@ async function asleep(t, n, extra = {}) {
   assert.equal(row.dsh.final, "completed");
   assert.equal(row.dormant.cursor, n, "the cursor lies on the journal's last entry");
   assert.deepEqual(row.dormant.seats, [SEAT]);
-  assert.equal(row.dormant.karta, KARTA, "the invited role's uuid comes from the invite entry");
+  assert.equal(row.dormant.karta, KARTA, "the invited role's address comes from the invite entry");
   assert.equal(row.tree.state, "ready", "the tree sleeps with the run");
   assert.ok(existsSync(row.worktree));
   const room = o.room;
@@ -127,7 +127,7 @@ test("dsh: a clean exit sleeps while the case is open; a said to the call's seat
   assert.equal(gitDir(calls[1].argv), gitDir(calls[0].argv), "the same shared git-dir (#10777)");
   const brief = calls[1].argv.at(-1);
   assert.ok(brief.includes("[32]"), brief);
-  assert.ok(brief.includes(`realm="${REALM}"`), brief);
+  assert.ok(brief.includes(`realm="${RN}"`), brief);
   assert.ok(!brief.startsWith("start "), "the continuation brief is not the first brief");
   // The continuation exits cleanly in its turn: the sleep re-arms on the new last entry.
   const again = await o.until(31, (r) => r.state === "dormant" && r.dormant.cursor === 32, 30_000);

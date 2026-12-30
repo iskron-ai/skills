@@ -8,6 +8,7 @@ import { test } from "node:test";
 
 import { refsOf } from "../bridge/batchlog.ts";
 import { recordKeyOf } from "../shared/seen.ts";
+import { frameKey } from "./fake-addresses.mjs";
 import { channelOf, muxCarrying, sleep, textOf, waitFor, withMux } from "./mux-kit.mjs";
 import { progress } from "./room-frames.mjs";
 
@@ -83,13 +84,15 @@ test("a stale replay of given records wakes nothing; a record never given is cou
     );
     for (let n = 12; n <= 16; n++) assert.equal(given(s, n), 1, `record ${n} once`);
     // The journal names each dropped copy by frame id and record key, with its time (#11359).
-    assert.match(journal(), /dropped as given to \S+: again-12→r-1\/12 /);
+    const dropped = (id, n) =>
+      new RegExp(`dropped as given to \\S+: ${frameKey(id)}→\\S*7/${n} `.replaceAll("|", "\\|"));
+    assert.match(journal(), dropped("again-12", 12));
     mux.push(record(channel_id, 11, "old-11", { stale: true }));
     await waitFor("the never-given record", () => given(s, 11), 5000);
     mux.push(record(channel_id, 11, "old-11-again", { stale: true }));
     await sleep(2500);
     assert.equal(given(s, 11), 1, "a record never given is counted once, its repeat dropped");
-    assert.match(journal(), /dropped as given to \S+: old-11-again→r-1\/11 /);
+    assert.match(journal(), dropped("old-11-again", 11));
   });
 });
 
@@ -113,16 +116,18 @@ test("a whole stale batch and a whole wake-up batch carry no head of the bridge'
     }
     // Each batch handed is one journal line with its frame ids, no bodies (#11359).
     await waitFor("the journal lines", () => /wake-up batch to/.test(journal()), 3000);
-    assert.match(journal(), /stale batch to \S+: 1 frame\(s\): old-1\n/);
-    assert.match(journal(), /wake-up batch to \S+: 1 frame\(s\): wake-1\n/);
+    const one = (id) => new RegExp(`batch to \\S+: 1 frame\\(s\\): ${frameKey(id)}\n`);
+    assert.match(journal(), new RegExp(`stale ${one("old-1").source}`));
+    assert.match(journal(), new RegExp(`wake-up ${one("wake-1").source}`));
     assert.doesNotMatch(journal(), /ЛЕЖАЛОЕ-ТЕЛО|ПОБУДКА-ТЕЛО/, "no bodies in the journal");
   });
 });
 
-// The record's contract key is (room.id, entry_id); a frame with event_id goes by its event.
-test("the record mark is room.id and entry_id; a frame with event_id writes none", () => {
-  assert.equal(recordKeyOf(record("c", 12, "a")), "rec:r-1|12");
-  assert.equal(recordKeyOf(record("c", 12, "b", { realm: "other" })), "rec:r-1|12");
+// The record's contract key is (graph, case, entry_id) and what happened to it (#15406: the kind of
+// the transition); a frame with event_id goes by its event.
+test("the record mark is the case's address and entry_id; a frame with event_id writes none", () => {
+  assert.equal(recordKeyOf(record("c", 12, "a")), "rec:r5|7|12|progress");
+  assert.equal(recordKeyOf(record("c", 12, "b", { realm: "r7" })), "rec:r5|7|12|progress");
   assert.equal(recordKeyOf(record("c", 12, "e", { event_id: 5 })), "");
   assert.equal(recordKeyOf(record("c", 12, "r", { repeat: true })), "");
 });
@@ -130,8 +135,8 @@ test("the record mark is room.id and entry_id; a frame with event_id writes none
 test("the journal line names at most 50 ids, the rest by count", () => {
   const frames = Array.from({ length: 60 }, (_, i) => record("c", i + 1, `f-${i}`));
   const line = refsOf(frames);
-  assert.match(line, /^f-0→r-1\/1, f-1→r-1\/2, /);
-  assert.match(line, /f-49→r-1\/50 … \+10$/);
+  assert.match(line, /^f-0→\S*7\/1, f-1→\S*7\/2, /);
+  assert.match(line, /f-49→\S*7\/50 … \+10$/);
   assert.doesNotMatch(line, /f-50/);
 });
 

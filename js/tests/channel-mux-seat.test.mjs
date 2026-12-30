@@ -215,7 +215,7 @@ test("superseded by another connection: A told its seat is taken and not resubsc
       `${fake.base.replace(/^http:/, "ws:")}/api/places/v1/channel/mux`,
     );
     try {
-      other.send({ type: "subscribe", secret: sa, ref: "theirs" });
+      other.subscribe(sa, "theirs");
       await other.next((f) => f.type === "hello" && f.ref === "theirs");
       await waitFor("A told its seat is taken", () => told(a, "evicted").length);
       await sleep(6000); // дольше первой ступени отступа: войны подписок нет

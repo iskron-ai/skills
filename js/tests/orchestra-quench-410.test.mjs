@@ -20,7 +20,8 @@ async function emptySeat(f, exec = true) {
   const runs = readRuns(f.auth);
   Object.assign(runs[f.key], {
     state: "raised",
-    standing_id: "seat",
+    standing_id: "r1/s12",
+    holder_gen: 2,
     rooms: 0,
     sat: true,
     idle_due: true,
@@ -42,7 +43,7 @@ test("composition 410 preserves the live exec slot and exact-client observation 
   const runs = await emptySeat(f);
   const neighbor = structuredClone(runs.neighbor);
   f.set({ gone: true, waitError: true });
-  await quench(f.url, "synthetic", runs, async () => []);
+  await quench(f.auth, f.url, "synthetic", runs, async () => []);
   const r = runs[f.key];
   assert.notEqual(r.state, "ended", "410 is not an observed process exit");
   assert.equal(r.closed, undefined);
@@ -82,7 +83,7 @@ test("composition 410 keeps legacy non-exec completion unchanged", async (t) => 
   const runs = await emptySeat(f, false);
   const neighbor = structuredClone(runs.neighbor);
   f.set({ gone: true });
-  await quench(f.url, "synthetic", runs, async () => []);
+  await quench(f.auth, f.url, "synthetic", runs, async () => []);
   assert.equal(runs[f.key].state, "ended");
   assert.equal(runs[f.key].closed, undefined);
   assert.deepEqual(runs.neighbor, neighbor);

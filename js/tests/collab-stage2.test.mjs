@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { frameToText } from "../shared/frame-text.ts";
+import { nameOf, PUBLIC, versionDoor, wordSeq } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 
 const REALM = "@nks/nks-dev";
@@ -42,6 +43,7 @@ async function launch(t, opts = {}) {
   if (opts.tools) fake.state.tools = opts.tools;
   const requests = [];
   const proxy = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     res.setHeader("content-type", "application/json");
@@ -149,7 +151,7 @@ async function launch(t, opts = {}) {
 const send = (fake, frame) => fake.control({ ws_send: JSON.stringify(frame) });
 const delivered = (bridge, id) =>
   bridge.notifications.filter(
-    (n) => n.params?.data?.kind === "frame" && n.params.data.frame?.id === id,
+    (n) => n.params?.data?.kind === "frame" && nameOf(n.params.data.frame?.id) === id,
   );
 const PEER = { via: "room", from_standing: "@peer:api", from_karta_seq: 48 };
 const answer = (id, body) => ({
@@ -163,8 +165,8 @@ const answer = (id, body) => ({
   room: { seq: 6459 },
   line: {
     kind: "answer",
-    entry_id: "15",
-    refers_to: "14",
+    entry_id: 15,
+    refers_to: 14,
     author: { standing: "@peer:api" },
     done: body,
     fields: { choice: "differs", to: { standing: "@tester:seat" } },
@@ -210,13 +212,17 @@ for (const [session, raw, hint, hidden] of [
   [
     "a narrow session is told to answer through the Secretary",
     false,
-    /iskron_collab\(realm="@nks\/nks-dev", what="[^"]*@peer:api[^"]*#48[^"]*word-1/,
+    new RegExp(
+      `iskron_collab\\(realm="r5", what="[^"]*@peer:api[^"]*#48[^"]*${wordSeq("word-1")}(?!\\d)`,
+    ),
     /iskron_(case|channel)/,
   ],
   [
     "an ordinary session is told to answer over the channel",
     true,
-    /iskron_channel\(action="send", realm=@nks\/nks-dev, karta=48, standing=@peer:api, in_reply_to=word-1/,
+    new RegExp(
+      `iskron_channel\\(action="send", realm=r5, karta=48, standing=@peer:api, in_reply_to=${wordSeq("word-1")}(?!\\d)`,
+    ),
     /iskron_collab/,
   ],
 ])
@@ -248,14 +254,12 @@ for (const [session, raw, hint, hidden] of [
 test("a screened seat and one the Secretary left get their frames alike", async (t) => {
   const { fake, bridge, requests, seated } = await launch(t);
   await seated();
-  const seat = {
-    realm: REALM,
-    karta_seq: 931,
-    standing: "@tester:seat",
-    standing_id: "seat-1",
-  };
-  const secretary = "00000000-0000-4000-8000-000000000999";
-  await send(fake, { type: "hello", standings: [{ ...seat, secretary }] });
+  // A hello said again names the held seat whole, by its public address (#15404).
+  const [channel] = fake.state.channels.keys();
+  const [seat] = fake.state.addresses.rows(channel);
+  const hello = (row) => ({ type: "hello", public_addresses: PUBLIC, standings: [row] });
+  const secretary = { realm: seat.realm, standing_seq: 999 };
+  await send(fake, hello({ ...seat, secretary }));
   await send(fake, {
     type: "message",
     id: "personal",
@@ -266,7 +270,7 @@ test("a screened seat and one the Secretary left get their frames alike", async 
     provenance: { from_standing: "@test:secretary" },
   });
   await until(() => delivered(bridge, "personal").length, "personal push");
-  await send(fake, { type: "hello", standings: [seat] });
+  await send(fake, hello(seat));
   await send(fake, answer("answer-raw", "unscreened"));
   await until(() => delivered(bridge, "answer-raw").length, "a raw frame after the Secretary left");
   assert.equal(requests.length, 0);

@@ -14,6 +14,7 @@ import { HOLD_RECORD_MAX_AGE_MS, keyOf } from "../bridge/holdrecord.ts";
 import { endHold, retryOldHold } from "../bridge/orchestra-hold-end.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { holdFilePathOf, socketPathOf } from "../shared/standings.ts";
+import { seatOf } from "./fake-cases.mjs";
 import { api, crashed, SEAT } from "./own-end-kit.mjs";
 
 async function setup(t, options = {}, fields = {}) {
@@ -27,7 +28,7 @@ async function setup(t, options = {}, fields = {}) {
 }
 
 test("ended seat: named vest and erase only its record", async (t) => {
-  const x = await setup(t, { eventResponse: { ended: [SEAT], waiting: [] } });
+  const x = await setup(t, { eventResponse: { ended: [seatOf(SEAT)], waiting: [] } });
   await x.pass();
   assert.deepEqual(x.a.events, [
     { event: "session_ended", harness_session_id: "ses", reason: "harness_session_deleted" },
@@ -37,7 +38,7 @@ test("ended seat: named vest and erase only its record", async (t) => {
 });
 
 test("review: temporary 503 retries the vest on the next pass", async (t) => {
-  const x = await setup(t, { eventResponse: { ended: [SEAT], waiting: [] } });
+  const x = await setup(t, { eventResponse: { ended: [seatOf(SEAT)], waiting: [] } });
   const original = globalThis.fetch;
   let events = 0;
   globalThis.fetch = async (url, options) => {
@@ -220,7 +221,7 @@ test("person's end sends nothing", async (t) => {
 });
 
 test("malformed spawned pair does not hide a valid hold", async (t) => {
-  const x = await setup(t, { eventResponse: { ended: [SEAT], waiting: [] } });
+  const x = await setup(t, { eventResponse: { ended: [seatOf(SEAT)], waiting: [] } });
   for (const [i, spawned_for] of [{ invite: 1 }, { invite: 1, room: 12 }].entries()) {
     writeFileSync(
       holdFilePathOf(x.f.auth, `bad-${i}`),

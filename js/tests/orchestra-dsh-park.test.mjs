@@ -12,11 +12,12 @@ import { test } from "node:test";
 
 import { BUILT_BRIDGE } from "./built.mjs";
 import { invite, leadingDsh, ROOM } from "./dsh-kit.mjs";
+import { innerSeat } from "./fake-seat.mjs";
 import { removeDir } from "./teardown-kit.mjs";
 
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
-const KARTA = "22222222-2222-4222-8222-222222222222";
-const LEAD = "33333333-3333-4333-8333-333333333333";
+const KARTA = "r5#931";
+const LEAD = "r5/s804";
 const NAME = "dsh-probe";
 
 const entry = (id, kind, extra = {}) => ({
@@ -116,7 +117,9 @@ test("dsh park: the sleeping run's seat stays held — no end notice, no revoke 
   assert.equal(heldSockets(o), 1, "the daemon still holds the seat's socket");
   assert.deepEqual(notices(o), [], "no end notice for the seat");
   assert.deepEqual(
-    o.fake.state.orders.human.filter((h) => h.method === "DELETE" && h.id === seat),
+    o.fake.state.orders.human.filter(
+      (h) => h.method === "DELETE" && h.id === innerSeat(o.fake, seat),
+    ),
     [],
     "no revoke",
   );
@@ -138,6 +141,7 @@ test("dsh park: a platform wake frame of the case addressed to the seat wakes it
     type: "message",
     id: "wake-421",
     room: ROOM,
+    entry_id: n + 1,
     received_at: new Date().toISOString(),
     content_type: "text/plain",
     to_standing_id: seat,
@@ -231,7 +235,7 @@ test("dsh park: two wake frames in quick succession raise one continuation", asy
 const acksOf = (o, id) => o.fake.state.orders.acks.filter((a) => a.id === id && !a.dropped);
 const seatLive = (o, seat) =>
   [...o.fake.state.channels.values()].some((c) =>
-    [...c.places.values()].some((p) => p.standing_id === seat),
+    [...c.places.values()].some((p) => p.standing_id === innerSeat(o.fake, seat)),
   );
 async function settled(o, ok, ms = 20_000) {
   for (const end = Date.now() + ms; Date.now() < end;) {
@@ -288,9 +292,13 @@ test("dsh park: the human's `stop <seat>` finds the parked seat and the park car
   run.stderr.on("data", (c) => (err += c));
   const code = await new Promise((r) => run.once("exit", r));
   assert.equal(code, 0, `stop: ${out}${err}`);
-  const posts = o.fake.state.orders.human.filter((h) => h.method === "POST" && h.id === seat);
+  const posts = o.fake.state.orders.human.filter(
+    (h) => h.method === "POST" && h.id === innerSeat(o.fake, seat),
+  );
   assert.equal(posts.length, 1, JSON.stringify(o.fake.state.orders.human));
-  const id = [...o.fake.state.orders.list.values()].find((x) => x.standing_id === seat)?.id;
+  const id = [...o.fake.state.orders.list.values()].find(
+    (x) => x.standing_id === innerSeat(o.fake, seat),
+  )?.id;
   const done = await settled(o, () => acksOf(o, id).some((a) => a.state === "stopped"));
   assert.ok(done, `the order answered: ${JSON.stringify(o.fake.state.orders.acks)}`);
   assert.equal(seatLive(o, seat), false, "the seat is off the board");
@@ -312,7 +320,9 @@ test("dsh park: `stop @handle:name` finds the parked seat by its address and the
   run.stderr.on("data", (c) => (out += c));
   const code = await new Promise((r) => run.once("exit", r));
   assert.equal(code, 0, `stop: ${out}`);
-  const id = [...o.fake.state.orders.list.values()].find((x) => x.standing_id === seat)?.id;
+  const id = [...o.fake.state.orders.list.values()].find(
+    (x) => x.standing_id === innerSeat(o.fake, seat),
+  )?.id;
   const done = await settled(o, () => acksOf(o, id).some((a) => a.state === "stopped"));
   assert.ok(done, `the order answered: ${JSON.stringify(o.fake.state.orders.acks)}`);
   assert.equal(seatLive(o, seat), false, "the seat is off the board");
@@ -326,7 +336,7 @@ test("dsh park: another seat's stop frame locks nothing — the sleep's own end 
   const foreign = {
     type: "stop",
     order_id: "ord-other",
-    standing_id: "99999999-9999-4999-8999-999999999999",
+    standing_id: "r5/s899",
     reason_code: "person_request",
     by: "person",
     issued_at: new Date().toISOString(),
@@ -420,10 +430,14 @@ test("dsh park: idle_due retires the sleeping run — composition_empty order ca
   await o.queue([], [sig(2, "left"), sig(3, "idle_due")]);
   const out = (await o.step()).out;
   assert.match(out, new RegExp(`invite ${n}: dormant_composition_empty`), out);
-  const stops = o.fake.state.orders.human.filter((h) => h.method === "POST" && h.id === seat);
+  const stops = o.fake.state.orders.human.filter(
+    (h) => h.method === "POST" && h.id === innerSeat(o.fake, seat),
+  );
   assert.equal(stops[0]?.body.reason_code, "composition_empty", JSON.stringify(stops));
   assert.equal(o.run(n).state, "ended");
-  const id = [...o.fake.state.orders.list.values()].find((x) => x.standing_id === seat)?.id;
+  const id = [...o.fake.state.orders.list.values()].find(
+    (x) => x.standing_id === innerSeat(o.fake, seat),
+  )?.id;
   const done = await settled(o, () => acksOf(o, id).some((a) => a.state === "stopped"));
   assert.ok(done, `our order carried: ${JSON.stringify(o.fake.state.orders.acks)}`);
   assert.equal(seatLive(o, seat), false, "the seat is off the board");
@@ -434,7 +448,7 @@ test("dsh park: idle_due retires the sleeping run — composition_empty order ca
 // times. Now the sleep ends on the spent pair, no continuation (journal only, no real seat).
 test("dsh park: a seat gone with its ownerless invite withdrawn ends the sleep, no 422 loop", async (t) => {
   const n = 441;
-  const SEAT = "11111111-1111-4111-8111-111111111111";
+  const SEAT = "r5/s801";
   const o = await leadingDsh(t, {
     env: { FAKE_DSH_HOLD_MS: "1500" },
     caseRoom: { status: "open", entries: [share(n, SEAT), inviteEntry(n)] },

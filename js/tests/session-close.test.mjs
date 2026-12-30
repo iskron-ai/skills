@@ -1,6 +1,6 @@
 // Мост, уходя или меняя сессию, закрывает свою сессию MCP: DELETE на тот же адрес с её
 // Mcp-Session-Id (спека MCP; граф @nks/nks-dev, вимарша #9174, сессия — #188), один раз,
-// ограниченно по времени, id и исход — в grant.log. ISKRON_BRIDGE_PATH наводит пробы на
+// ограниченно по времени, исход — в grant.log, без id (узел #188). ISKRON_BRIDGE_PATH наводит пробы на
 // другую копию моста — сборку до правки, чтобы увидеть их красными.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -127,7 +127,7 @@ async function opened(fake, bridge, id = 1) {
   return fresh[0];
 }
 
-test("уходя, мост закрывает свою сессию: DELETE с её id и токеном, id и исход — в grant.log", async (t) => {
+test("уходя, мост закрывает свою сессию: DELETE с её id и токеном, исход — в grant.log", async (t) => {
   await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
     const bridge = spawnBridge();
     const sid = await opened(fake, bridge);
@@ -141,28 +141,28 @@ test("уходя, мост закрывает свою сессию: DELETE с �
     assert.equal(fake.state.deletes[0].bearer, PAT, "DELETE несёт ключ, которым сессия открыта");
     assert.equal(fake.state.deletes[0].protocol, "2025-06-18", "и версию протокола сессии");
     assert.ok(!fake.state.sessions.has(sid), "сессия на сервере закрыта");
-    assert.match(grantLog(dir), new RegExp(`${sid}.*204`), "id и исход закрытия — в grant.log");
+    assert.match(grantLog(dir), /closing server session \(.+\): .*204/, "исход — в grant.log");
+    assert.ok(!grantLog(dir).includes(sid), "id сессии в журнал не пишется");
   });
 });
 
-// Пара «открыл → закрыл» сверяется по журналу: id сессии пишется при открытии, как при закрытии.
-test("id открытой сессии — в журнал и grant.log, на первом рукопожатии и на замене", async (t) => {
+// Пара «открыл → закрыл» сверяется по журналу моста счётом строк: имя сессии в журнал не пишется
+// (граф @nks/nks-dev, узел #188), и строки его не несут.
+test("открытие сессии — в журнал и grant.log, на первом рукопожатии и на замене", async (t) => {
   await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
     const bridge = spawnBridge();
     const first = await opened(fake, bridge, 1);
     const second = await opened(fake, bridge, 2);
     await bridge.leave();
-    for (const sid of [first, second]) {
-      const line = new RegExp(`opened upstream session ${sid}`);
-      assert.match(grantLog(dir), line, `открытие ${sid} — в grant.log`);
-      assert.match(bridge.stderr, line, `открытие ${sid} — в журнал моста`);
+    const said = (log) => log.match(/(?:opened|closing) server session/g) ?? [];
+    const count = (word) => said(bridge.stderr).filter((s) => s.startsWith(word)).length;
+    assert.equal(count("opened"), 2, `строка на каждое рукопожатие\n${bridge.stderr}`);
+    assert.equal(count("closing"), 2, `закрытий столько же, сколько открытий\n${bridge.stderr}`);
+    // grant.log складывает строку, повторённую за минуту (journal-fold.ts): там одно открытие.
+    for (const log of [bridge.stderr, grantLog(dir)]) {
+      assert.equal(said(log)[0], "opened server session", `первым — открытие\n${log}`);
+      for (const sid of [first, second]) assert.ok(!log.includes(sid), "id сессии не пишется");
     }
-    const log = grantLog(dir);
-    assert.ok(
-      log.indexOf(`opened upstream session ${first}`) <
-        log.indexOf(`opened upstream session ${second}`),
-      "открытия — в порядке рукопожатий",
-    );
   });
 });
 
@@ -181,7 +181,11 @@ test("сессия демона машины закрывается, когда 
       [sid],
       "демон закрыл ровно сессию ушедшего моста",
     );
-    await waitFor(() => new RegExp(`${sid} .*204`).test(journal(dir)), "строки в daemon.log");
+    await waitFor(
+      () => /closing server session \(.+\): .*204/.test(journal(dir)),
+      "строки в daemon.log",
+    );
+    assert.ok(!journal(dir).includes(sid), "id сессии в журнал демона не пишется");
   });
 });
 
@@ -285,21 +289,21 @@ test("отказ DELETE не роняет выход и не повторяет�
       [sid],
       "один DELETE, без повтора",
     );
-    assert.match(grantLog(dir), new RegExp(`${sid}.*500`), "отказ назван в grant.log");
+    assert.match(grantLog(dir), /closing server session \(.+\): .*500/, "отказ назван в grant.log");
   });
 });
 
 test("молчащий DELETE не держит выход дольше своего срока", async (t) => {
   await withFake(t, {}, async ({ fake, dir, spawnBridge }) => {
     const bridge = spawnBridge();
-    const sid = await opened(fake, bridge);
+    await opened(fake, bridge);
     await fake.control({ deleteHangMs: 30_000 });
     const took = await bridge.leave();
     assert.ok(took < 10_000, `выход висел на сети ${took}ms`);
     assert.equal(fake.state.deletes.length, 1, "один DELETE, без повтора");
     assert.match(
       grantLog(dir),
-      new RegExp(`${sid}.*no answer within`),
+      /closing server session \(.+\): no answer within/,
       "молчание названо в grant.log",
     );
   });
