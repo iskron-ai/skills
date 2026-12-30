@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.50.2](https://github.com/iskron-ai/skills/compare/v8.50.1...v8.50.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **bridge:** direct secretary notices to the original case or author ([#1238](https://github.com/iskron-ai/skills/issues/1238)) ([d08247a](https://github.com/iskron-ai/skills/commit/d08247a2535aa970fc88d67c743d37debe512b62))
+
 ## [8.50.1](https://github.com/iskron-ai/skills/compare/v8.50.0...v8.50.1) (2026-12-30)
 
 
