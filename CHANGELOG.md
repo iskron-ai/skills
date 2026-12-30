@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.50.1](https://github.com/iskron-ai/skills/compare/v8.50.0...v8.50.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **bridge:** версия и учётка спрашиваются на app.&lt;домен&gt;, когда на mcp.&lt;домен&gt; дверей api нет ([#1236](https://github.com/iskron-ai/skills/issues/1236)) ([46bd275](https://github.com/iskron-ai/skills/commit/46bd275c8aa9e915a17646e38753bd1d141e0485))
+
 ## [8.50.0](https://github.com/iskron-ai/skills/compare/v8.49.0...v8.50.0) (2026-12-30)
 
 

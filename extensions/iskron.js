@@ -442,7 +442,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.50.0";
+var VERSION = "8.50.1";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -2242,6 +2242,12 @@ function apiBase(socketUrl) {
 function httpOrigin(socketUrl) {
   return new URL(socketUrl).origin.replace(/^wss:/, "https:").replace(/^ws:/, "http:");
 }
+function apiHostBeside(serverUrl) {
+  const url = new URL(serverUrl);
+  if (!url.hostname.startsWith("mcp.")) return null;
+  url.hostname = "app." + url.hostname.slice("mcp.".length);
+  return url.href;
+}
 
 // js/shared/api/channel.ts
 async function fullMessage(socket, realm, seq2) {
@@ -2292,17 +2298,25 @@ var WrongVersion = class extends Error {
     this.body = body;
   }
 };
-async function requirePublicVersion(url) {
+async function askVersion(url) {
   const response = await serviceVersion(url, {
     headers: { "cache-control": "no-cache, no-store" },
     redirect: "error",
     signal: AbortSignal.timeout(VERSION_MS)
   });
+  const version = response.ok ? rowOf(await response.json().catch(() => null)) : null;
+  return { response, version };
+}
+var noVersionDoor = ({ response, version }) => response.status === 404 || response.ok && typeof version?.version !== "string";
+async function requirePublicVersion(url) {
+  let answer2 = await askVersion(url);
+  const beside = noVersionDoor(answer2) ? apiHostBeside(url) : null;
+  if (beside) answer2 = await askVersion(beside);
+  const { response, version } = answer2;
   if (!response.ok) {
     const body = await response.text().catch(() => "");
     throw new WrongVersion(response.status, response.headers.get("retry-after"), body);
   }
-  const version = await response.json().catch(() => null);
   if (version?.public_addresses !== addressVersion)
     throw new WrongVersion(response.status, null, "");
 }
