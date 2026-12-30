@@ -293,6 +293,41 @@ test("a bridge of this machine stood there during the pause, the board behind it
   assert.equal(counts(kit.fake), kit.before + 1, "one connect, the neighbour's");
 });
 
+test("the bridge goes while its return waits for register: the provisional seat is still replaced by the agent's own", async (t) => {
+  const seated = async (old, kit) => {
+    await old.call("iskron/resume", { session: "ses-p" });
+    const input = { ...main(kit), name: "prov-e", provisional: true };
+    ok(
+      await old.call("tools/call", { name: "iskron_stand", arguments: input }, true),
+      "the provisional seat",
+    );
+  };
+  const kit = await left(t, seated);
+  if (!kit) return;
+  const record = () => holdRecord(kit.dir, "prov-e--931--_nks_nks-dev");
+  assert.equal(record()?.provisional, true, "the past release marked it");
+  kit.fake.state.registerRefuseNext = [
+    {
+      status: 429,
+      rule: "rate_limited",
+      text: "Too Many Requests (429): rate_limited — retry after 3s",
+      data: { retry_after_secs: 3, key: "opening" },
+    },
+  ];
+  const b = await kit.fresh();
+  void b.call("iskron/resume", { cwd: kit.cwd, session: "ses-p" }).catch(() => null);
+  const registers = () =>
+    kit.fake.state.calls.some(
+      (c) => c.name === "iskron_channel" && c.arguments.action === "register",
+    );
+  await until(registers, "the register refused by 429");
+  b.kill();
+  await until(() => kit.fake.state.ws.size === 0, "the bridge gone");
+  const c = await kit.fresh();
+  await c.call("iskron/resume", { cwd: kit.cwd, session: "ses-p" });
+  ok(await stand(c, { ...main(kit), name: "mine-e" }), "the agent's own stand");
+});
+
 test("a record of another server is refused in words, nothing sent", async (t) => {
   const kit = await left(t, two);
   if (!kit) return;

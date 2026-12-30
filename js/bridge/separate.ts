@@ -4,7 +4,7 @@
 // local socket not held by this bridge, or the board listening and no own record of this session.
 import { type Kin, SEPARATE, type SeparateWords } from "../delivery/index.ts";
 import { words } from "../shared/lang.ts";
-import { launchSuffix, type SpawnedFor } from "../shared/spawned-for.ts";
+import { sameSpawn, type SpawnedFor } from "../shared/spawned-for.ts";
 import { type AskedHearing } from "./call.ts";
 import { returnedKey } from "./conversation.ts";
 import { ResumeRefusedError } from "./disk-resume.ts";
@@ -117,13 +117,15 @@ export function nameKept(realm: string, karta: string): string | null {
 }
 
 /** The seat a launch without a repository stood on under an earlier build's name, which carried a
- * piece of its directory's UUID (#8930): its continuation returns there, not to a second seat. */
+ * piece of its directory's UUID (#8930): its continuation returns there, not to a second seat. Told
+ * by the record's launch pair: a released build ended the name by another hash. */
 export function launchKept(realm: string, karta: string, pair: SpawnedFor): string | null {
   const fits = (r: HoldRecord): boolean =>
     !r.left &&
     String(r.karta) === karta &&
     sameRealm(r.realm, realm) &&
-    r.name.endsWith(launchSuffix(pair));
+    !!r.spawned_for &&
+    sameSpawn(r.spawned_for, pair);
   const live = holdRecordsWhere(fits).find((r) => readHoldRecord(keyOf(r.realm, r.karta, r.name)));
   return live?.name ?? null;
 }

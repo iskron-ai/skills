@@ -115,7 +115,7 @@ export const isRunDir = (cwd: string): boolean => RUN_DIR.test(basename(cwd));
 export function repoName(cwd: string = sessionCwd()): string {
   const top = git(["rev-parse", "--show-toplevel"], cwd);
   const [gitDir, common] = git(["rev-parse", "--git-dir", "--git-common-dir"], cwd).split("\n");
-  if (!top && isRunDir(cwd)) return RUNTIME_PREFIX;
+  if (isRunDir(top || cwd)) return RUNTIME_PREFIX;
   if (!gitDir || !common || real(resolve(cwd, gitDir)) === real(resolve(cwd, common)))
     return basename(top || cwd);
   const shared = real(resolve(cwd, common));

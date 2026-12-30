@@ -1,10 +1,11 @@
 // A secretary outage is not a launch refusal (graph @nks/nks-dev, #15125).
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { launchSuffix } from "../shared/spawned-for.ts";
+import { legacyMark } from "../shared/spawned-for.ts";
 import { placeArgs, setup, stand, textOf, until, write } from "./ownseat-kit.mjs";
 
 const realm = "@nks/nks-dev";
@@ -85,26 +86,29 @@ const runDir = (cwd) => {
   return dir;
 };
 
-test("a launch without a repository: its directory's UUID is neither in the seat's name nor in the answer (#8930)", async (t) => {
-  const { up, fake, cwd } = await setup(t);
-  fake.state.structured = true;
-  fake.state.futureArgs.iskron_channel = ["spawned_for"];
-  const dir = runDir(cwd);
-  const b = await up(undefined, {}, [], undefined, dir);
-  const r = await stand(b, { realm, karta: "931", model: "opus-5", cwd: dir, spawned_for: pair });
-  assert.ok(!r.error && !r.result?.isError, textOf(r));
-  const [name] = placeArgs(fake, "register");
-  assert.match(name, /\.run-[0-9a-f]{12}$/);
-  for (const text of [name, textOf(r)]) assert.ok(!text.includes(OPERATION.slice(0, 4)), text);
-});
+for (const inited of [false, true])
+  test(`a launch without a repository${inited ? ", git init in its directory" : ""}: the directory's UUID is neither in the seat's name nor in the answer (#8930)`, async (t) => {
+    const { up, fake, cwd } = await setup(t);
+    fake.state.structured = true;
+    fake.state.futureArgs.iskron_channel = ["spawned_for"];
+    const dir = runDir(cwd);
+    if (inited) execFileSync("git", ["init", "-q"], { cwd: dir });
+    const b = await up(undefined, {}, [], undefined, dir);
+    const r = await stand(b, { realm, karta: "931", model: "opus-5", cwd: dir, spawned_for: pair });
+    assert.ok(!r.error && !r.result?.isError, textOf(r));
+    const [name] = placeArgs(fake, "register");
+    assert.match(name, /\.run-[0-9a-f]{12}$/);
+    for (const text of [name, textOf(r)]) assert.ok(!text.includes(OPERATION.slice(0, 4)), text);
+  });
 
 test("a launch seat named by an earlier build keeps its name in the continuation", async (t) => {
   const { up, fake, dir: home, cwd } = await setup(t);
   fake.state.structured = true;
   fake.state.futureArgs.iskron_channel = ["spawned_for"];
   const dir = runDir(cwd);
-  const suffix = launchSuffix({ ...pair, realm: "r5" }); // the graph's short address in the fake
-  const name = `m.iskron-0f3b6c1e${suffix}`;
+  // a released build hashed the case's own id into the end of the name
+  const mark = legacyMark("11111111-2222-4333-8444-555555555555", pair.invite);
+  const name = `m.iskron-0f3b6c1e.run-${mark}`;
   const args = { realm, karta: "931", model: "opus-5", cwd: dir, spawned_for: pair };
   const a = await up(home, {}, [], undefined, dir);
   const first = await stand(a, { ...args, name });

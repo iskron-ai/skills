@@ -159,7 +159,7 @@ export async function returnEarlier(
     if (CFG.satellite) writeHoldRecord(key, rec, true, rec.at);
     return { not: `${resumeWords.connectRefused(short(c.text))}; ${byStand}` };
   }
-  restore(rec); // before hello and register: the agent's own stand may come meanwhile and replace it
+  restore(rec); // before hello and register: a bridge gone while they wait leaves a marked record
   noteStoodAt(key, rec.stoodAt ?? rec.at); // a return is no new stand: the seat keeps its era
   noteResuming(1);
   const hello = await awaitHello(4000).finally(() => noteResuming(-1));
