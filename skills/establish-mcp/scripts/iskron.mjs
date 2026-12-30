@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.50.1";
+var VERSION = "8.50.2";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -856,6 +856,9 @@ function clockNotice(lang2, kind2, f) {
 }
 var FRAME_TEXT = {
   ru: {
+    secretary: (role3) => `Секретарь (служба)${role3 ? ` для роли #${role3}` : ""}`,
+    sourceEntry: (realm2, room2, entry) => `ответ: в графе ${realm2} в деле №${room2} на запись [${entry}]`,
+    sourceWord: (realm2, author, message) => `ответ: в графе ${realm2} месту ${author} на слово №${message}`,
     clockNotice: (kind2, facts) => clockNotice("ru", kind2, facts),
     cardRepeat: (n) => `повтор карточки: ${n ?? "номер неизвестен"}`,
     openCards: (count2, oldest, malformed = false, legacy = false) => `карточек ${legacy ? "" : "к тебе "}без ответа: ${count2 ?? "неизвестно"}${oldest ? `; старшая с ${oldest}` : ""}${malformed ? " (неверное my_open_cards)" : ""}`,
@@ -883,6 +886,9 @@ var FRAME_TEXT = {
     ].filter(Boolean).join(", ")}`
   },
   en: {
+    secretary: (role3) => `Secretary (service)${role3 ? ` for role #${role3}` : ""}`,
+    sourceEntry: (realm2, room2, entry) => `reply: in ${realm2}, case №${room2}, to entry [${entry}]`,
+    sourceWord: (realm2, author, message) => `reply: in ${realm2} to ${author} on message #${message}`,
     clockNotice: (kind2, facts) => clockNotice("en", kind2, facts),
     cardRepeat: (n) => `card repeat: ${n ?? "number unknown"}`,
     openCards: (count2, oldest, malformed = false, legacy = false) => `${legacy ? "unanswered cards" : "cards to you unanswered"}: ${count2 ?? "unknown"}${oldest ? `; oldest since ${oldest}` : ""}${malformed ? " (invalid my_open_cards)" : ""}`,
@@ -8438,6 +8444,13 @@ function tail(frame2, withReply) {
 }
 var warnedSeat = (frame2) => typeof frame2.to_standing === "string" ? frame2.to_standing.replace(/^.*:/, "") : "";
 function directWordReply(frame2, origin2) {
+  if (frame2.provenance?.from_seat_kind === "service") {
+    const { realm: realm2, room: room2, entry, from, from_standing, message_seq } = obj(frame2.provenance.about);
+    if (!publicRealm(realm2)) return "";
+    if (room2 != null || entry != null)
+      return positiveSeq(room2) && positiveSeq(entry) ? T2().sourceEntry(realm2, room2, entry) : "";
+    return positiveSeq(message_seq) && seatKey(from) && seatKey(from) !== seatKey(frame2.from) && typeof from_standing === "string" && /^@\S+$/.test(from_standing) ? T2().sourceWord(realm2, from_standing, message_seq) : "";
+  }
   if (!isDirectWord({ ...frame2, origin: origin2 })) return "";
   const person = origin2 === "human";
   const f = frame2;
@@ -8644,6 +8657,8 @@ function userTag(user) {
 }
 function whoOf2(frame2, withPlace) {
   const p = frame2.provenance ?? {};
+  if (p.from_seat_kind === "service")
+    return T3().secretary(positiveSeq(frame2.karta_seq) ? frame2.karta_seq : void 0);
   const origin2 = frame2.origin ?? classifyOrigin(frame2);
   if (origin2 === "platform") return W2().whoPlatform();
   const sign = signOf(frame2);
@@ -13374,8 +13389,9 @@ function noteServerSecretary(place3, rawSecretary, fromHello = false) {
     S6.screenedBySeat.set(key3, { id: null });
   }
 }
+var secretaryAddress = (place3) => S6.screenedBySeat.get(seatKey2(place3))?.id ?? null;
 function isServerScreened(place3) {
-  if (place3) return Boolean(S6.screenedBySeat.get(seatKey2(place3))?.id);
+  if (place3) return Boolean(secretaryAddress(place3));
   for (const entry of S6.screenedBySeat.values()) {
     if (entry.id) return true;
   }
@@ -13393,7 +13409,6 @@ function extractEchoedSecretary(args, structured) {
   )?.secretary;
 }
 function settleSecretary(args, ok, structured, text11, rule) {
-  if (args.secretary === void 0) return false;
   if (ok) {
     const echoed = extractEchoedSecretary(args, structured);
     if (echoed !== void 0) noteServerSecretary(args, echoed);
@@ -29329,7 +29344,17 @@ function nameWarnedSeat(frame2, primary) {
 }
 function withSeatRealm(full, door, primary) {
   const seat2 = [primary, ...extraPlaces()].find((p) => p.door === door);
-  return full?.type === "message" && full.room && !full.realm && seat2 ? { ...full, realm: seat2.standing.realm } : full;
+  if (full?.type !== "message" || !seat2) return full;
+  if (full.room) return full.realm ? full : { ...full, realm: seat2.standing.realm };
+  const kind2 = full.provenance?.from_seat_kind;
+  if (kind2 === "service" || kind2 == null && seatKey(full.from) === secretaryAddress(seat2.standing)) {
+    return {
+      ...full,
+      karta_seq: Number(normKarta(seat2.standing.karta)),
+      provenance: { ...full.provenance, from_seat_kind: "service" }
+    };
+  }
+  return full;
 }
 function routeNamed(frame2, primary) {
   nameWarnedSeat(frame2, primary);

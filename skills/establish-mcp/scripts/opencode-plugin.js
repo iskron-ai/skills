@@ -447,7 +447,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.50.1";
+var VERSION = "8.50.2";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -674,6 +674,9 @@ function clockNotice(lang2, kind2, f) {
 }
 var FRAME_TEXT = {
   ru: {
+    secretary: (role2) => `Секретарь (служба)${role2 ? ` для роли #${role2}` : ""}`,
+    sourceEntry: (realm, room, entry) => `ответ: в графе ${realm} в деле №${room} на запись [${entry}]`,
+    sourceWord: (realm, author, message) => `ответ: в графе ${realm} месту ${author} на слово №${message}`,
     clockNotice: (kind2, facts) => clockNotice("ru", kind2, facts),
     cardRepeat: (n2) => `повтор карточки: ${n2 ?? "номер неизвестен"}`,
     openCards: (count, oldest, malformed = false, legacy = false) => `карточек ${legacy ? "" : "к тебе "}без ответа: ${count ?? "неизвестно"}${oldest ? `; старшая с ${oldest}` : ""}${malformed ? " (неверное my_open_cards)" : ""}`,
@@ -701,6 +704,9 @@ var FRAME_TEXT = {
     ].filter(Boolean).join(", ")}`
   },
   en: {
+    secretary: (role2) => `Secretary (service)${role2 ? ` for role #${role2}` : ""}`,
+    sourceEntry: (realm, room, entry) => `reply: in ${realm}, case №${room}, to entry [${entry}]`,
+    sourceWord: (realm, author, message) => `reply: in ${realm} to ${author} on message #${message}`,
     clockNotice: (kind2, facts) => clockNotice("en", kind2, facts),
     cardRepeat: (n2) => `card repeat: ${n2 ?? "number unknown"}`,
     openCards: (count, oldest, malformed = false, legacy = false) => `${legacy ? "unanswered cards" : "cards to you unanswered"}: ${count ?? "unknown"}${oldest ? `; oldest since ${oldest}` : ""}${malformed ? " (invalid my_open_cards)" : ""}`,
@@ -4073,6 +4079,13 @@ function tail(frame, withReply) {
 }
 var warnedSeat = (frame) => typeof frame.to_standing === "string" ? frame.to_standing.replace(/^.*:/, "") : "";
 function directWordReply(frame, origin2) {
+  if (frame.provenance?.from_seat_kind === "service") {
+    const { realm, room, entry, from, from_standing, message_seq } = obj(frame.provenance.about);
+    if (!publicRealm(realm)) return "";
+    if (room != null || entry != null)
+      return positiveSeq(room) && positiveSeq(entry) ? T().sourceEntry(realm, room, entry) : "";
+    return positiveSeq(message_seq) && seatKey(from) && seatKey(from) !== seatKey(frame.from) && typeof from_standing === "string" && /^@\S+$/.test(from_standing) ? T().sourceWord(realm, from_standing, message_seq) : "";
+  }
   if (!isDirectWord({ ...frame, origin: origin2 })) return "";
   const person = origin2 === "human";
   const f = frame;
@@ -4463,6 +4476,8 @@ function userTag(user) {
 }
 function whoOf2(frame, withPlace) {
   const p = frame.provenance ?? {};
+  if (p.from_seat_kind === "service")
+    return T2().secretary(positiveSeq(frame.karta_seq) ? frame.karta_seq : void 0);
   const origin2 = frame.origin ?? classifyOrigin(frame);
   if (origin2 === "platform") return W3().whoPlatform();
   const sign = signOf(frame);
@@ -11124,8 +11139,9 @@ function noteServerSecretary(place, rawSecretary, fromHello = false) {
     S6.screenedBySeat.set(key3, { id: null });
   }
 }
+var secretaryAddress = (place) => S6.screenedBySeat.get(seatKey2(place))?.id ?? null;
 function isServerScreened(place) {
-  if (place) return Boolean(S6.screenedBySeat.get(seatKey2(place))?.id);
+  if (place) return Boolean(secretaryAddress(place));
   for (const entry of S6.screenedBySeat.values()) {
     if (entry.id) return true;
   }
@@ -15585,7 +15601,17 @@ function nameWarnedSeat(frame, primary) {
 }
 function withSeatRealm(full, door, primary) {
   const seat2 = [primary, ...extraPlaces()].find((p) => p.door === door);
-  return full?.type === "message" && full.room && !full.realm && seat2 ? { ...full, realm: seat2.standing.realm } : full;
+  if (full?.type !== "message" || !seat2) return full;
+  if (full.room) return full.realm ? full : { ...full, realm: seat2.standing.realm };
+  const kind2 = full.provenance?.from_seat_kind;
+  if (kind2 === "service" || kind2 == null && seatKey(full.from) === secretaryAddress(seat2.standing)) {
+    return {
+      ...full,
+      karta_seq: Number(normKarta(seat2.standing.karta)),
+      provenance: { ...full.provenance, from_seat_kind: "service" }
+    };
+  }
+  return full;
 }
 function routeNamed(frame, primary) {
   nameWarnedSeat(frame, primary);
