@@ -408,7 +408,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2].map(mediated);
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.50.1";
+var VERSION = "8.50.2";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {
@@ -455,6 +455,9 @@ function clockNotice(lang2, kind, f) {
 }
 var FRAME_TEXT = {
   ru: {
+    secretary: (role2) => `Секретарь (служба)${role2 ? ` для роли #${role2}` : ""}`,
+    sourceEntry: (realm, room, entry) => `ответ: в графе ${realm} в деле №${room} на запись [${entry}]`,
+    sourceWord: (realm, author, message) => `ответ: в графе ${realm} месту ${author} на слово №${message}`,
     clockNotice: (kind, facts) => clockNotice("ru", kind, facts),
     cardRepeat: (n) => `повтор карточки: ${n ?? "номер неизвестен"}`,
     openCards: (count, oldest, malformed = false, legacy = false) => `карточек ${legacy ? "" : "к тебе "}без ответа: ${count ?? "неизвестно"}${oldest ? `; старшая с ${oldest}` : ""}${malformed ? " (неверное my_open_cards)" : ""}`,
@@ -482,6 +485,9 @@ var FRAME_TEXT = {
     ].filter(Boolean).join(", ")}`
   },
   en: {
+    secretary: (role2) => `Secretary (service)${role2 ? ` for role #${role2}` : ""}`,
+    sourceEntry: (realm, room, entry) => `reply: in ${realm}, case №${room}, to entry [${entry}]`,
+    sourceWord: (realm, author, message) => `reply: in ${realm} to ${author} on message #${message}`,
     clockNotice: (kind, facts) => clockNotice("en", kind, facts),
     cardRepeat: (n) => `card repeat: ${n ?? "number unknown"}`,
     openCards: (count, oldest, malformed = false, legacy = false) => `${legacy ? "unanswered cards" : "cards to you unanswered"}: ${count ?? "unknown"}${oldest ? `; oldest since ${oldest}` : ""}${malformed ? " (invalid my_open_cards)" : ""}`,
