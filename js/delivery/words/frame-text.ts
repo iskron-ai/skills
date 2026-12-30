@@ -110,6 +110,9 @@ function clockNotice(
 }
 
 export interface FrameTextWords {
+  secretary: (role?: number) => string;
+  sourceEntry: (realm: string, room: number, entry: number) => string;
+  sourceWord: (realm: string, author: string, message: number) => string;
   clockNotice: (kind: "card_unanswered" | "line_due", facts: ClockNoticeFacts) => string;
   cardRepeat: (n: number | null) => string;
   openCards: (
@@ -172,6 +175,11 @@ export interface FrameTextWords {
 
 export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
   ru: {
+    secretary: (role) => `Секретарь (служба)${role ? ` для роли #${role}` : ""}`,
+    sourceEntry: (realm, room, entry) =>
+      `ответ: в графе ${realm} в деле №${room} на запись [${entry}]`,
+    sourceWord: (realm, author, message) =>
+      `ответ: в графе ${realm} месту ${author} на слово №${message}`,
     clockNotice: (kind, facts) => clockNotice("ru", kind, facts),
     cardRepeat: (n) => `повтор карточки: ${n ?? "номер неизвестен"}`,
     openCards: (count, oldest, malformed = false, legacy = false) =>
@@ -205,6 +213,10 @@ export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
         .join(", ")}`,
   },
   en: {
+    secretary: (role) => `Secretary (service)${role ? ` for role #${role}` : ""}`,
+    sourceEntry: (realm, room, entry) => `reply: in ${realm}, case №${room}, to entry [${entry}]`,
+    sourceWord: (realm, author, message) =>
+      `reply: in ${realm} to ${author} on message #${message}`,
     clockNotice: (kind, facts) => clockNotice("en", kind, facts),
     cardRepeat: (n) => `card repeat: ${n ?? "number unknown"}`,
     openCards: (count, oldest, malformed = false, legacy = false) =>
