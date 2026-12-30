@@ -126,7 +126,7 @@ var STAND_LINE_RE = new RegExp(
   `^\\[${STAND_TOOL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\] `,
   "m"
 );
-var STANDING_REF_RE = /^standing_id:\s*([^\s]+)\s+holder_gen:\s*([0-9a-f]{16})\s*$/m;
+var STANDING_REF_RE = /^standing:\s*(r[1-9]\d*\/s[1-9]\d*)\s+hook_generation:\s*([0-9a-f]{16})\s*$/m;
 var MAX_STANDING_REFS = 8;
 var MAX_PENDING_STEPS = 16;
 var zero = () => ({ input: 0, output: 0, cache_read: 0, cache_write: 0 });
@@ -1383,7 +1383,7 @@ function sendHook(socketPath, cwd, build, req, timeoutMs) {
 }
 
 // js/delivery/version.ts
-var VERSION = "8.49.0";
+var VERSION = "8.50.0";
 
 // js/cli/agy-hook.ts
 var SOCKET_TIMEOUT_MS = Number(process.env[envName("AGY_HOOK_TIMEOUT_MS")]) || 300;
