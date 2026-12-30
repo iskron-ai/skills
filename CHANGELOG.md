@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.50.0](https://github.com/iskron-ai/skills/compare/v8.49.0...v8.50.0) (2026-12-30)
+
+
+### Features
+
+* **bridge:** публичные адреса мест, дел и запусков вместо внутренних ключей ([#1229](https://github.com/iskron-ai/skills/issues/1229)) ([2c43fc4](https://github.com/iskron-ai/skills/commit/2c43fc4decb0efd7b52513766151c43eab1c6aeb))
+
 ## [8.49.0](https://github.com/iskron-ai/skills/compare/v8.48.1...v8.49.0) (2026-12-29)
 
 
