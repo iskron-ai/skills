@@ -14,10 +14,10 @@ interface PlanPart {
   /** UTF-16 interval [start, end) of the line in what, its closing LF inside. */
   start: number;
   end: number;
-  /** Lines of why. */
-  goal: number[];
-  /** Lines of provenance. */
-  basis: number[];
+  /** The line of why, or -1 for none. */
+  goal: number;
+  /** The line of provenance, or -1 for none. */
+  basis: number;
   /** Lines of what. */
   depends_on: number[];
   directions: number[];
@@ -56,14 +56,21 @@ function tripleSum(fields: string[]): number {
 
 class Fault extends Error {}
 
-/** Indexes into a field of `lines` lines, each once; `min` — how many there must be. */
-function indexes(v: unknown, lines: number, min = 0): number[] {
+const inside = (i: unknown, lines: number): i is number =>
+  typeof i === "number" && Number.isInteger(i) && i >= 0 && i < lines;
+
+/** Indexes into a field of `lines` lines, each once. */
+function indexes(v: unknown, lines: number): number[] {
   if (!Array.isArray(v)) throw new Fault();
   const out = [...new Set(v as unknown[])];
-  const inside = (i: unknown): i is number =>
-    typeof i === "number" && Number.isInteger(i) && i >= 0 && i < lines;
-  if (out.length < min || !out.every(inside)) throw new Fault();
-  return out;
+  if (!out.every((i) => inside(i, lines))) throw new Fault();
+  return out as number[];
+}
+
+/** One index into a field of `lines` lines; -1 — none (graph @nks/nks-dev, #15813 v6). */
+function index(v: unknown, lines: number): number {
+  if (v !== -1 && !inside(v, lines)) throw new Fault();
+  return v as number;
 }
 
 /** Whether every part can be settled after those it depends on. */
@@ -99,8 +106,8 @@ export function planHintOf(text: string, triple: Triple): PlanHint | null {
       return {
         start,
         end: at,
-        goal: indexes(p.goal, lines.why.length, 1),
-        basis: indexes(p.basis, lines.provenance.length, 1),
+        goal: index(p.goal, lines.why.length),
+        basis: index(p.basis, lines.provenance.length),
         depends_on: indexes(p.depends_on, lines.what.length),
         directions: indexes(p.directions, lines.what.length),
       };
