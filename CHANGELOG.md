@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.52.0](https://github.com/iskron-ai/skills/compare/v8.51.0...v8.52.0) (2026-12-31)
+
+
+### Features
+
+* **bridge:** планировщик Оракула в OpenCode, Codex, dsh и pi, подписка по поставщику ([#15832](https://github.com/iskron-ai/skills/issues/15832)) ([#1244](https://github.com/iskron-ai/skills/issues/1244)) ([f7255cc](https://github.com/iskron-ai/skills/commit/f7255cc99bde88ad7e444cf54126e569ba7fcc2a))
+
+
+### Bug Fixes
+
+* **bridge:** планировщик ждёт настроек OpenCode после простоя и не теряет слово о подписке ([#15840](https://github.com/iskron-ai/skills/issues/15840)) ([#1246](https://github.com/iskron-ai/skills/issues/1246)) ([c09573f](https://github.com/iskron-ai/skills/commit/c09573fd36342dfd46417373855d2e8cb1b5f6cf))
+
 ## [8.51.0](https://github.com/iskron-ai/skills/compare/v8.50.2...v8.51.0) (2026-12-31)
 
 
