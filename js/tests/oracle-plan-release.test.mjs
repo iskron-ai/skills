@@ -38,7 +38,10 @@ test("the release build plans by the harness alone, with no model client", async
   for (const f of own)
     assert.doesNotMatch(
       readFileSync(join(dir, f), "utf8"),
-      /\bfetch\(|node:https?|shared\/http|api\/models|oracle-router|orchestra/,
+      // OpenCode's own service on loopback is a harness too (#15840); no other file takes the network.
+      f === "oracle-plan-opencode.ts"
+        ? /\bfetch\(|node:https?|api\/models|api\/credential|oracle-router|orchestra/
+        : /\bfetch\(|node:https?|shared\/http|api\/models|oracle-router|orchestra/,
       f,
     );
   const r = await rig(t, { file });

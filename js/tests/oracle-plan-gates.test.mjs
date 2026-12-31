@@ -31,10 +31,11 @@ test("consent is per graph, harness, model and server, and is read anew for ever
   await shut(r, "revoked");
   for (const over of [
     { realm: "@acme/other" },
-    { harness: "codex" },
+    { runs: [] },
+    { runs: [{ harness: "agy", model: "sonnet" }] },
+    { runs: [{ harness: "claude", model: "" }] },
+    { runs: [{ harness: "claude", model: "--dangerously-skip-permissions" }] },
     { server: "http://127.0.0.1:1/mcp" },
-    { model: "" },
-    { model: "--dangerously-skip-permissions" },
     { version: 2 },
   ]) {
     r.consent(over);
@@ -43,13 +44,21 @@ test("consent is per graph, harness, model and server, and is read anew for ever
   r.consent();
   await r.ask();
   assert.equal(r.launches().length, 2, "granted again");
+  r.consent({ runs: undefined, harness: "claude", model: "sonnet" });
+  await r.ask();
+  assert.equal(r.launches().length, 3, "the row 8.51.0 wrote is still the person's word");
 });
 
 test("without the subscription's own attestation nothing is launched", async (t) => {
   const r = await opened(t);
   rmSync(r.attestFile);
   await shut(r, "not attested");
-  for (const over of [{ mode: "api" }, { harness: "codex" }]) {
+  for (const over of [
+    { mode: "api" },
+    { provider: "openai" },
+    { routes: ["anthropic api_key https://elsewhere.example"] },
+    { routes: undefined },
+  ]) {
     r.attest(over);
     await shut(r, JSON.stringify(over));
   }
@@ -96,7 +105,7 @@ test("the launch is isolated: empty cwd, bare environment, no tools, no session,
   // __CF_USER_TEXT_ENCODING is macOS's own addition to every process.
   const env = Object.keys(run.env).filter((k) => k !== "__CF_USER_TEXT_ENCODING");
   assert.deepEqual(
-    env.filter((k) => !["PATH", "LANG", "HOME"].includes(k)),
+    env.filter((k) => !["PATH", "LANG", "HOME"].includes(k) && !/^(https?|all|no)_proxy$/i.test(k)),
     [],
   );
   assert.match(run.env.HOME, /scratch/);
@@ -113,7 +122,7 @@ test("the launch is isolated: empty cwd, bare environment, no tools, no session,
     false,
     "no text in argv",
   );
-  const record = JSON.parse(run.stdin);
+  const record = JSON.parse(run.stdin.trim().split("\n").at(-1));
   assert.deepEqual(Object.keys(record).sort(), ["limits", "provenance", "what", "why"]);
   assert.equal(record.what.join("\n"), TRIPLE.text);
 });
@@ -121,7 +130,7 @@ test("the launch is isolated: empty cwd, bare environment, no tools, no session,
 test("an agent's shell on pipes cannot grant or attest; withdrawing stays open to it", async (t) => {
   const r = await opened(t);
   // The old bypass variable, set by the agent itself, opens nothing.
-  const env = { ...process.env, ISKRON_ORACLE_PLAN: "1" };
+  const env = { ...r.env, ISKRON_ORACLE_PLAN: "1" };
   const cli = (...args) =>
     execFileSync(NODE, [FILE, "oracle-plan", ...args, "--auth-dir", r.auth, "--server", r.url], {
       encoding: "utf8",
@@ -129,11 +138,14 @@ test("an agent's shell on pipes cannot grant or attest; withdrawing stays open t
       stdio: ["pipe", "pipe", "pipe"],
     });
   cli("revoke", GRAPH);
-  cli("unattest");
+  cli("unattest", "anthropic");
   assert.equal(existsSync(r.consentFile()), false);
   assert.equal(existsSync(r.attestFile), false);
-  assert.throws(() => cli("allow", GRAPH, "--model", "sonnet"), "allow on pipes");
-  assert.throws(() => cli("attest"), "attest on pipes");
+  assert.throws(
+    () => cli("allow", GRAPH, "--harness", "claude", "--model", "sonnet"),
+    "allow on pipes",
+  );
+  assert.throws(() => cli("attest", "anthropic"), "attest on pipes");
   assert.equal(existsSync(r.consentFile()), false, "no consent file written");
   assert.equal(existsSync(r.attestFile), false, "no attestation file written");
 });
@@ -141,7 +153,7 @@ test("an agent's shell on pipes cannot grant or attest; withdrawing stays open t
 test("the command grants, attests and revokes the same files", async (t) => {
   const r = await opened(t);
   const argv = (args) => [FILE, "oracle-plan", ...args, "--auth-dir", r.auth, "--server", r.url];
-  const cli = (...args) => execFileSync(NODE, argv(args), { encoding: "utf8" });
+  const cli = (...args) => execFileSync(NODE, argv(args), { encoding: "utf8", env: r.env });
   // Typed at a terminal: the command runs under a pseudo-terminal, no variable stands in for it.
   const typed = (...args) => {
     const line = [NODE, ...argv(args)].map((a) => `'${a}'`).join(" ");
@@ -149,29 +161,38 @@ test("the command grants, attests and revokes the same files", async (t) => {
       process.platform === "darwin"
         ? ["-q", "/dev/null", NODE, ...argv(args)]
         : ["-qec", line, "/dev/null"];
-    return spawnSync("script", script, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    return spawnSync("script", script, {
+      encoding: "utf8",
+      env: r.env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   };
   const probe = spawnSync("script", ["-V"], { encoding: "utf8" });
   if (probe.error) return t.skip("no `script` to give a pseudo-terminal");
   cli("revoke", GRAPH);
   assert.equal(existsSync(r.consentFile()), false);
   await shut(r, "revoked by the command");
-  cli("unattest");
+  cli("unattest", "anthropic");
   assert.equal(existsSync(r.attestFile), false);
-  const given = typed("allow", GRAPH, "--model", "sonnet");
+  const given = typed("allow", GRAPH, "--harness", "claude", "--model", "sonnet");
   assert.ok(existsSync(r.consentFile()), `granted at a terminal: ${given.stdout}${given.stderr}`);
   await shut(r, "consent alone");
-  typed("attest");
+  const word = typed("attest", "anthropic");
+  assert.match(word.stdout, /anthropic api_key default/, "the person sees what the word covers");
   assert.ok(existsSync(r.attestFile), "attested at a terminal");
   assert.equal(statSync(r.consentFile()).mode & 0o077, 0, "readable by its owner alone");
   assert.match(cli("status"), /@acme\/project/);
+  assert.match(cli("status"), /last: .*not planned — claude: subscription not confirmed/);
   await r.ask();
+  assert.match(cli("status"), /last: .* claude — made/);
   assert.equal(r.launches().length, 2);
   rmSync(r.consentFile());
   for (const args of [
-    ["allow", "r5", "--model", "sonnet"],
-    ["allow", GRAPH],
-    ["allow", "@acme/mind", "--model", "sonnet"],
+    ["allow", "r5", "--harness", "claude", "--model", "sonnet"],
+    ["allow", GRAPH, "--harness", "claude"],
+    ["allow", GRAPH, "--model", "sonnet"],
+    ["allow", GRAPH, "--harness", "dsh", "--model", "sonnet"],
+    ["allow", "@acme/mind", "--harness", "claude", "--model", "sonnet"],
   ]) {
     assert.notEqual(typed(...args).status, 0, `${args.join(" ")}: refused by the command`);
     assert.equal(existsSync(r.consentFile()), false, args.join(" "));
