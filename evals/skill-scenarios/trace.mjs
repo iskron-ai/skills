@@ -64,7 +64,8 @@ const short = (v, n = 400) => {
 /** Разговор: слово человека, слова делателя, обращения к Оракулу целиком, прочие ходы — строкой. */
 export function talkPacket({ events, calls, people }) {
   const all = [
-    ...events.map((e) => ({ t: e.t, md: e.kind === "word" ? `### Человек\n${quote(e.text)}` : e.kind === "text" ? `### Делатель\n${e.text}` : `- ход: ${e.tool} ${short(e.input)}${e.status === "error" ? " — отказ" : ""}` })),
+    // Тулы графа печатает журнал моста — с аргументами и ответом; из сессии они были бы повтором.
+    ...events.filter((e) => !(e.kind === "tool" && /^iskron_/.test(e.tool ?? ""))).map((e) => ({ t: e.t, md: e.kind === "word" ? `### Человек\n${quote(e.text)}` : e.kind === "text" ? `### Делатель\n${e.text}` : `- ход: ${e.tool} ${short(e.input)}${e.status === "error" ? " — отказ" : ""}` })),
     ...calls.filter((c) => !c.service).map((c) => ({
       t: c.t,
       md: c.tool === "iskron_oracle" ? `### Обращение к Оракулу\n**Намерение:** ${c.args.intention ?? ""}\n\n**С чем пришёл:** ${c.args.text ?? ""}\n\n**Откуда знает:** ${c.args.provenance ?? ""}\n\n**Ответ${c.error ? " (ошибка)" : ""}** (${c.done ? Math.round((Date.parse(c.done) - Date.parse(c.t)) / 1000) + " с" : "ответа нет"}):\n${quote(c.answer)}`

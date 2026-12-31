@@ -8,6 +8,13 @@ export function replyFor(replies, used, question) {
   return hit ?? null;
 }
 
+/**
+ * Вопросы, заданные человеку вслух: предложения со знаком вопроса в конце последнего слова делателя.
+ * Реплику выбирают по ним, а не по всему ответу: иначе роль ответит на то, о чём её не спрашивали.
+ */
+export const askedAloud = (text) =>
+  (text.split("\n").filter((l) => l.trim()).slice(-12).join("\n").match(/[^.!?\n]*\?/g) ?? []).join(" ").trim();
+
 const field = (line, name) => line.match(new RegExp(` · ${name}=(.*?)(?= · [a-z_]+[ =—]| · \\[\\d+\\]| · @|$)`))?.[1]?.trim();
 
 /** Открытые карточки роли с её доски: `lens="board" focus=#роль`, строки «№N · ask = …». */
@@ -40,8 +47,12 @@ export function answerPayload(ask, reply) {
 /** Место роли на своём мосту: слышит дела прогона и отвечает в них между ходами делателя. */
 export async function seat(bridge, { realm, karta, name, replies, log }) {
   const call = (args) => bridge.call("iskron_case", { realm, ...args });
-  const stood = await bridge.call("iskron_stand", { realm, karta: `#${karta}`, name });
-  if (stood.error) throw new Error(`место роли ${name} не занято: ${stood.text.slice(0, 300)}`);
+  const stand = async (b) => {
+    const stood = await b.call("iskron_stand", { realm, karta: `#${karta}`, name });
+    if (stood.error) throw new Error(`место роли ${name} не занято: ${stood.text.slice(0, 300)}`);
+  };
+  await stand(bridge);
+  bridge.onReopen?.(stand);
   const used = new Set();
   const spoken = new Map();
   const say = (room, question, text) => log.push({ t: new Date().toISOString(), who: name, room, question, text });

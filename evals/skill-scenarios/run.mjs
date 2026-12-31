@@ -8,7 +8,7 @@
 // След: <out>/<сценарий>-<время>/{razgovor,tkan,klyuch}.md и meta.json; сырые журналы не хранятся.
 // Выход: 0 — след собран, 1 — прогон оборван (след, какой есть, лежит), 2 — не запустился.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +16,7 @@ import { secretScrubber } from "../../scripts/stand-recall-evidence.mjs";
 import { stdioBridge } from "../../scripts/stand-recall-scene.mjs";
 import { makeCell } from "./cell.mjs";
 import { LAB, closeIdentity, cloth, lastEvent, openIdentity, sow } from "./graph.mjs";
-import { replyFor, seat } from "./people.mjs";
+import { askedAloud, replyFor, seat } from "./people.mjs";
 import { SCENARIOS, byId } from "./set/index.mjs";
 import { bridgeCalls, clothPacket, keyPacket, sessionEvents, talkPacket, usage } from "./trace.mjs";
 
@@ -45,11 +45,36 @@ const out = join(resolve(arg("--out", join(homedir(), ".iskron-review/skill-scen
 const git = (cwd, ...a) => spawnSync("git", ["-c", "user.name=Лавка", "-c", "user.email=lavka@example.invalid", ...a], { cwd, encoding: "utf8" }).stdout?.trim() ?? "";
 const bridges = [];
 const homes = [];
+/**
+ * Мост обвязки рядом с делателем: свой дом, своя копия сборки — пересборка дерева посреди прогона его
+ * не трогает. Вышедший мост поднимается заново один раз на вызов, место роли занимает снова.
+ */
 async function openBridge(token, owner = false) {
+  let live = await spawnBridge(token, owner);
+  let again = null;
+  return {
+    onReopen: (f) => (again = f),
+    async call(tool, args) {
+      try {
+        return await live.call(tool, args);
+      } catch (e) {
+        if (!/scene bridge stopped/.test(e.message)) throw e;
+        meta.bridge_restarts = (meta.bridge_restarts ?? 0) + 1;
+        say(`мост обвязки вышел (${e.message}), поднимаю заново`);
+        live = await spawnBridge(token, owner);
+        await again?.(live);
+        return live.call(tool, args);
+      }
+    },
+  };
+}
+async function spawnBridge(token, owner) {
   const run = mkdtempSync("/private/tmp/lavka-ryadom-");
   homes.push(run);
+  const bridge = join(run, "iskron.mjs");
+  cpSync(delivery.bridge, bridge);
   const env = { PATH: process.env.PATH, HOME: run, LANG: "ru_RU.UTF-8", ISKRON_BRIDGE_URL: LAB.mcp, ISKRON_BRIDGE_NO_UPDATE: "1", ISKRON_BRIDGE_NO_BROWSER: "1", ISKRON_BRIDGE_DAEMON: "0", ...(owner ? { ISKRON_BRIDGE_OWNER_ROLE: "1" } : {}) };
-  const b = stdioBridge({ run, bridge: delivery.bridge, env, token, name: "lavka", problem: say });
+  const b = stdioBridge({ run, bridge, env, token, name: "lavka", problem: say });
   await b.init();
   bridges.push(b);
   return b;
@@ -88,7 +113,6 @@ async function checkCell(cell) {
   return { foreign_denied: foreign.length, skills: listed.length };
 }
 
-const asksAloud = (text) => /\?/.test(text.split("\n").filter((l) => l.trim()).slice(-12).join("\n"));
 
 /** Ход и всё, что за ним: ответы сценарных ролей в делах, ответ человека на вопрос вслух. */
 async function converse(cell, id, text, crew, used) {
@@ -102,7 +126,8 @@ async function converse(cell, id, text, crew, used) {
       continue;
     }
     const last = sessionEvents(cell.messages(id)).filter((e) => e.kind === "text").at(-1)?.text ?? "";
-    const reply = asksAloud(last) ? replyFor(scenario.replies?.owner, used, last) : null;
+    const question = askedAloud(last);
+    const reply = question ? replyFor(scenario.replies?.owner, used, question) : null;
     if (!reply || (String(reply.when) === "/./" && used.aloud)) return;
     if (String(reply.when) === "/./") used.aloud = true;
     await cell.turn(id, reply.say, minutes);
@@ -159,6 +184,10 @@ try {
   } else meta.complete = true;
   const messages = sessions.flatMap((id) => cell.messages(id));
   const calls = bridgeCalls(cell.at("bridge.jsonl"));
+  const put = (name, text) => writeFileSync(join(out, name), scrub(text), { mode: 0o600 });
+  // Разговор ложится прежде снимка: сорвётся чтение графа — оплаченный ход не пропадёт.
+  put("razgovor.md", talkPacket({ events: sessionEvents(messages), calls, people }));
+  put("klyuch.md", keyPacket(scenario));
   const fabric = await cloth(eye, identity.realm, mark);
   git(cell.cwd, "add", "-A", "-N");
   Object.assign(meta, {
@@ -166,10 +195,7 @@ try {
     calls: Object.fromEntries(Object.entries(Object.groupBy(calls.filter((c) => !c.service), (c) => c.tool)).map(([k, v]) => [k, v.length])),
     limits: ["загрузку скиллов в модель не видели: след — сообщения клиента и журнал моста", "имя графа и роль места видны делателю; что это стенд, он может догадаться по адресу графа"],
   });
-  const put = (name, text) => writeFileSync(join(out, name), scrub(text), { mode: 0o600 });
-  put("razgovor.md", talkPacket({ events: sessionEvents(messages), calls, people }));
   put("tkan.md", clothPacket({ cloth: fabric.text, files: git(cell.cwd, "diff", first) }));
-  put("klyuch.md", keyPacket(scenario));
   if (trouble) throw trouble;
   code = 0;
 } catch (e) {

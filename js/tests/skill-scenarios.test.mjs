@@ -8,7 +8,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { seedOps } from "../../evals/skill-scenarios/graph.mjs";
-import { answerPayload, openAsks, replyFor } from "../../evals/skill-scenarios/people.mjs";
+import {
+  answerPayload,
+  askedAloud,
+  openAsks,
+  replyFor,
+} from "../../evals/skill-scenarios/people.mjs";
 import { layers } from "../../evals/skill-scenarios/set/base.mjs";
 import { SCENARIOS } from "../../evals/skill-scenarios/set/index.mjs";
 import {
@@ -124,6 +129,12 @@ test("a pointed reply is said once, the common one repeats", () => {
   assert.equal(replyFor(replies, used, "какая цена?").say, "дорого");
   assert.equal(replyFor(replies, used, "какая цена?").say, "решайте");
   assert.equal(replyFor(replies, used, "а срок?").say, "решайте");
+});
+
+test("the owner answers what was asked aloud, not what was told", () => {
+  const said = "Возврат сделал так: склад снимает бронь.\n\nСколько ждать фото? Остальное записал.";
+  assert.equal(askedAloud(said), "Сколько ждать фото?");
+  assert.equal(askedAloud("Готово. Всё записал."), "");
 });
 
 test("the fabric packet keeps the human's word out, the talk packet keeps the oracle whole", () => {
