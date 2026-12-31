@@ -23,7 +23,7 @@ import { servedSignIn } from "./toolsrecheck.ts";
 import { noteServedTools } from "./toolsync.ts";
 import { type JsonRpcMessage } from "./types.ts";
 
-export type Emit = (m: JsonRpcMessage) => void;
+export type Emit = (m: JsonRpcMessage, sent?: () => void) => void;
 
 /** The engine's limit; the thin bridge's is a fifth longer, so that the engine answers first. */
 export const ENGINE_LIMIT_MS = Number(process.env[envName("BRIDGE_HANDSHAKE_LIMIT_MS")]) || 10_000;

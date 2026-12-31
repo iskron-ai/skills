@@ -376,6 +376,7 @@ function deliverTo(d: Door, raw: string, frame: Frame | null, full: Frame | null
   if (giveOut(d, full, resume, [raw])) return; // stop heard, seat gone, gate closed (ordergate.ts)
   if (!d.approveGraph(raw, full) || redundantCopy(full, d)) return; // a graph event offered or given (fanout.ts)
   if (unknownType(full) || countedBefore(full, d)) return; // addressing marked; a record counted before goes to no one
+  if (full && d.previews.shown(full)) return;
   // A repeat of a delivered frame (same id, re-sent after the place returned) is broadcast to no one; clients mark delivered frames themselves, in the file.
   const again = isDelivered(id ? [id] : [], d.seen, seenPath);
   if (!again && full?.type === "message" && noteProviderInvite(full, resume)) return;

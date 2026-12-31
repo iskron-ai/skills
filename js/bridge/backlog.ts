@@ -11,6 +11,7 @@ import { words } from "../shared/lang.ts";
 import { isLifeCheck, type Marks, splitBatch } from "../shared/seen.ts";
 import { batchBodyText } from "../shared/stalebatch.ts";
 import { logBatch } from "./batchlog.ts";
+import type { CasePreviews } from "./case-preview.ts";
 import { type ChannelEvent } from "./door.ts";
 
 /** The accumulation window; the variable is a seam for probes, not a human's knob. */
@@ -33,8 +34,10 @@ export class Backlog {
   private readonly has: Marks;
   /** The seat's key, for the journal line of the batch (batchlog.ts). */
   private readonly seat: () => string;
-  constructor(has: Marks, seat: () => string = () => "") {
+  private readonly previews?: CasePreviews;
+  constructor(has: Marks, seat: () => string = () => "", previews?: CasePreviews) {
     this.has = has;
+    this.previews = previews;
     this.seat = seat;
   }
 
@@ -81,7 +84,7 @@ export class Backlog {
 
   private close(): void {
     this.timer = null;
-    const all = this.all.splice(0);
+    const all = this.all.splice(0).filter((f) => !this.previews?.shown(f));
     // Each event once, as text or count (seen.ts splitBatch); keys are the batch's marks.
     const { shown, kept, keys } = splitBatch(all, BACKLOG_KEEP, this.has);
     const got = shown.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));

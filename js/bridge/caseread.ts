@@ -4,8 +4,10 @@
 // frames past `since` whose number the reply names: a page that did not reach them leaves them.
 import { tool } from "../delivery/index.ts";
 import { type Frame } from "../shared/channel.ts";
+import { OPENCODE_CLIENT } from "../shared/clients.ts";
 import { obj, str } from "../shared/room-fields.ts";
 import { deliveryKeys, noteSeen } from "../shared/seen.ts";
+import { harnessName } from "./client.ts";
 import { structuredOf } from "./fields.ts";
 import { doors } from "./hold.ts";
 import { overLineLimit } from "./linelimit.ts";
@@ -54,6 +56,11 @@ export function noteCaseRead(name: unknown, args: unknown, reply: JsonRpcMessage
   if (name !== tool("case") || reply.error || reply.result?.isError) return;
   if (overLineLimit(reply)) return;
   const a = obj(args);
+  if (a.action === "read" && a.view == null && harnessName() === OPENCODE_CLIENT) {
+    const text = replyText(reply);
+    for (const d of doors()) d.previews.remember(a.realm, roomNo(a.room), text);
+    return;
+  }
   if (a.action !== "history" || a.view != null) return;
   const room = roomNo(a.room);
   const since = Number(str(a.since)) || 0;

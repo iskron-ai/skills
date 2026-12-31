@@ -3,6 +3,7 @@
 // background work its runtime's end cut short.
 import type { NarrowBriefMode } from "../delivery/index.ts";
 import { ORCHESTRA } from "../delivery/index.ts";
+import { BB_ENTRY } from "../delivery/words/bb-entry.ts";
 import { ORCHESTRA_AUTO } from "../delivery/words/orchestra-auto.ts";
 import { words } from "../shared/lang.ts";
 import { seatWordsOf } from "./dshparkend.ts";
@@ -68,8 +69,14 @@ export const wakeName = (k: Wake): string =>
             ? "due"
             : "background_cut";
 
-export function wakeBrief(k: Wake, room: string, narrow?: NarrowBriefMode): string {
+export function wakeBrief(
+  k: Wake,
+  room: string,
+  narrow?: NarrowBriefMode,
+  notified = false,
+): string {
   const w = words(ORCHESTRA);
+  if (notified && k.entry !== null) return words(BB_ENTRY)(room, k.entry, narrow);
   if (k.entry !== null) return w.dshContinue(room, k.entry, narrow);
   if (k.child && !k.seat) return w.childContinue(room, k.child.room, k.child.entry, narrow);
   if (k.seat > 0) return w.dshContinueSeat(room, k.seat, narrow);

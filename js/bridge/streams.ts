@@ -91,7 +91,7 @@ export function observeReply(id: JsonRpcMessage["id"], fn?: (reply?: JsonRpcMess
     }
   };
 }
-export function emit(msg: JsonRpcMessage): void {
+export function emit(msg: JsonRpcMessage, sent?: () => void): void {
   if (msg.id != null && !msg.method) {
     const fn = replies.get(msg.id);
     if (fn) {
@@ -106,7 +106,7 @@ export function emit(msg: JsonRpcMessage): void {
   // The harness's own stdout keeps to its line limit; a daemon session's stream goes to
   // the thin bridge, which keeps to it there (linelimit.ts).
   const line = s === process.stdout ? harnessLine(msg, log) : JSON.stringify(msg) + "\n";
-  if (line) writeTo(s, line);
+  if (line && writeTo(s, line)) sent?.();
 }
 
 // Writing to a pipe is asynchronous, and process.exit does not wait: an answer

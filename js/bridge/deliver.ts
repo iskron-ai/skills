@@ -367,8 +367,8 @@ async function deliverOne(
         await noteReply(msg, held);
         const reply = absorbCloseReply(msg, absorbRevokeReply(msg, absorbChannelReply(msg, held)));
         const shown = forHarness(withNotice(takeHints(reply, wakeTakesHints()))); // hints: for the bridge, or the text
-        noteCaseRead(msg.params?.name, msg.params?.arguments, shown); // as the harness gets it (#11594)
-        emit(withPulse(msg, await withWaiting(msg, shown)));
+        const finalReply = withPulse(msg, await withWaiting(msg, shown));
+        emit(finalReply, () => noteCaseRead(msg.params?.name, msg.params?.arguments, finalReply));
       }
       endTaking?.();
       return;

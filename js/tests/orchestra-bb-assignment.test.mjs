@@ -60,6 +60,10 @@ test("bb: taken assignment before progress sleeps and wakes the same seat once",
   const tells = o.calls("thread tell");
   assert.equal(tells.length, 1);
   assert.equal(tells[0].id, thread);
+  assert.match(
+    tells[0].msg,
+    /(?:уведомлен|notification).*\[6\].*(?:если|if).*(?:истори|history)/iu,
+  );
   const next = await waitFor(() => seats()[1], "continued seat");
   const name = seat.seatName.replace(/^.*:/, "");
   assert.ok(String(next.resumed).startsWith(`${name}--931--`), JSON.stringify(next));
