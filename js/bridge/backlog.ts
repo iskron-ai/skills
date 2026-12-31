@@ -84,7 +84,7 @@ export class Backlog {
 
   private close(): void {
     this.timer = null;
-    const all = this.all.splice(0).filter((f) => !this.previews?.shown(f));
+    const all = this.all.splice(0).filter((f) => !this.previews?.markShown(f));
     // Each event once, as text or count (seen.ts splitBatch); keys are the batch's marks.
     const { shown, kept, keys } = splitBatch(all, BACKLOG_KEEP, this.has);
     const got = shown.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));

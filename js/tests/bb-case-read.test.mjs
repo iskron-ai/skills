@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
+import { seenKey } from "./fake-addresses.mjs";
 import { again, inRoom, ME, said } from "./room-frames.mjs";
 
 process.env.ISKRON_STANDING_PART = "quiet";
@@ -11,7 +14,7 @@ async function setup(t, preview = "same word") {
   // r5 №7385 [28,32], case read with keep_cursor (2026-12-31): answer and said
   // share this unread tail. Substitute a short body for the observed cut preview.
   const text = `Дело №7 · test\nОтветы тебе, ещё не прочитанные (1):\n  [10] в ответ на твоё [9] · @a:b · said · ${preview}\n  Целиком, курсор на месте: iskron_case(realm="r5", action="history", room="№7", keep_cursor=true).`;
-  const { fake, bridge } = await connected(t, {
+  const { fake, bridge, standings } = await connected(t, {
     init: {
       protocolVersion: "2025-03-26",
       capabilities: {},
@@ -31,12 +34,21 @@ async function setup(t, preview = "same word") {
     });
     assert.ok(r.result?.content[0].text.includes(preview), JSON.stringify(r));
   };
-  return { fake, frames, read };
+  const seen = () =>
+    readdirSync(standings).some(
+      (file) =>
+        file.endsWith(".seen") &&
+        readFileSync(join(standings, file), "utf8")
+          .split("\n")
+          .includes(seenKey(word(10).id)),
+    );
+  return { fake, frames, read, seen };
 }
 
 test("read before notification: only the complete matching entry is quiet", async (t) => {
-  const { fake, frames, read } = await setup(t);
+  const { fake, frames, read, seen } = await setup(t);
   await read();
+  assert.equal(seen(), false);
   const first = [...fake.state.ws][0];
   await fake.control({ ws_close: 1011 });
   await waitFor(() => [...fake.state.ws].some((s) => s !== first), "reconnected");
@@ -44,6 +56,7 @@ test("read before notification: only the complete matching entry is quiet", asyn
   await sendRoom(fake, inRoom(word(10), 8));
   await sendRoom(fake, word(11));
   await waitFor(() => frames().some((f) => f.entry_id === 11), "next word");
+  assert.ok(seen(), "read delivery survives a new door");
   assert.deepEqual(
     frames().map((f) => [f.room.seq, f.entry_id]),
     [
@@ -93,12 +106,26 @@ test("intentional repeat and changed body survive a read", async (t) => {
 });
 
 test("queued notification is checked again on flush", async (t) => {
-  const { fake, frames, read } = await setup(t);
+  const { fake, frames, read, seen } = await setup(t);
   await fake.control({ ws_send: JSON.stringify({ type: "hello", pending: 2 }) });
   await sendRoom(fake, word(10));
   await read();
   await sendRoom(fake, word(11));
   await waitFor(() => frames().some((f) => f.entry_id === 11), "batch");
+  assert.ok(seen(), "queued delivery survives a new door");
+  assert.deepEqual(
+    frames().map((f) => f.entry_id),
+    [11],
+  );
+});
+
+test("stale replay keeps the matched delivery mark", async (t) => {
+  const { fake, frames, read, seen } = await setup(t);
+  await sendRoom(fake, { ...word(10), stale: true });
+  await read();
+  await sendRoom(fake, { ...word(11), stale: true });
+  await waitFor(() => frames().some((f) => f.entry_id === 11), "stale");
+  assert.ok(seen());
   assert.deepEqual(
     frames().map((f) => f.entry_id),
     [11],

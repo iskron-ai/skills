@@ -159,7 +159,7 @@ export class Door {
   seen: Set<string>;
   /** The bridge's memory plus the .seen file written by whoever delivered the frame. */
   readonly marks: Marks = (k) => marksOf(this.seen, this.seenPath)(k);
-  readonly previews = new CasePreviews();
+  readonly previews = new CasePreviews(this);
   readonly stale = new StaleBurst(this.marks, () => this.key, this.previews);
   readonly backlog = new Backlog(this.marks, () => this.key, this.previews);
   readonly roomBatch = new RoomBatch(this.marks);

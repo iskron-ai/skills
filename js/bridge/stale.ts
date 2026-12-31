@@ -36,7 +36,7 @@ export class StaleBurst {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      const all = this.burst.splice(0).filter((f) => !this.previews?.shown(f));
+      const all = this.burst.splice(0).filter((f) => !this.previews?.markShown(f));
       if (!all.length) return; // a live copy of the same event took them all
       // Text and marks by the seat's memory now, as the bridge delivers it (pi, OpenCode);
       // watchdogs judge the frames themselves at print time (shared/stalebatch.ts).
