@@ -65,6 +65,16 @@ test("attest says OpenCode is still raising its settings, not that it is not con
   assert.notEqual(said.status, 0);
 });
 
+// With the person's own directory named, an address in its settings.json or .claude.json took the text
+// there while `auth status` told of claude.ai (2.1.355, 1 January 2027).
+function copied(r) {
+  const { env, login } = r.launches().at(-1);
+  assert.ok(env.CLAUDE_CONFIG_DIR.startsWith(r.scratch), "the launch's own directory");
+  assert.equal(JSON.parse(login).claudeAiOauth.accessToken, "x");
+  assert.doesNotMatch(login, /refreshToken/, "it cannot be refreshed under a cut");
+  assert.deepEqual(readdirSync(r.scratch), [], "the copy is gone with the launch");
+}
+
 test("Claude's sign-in kept as a file is found under the launch's empty HOME", async (t) => {
   const r = await machine(t, CLAUDE);
   r.mode("ok", { claude: "claude.ai" });
@@ -74,18 +84,17 @@ test("Claude's sign-in kept as a file is found under the launch's empty HOME", a
   assert.match(await outcome(r), /claude: not available/);
   signIns.claude(join(r.dir, ".claude"), 600);
   assert.equal(await outcome(r), "claude");
-  assert.equal(r.launches().at(-1).env.CLAUDE_CONFIG_DIR, join(r.dir, ".claude"));
+  copied(r);
 
   const own = join(r.dir, "claude-2");
   const moved = await machine(t, CLAUDE, { env: { CLAUDE_CONFIG_DIR: own } });
   moved.mode("ok", { claude: "claude.ai", file: true });
   signIns.claude(own, 600);
   assert.equal(await outcome(moved), "claude");
-  assert.equal(moved.launches()[0].env.CLAUDE_CONFIG_DIR, own);
-  // An address in that directory's settings.json took the text there while `auth status` told of
-  // claude.ai (2.1.355, 1 January 2027); with no setting sources neither command reads it.
-  for (const run of [...moved.probes(), ...moved.launches()])
-    assert.equal(run.argv[run.argv.indexOf("--setting-sources") + 1], "", run.argv.join(" "));
+  copied(moved);
+  rmSync(join(own, ".credentials.json"));
+  moved.mode("ok", { claude: "claude.ai" });
+  assert.match(await outcome(moved), /claude: not available/, "not the usual home's sign-in");
 });
 
 for (const [run, home, mode] of [

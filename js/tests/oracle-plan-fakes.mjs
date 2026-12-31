@@ -58,7 +58,8 @@ for await (const c of process.stdin) stdin += c;
 const line = (o) => JSON.stringify(o) + "\\n";
 const note = (o) => appendFileSync(${JSON.stringify(log)}, line({ name, argv, env: process.env, cwd: process.cwd(), files, stdin, ...o }));
 // Claude 2.1.355 with a sign-in kept as a file: under a foreign HOME it is found by the directory's name.
-const signedIn = !mode.file || existsSync((process.env.CLAUDE_CONFIG_DIR ?? process.env.HOME + "/.claude") + "/.credentials.json");
+const kept = (process.env.CLAUDE_CONFIG_DIR ?? process.env.HOME + "/.claude") + "/.credentials.json";
+const signedIn = !mode.file || existsSync(kept);
 const probe = {
   claude: argv.includes("auth") && [1, line({ loggedIn: signedIn, authMethod: mode.claude ?? "api_key", apiProvider: "firstParty" })],
   codex: argv[0] === "login" && [2, (mode.codex ?? "Logged in using ChatGPT") + "\\n"],
@@ -75,7 +76,7 @@ const patch = argv.includes("--patch") ? JSON.parse(readFileSync(argv[argv.index
 const child = mode.kind === "ok" || mode.kind === "raw" ? null
   : spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"], { stdio: "inherit" });
 process.on("SIGTERM", () => {});
-note({ patch, pids: [process.pid, child?.pid].filter(Boolean) });
+note({ patch, login: existsSync(kept) ? readFileSync(kept, "utf8") : null, pids: [process.pid, child?.pid].filter(Boolean) });
 const say = (result, is_error = false) => process.stdout.write({
   claude: () => line({ type: "result", subtype: "success", is_error, result }),
   codex: () => [{ type: "thread.started" }, ...(mode.item ? [{ type: "item.completed", item: { type: mode.item } }] : []),
@@ -105,7 +106,9 @@ export const signIns = {
   },
   claude(home, minutes) {
     const expiresAt = Date.now() + minutes * 60_000;
-    lay(home, ".credentials.json", { claudeAiOauth: { accessToken: "x", expiresAt } });
+    lay(home, ".credentials.json", {
+      claudeAiOauth: { accessToken: "x", refreshToken: "once", expiresAt },
+    });
   },
 };
 function lay(home, name, row) {
