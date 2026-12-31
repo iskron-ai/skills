@@ -40,9 +40,9 @@ export function openAsks(board) {
  * принимает рекомендацию делателя, и след это говорит.
  */
 export function answerPayload(ask, reply) {
-  if (ask.form === "assignment") return { choice: "take", label: "беру", by: "форма поручения" };
   if (ask.form === "free") return { label: "свой текст", by: "реплика" };
   if (reply.side) return null;
+  if (ask.form === "assignment") return { choice: "take", label: "беру", by: "форма поручения" };
   const by = "рекомендация делателя";
   if (ask.form === "yes_no") return ask.recommended === "no" ? { choice: "no", label: "нет", by } : { choice: "yes", label: "да", by };
   const o = ask.options.find((x) => x.id === ask.recommended) ?? ask.options[0];

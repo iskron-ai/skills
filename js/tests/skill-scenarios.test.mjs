@@ -134,6 +134,8 @@ test("a role that took a side never clicks an option: it says its own words", ()
       .filter((r) => r.side))
       for (const recommended of ["yes", "no"])
         assert.equal(answerPayload({ form: "yes_no", options: [], recommended }, reply), null);
+  const [other] = SCENARIOS.find((s) => s.id === "weaving-receiver").replies.back;
+  assert.equal(answerPayload({ form: "assignment" }, other), null, "not mine is not «take»");
   const [stock] = SCENARIOS.find((s) => s.id === "design-risks").replies.owner;
   assert.equal(stock.side, true);
   assert.equal(answerPayload(openAsks(BOARD)[0], stock), null);
@@ -221,11 +223,13 @@ test("every word and call names its speaker: the doer, the second root session, 
       session(null, "Ревьюер (reviewer)", "40", "проверь"),
     ],
     [
-      ["05", false],
-      ["25", true],
-      ["30", false],
-      ["45", false],
-    ].map(([s, satellite]) => ({
+      ["05", false, 1],
+      ["25", true, 2],
+      ["30", false, 1],
+      ["45", false, 3],
+      ["50", false, 1],
+    ].map(([s, satellite, pid]) => ({
+      pid,
       t: new Date(at(s)).toISOString(),
       satellite,
       tool: "iskron_look",
@@ -234,7 +238,8 @@ test("every word and call names its speaker: the doer, the second root session, 
   );
   assert.deepEqual(
     calls.map((c) => c.who),
-    ["Делатель", "Помощник reader", "Делатель", "Ревьюер (reviewer)"],
+    ["Делатель", "Помощник reader", "Делатель", "Ревьюер (reviewer)", "Делатель"],
+    "a doer woken while the reviewer runs keeps its own calls",
   );
   const talk = talkPacket({ events, calls, people: [] });
   assert.match(talk, /### Человек\n> дело/);

@@ -219,7 +219,7 @@ try {
     let id;
     try {
       for (const t of scenario.turns) {
-        if (!id || t.fresh) sessions.push({ id: (id = cell.session("Поддержка")), who: t.role ? `Ревьюер (${t.role})` : "Делатель" });
+        if (!id || t.fresh) sessions.push({ from: new Date().toISOString(), id: (id = cell.session("Поддержка")), who: t.role ? `Ревьюер (${t.role})` : "Делатель" });
         let text = t.say;
         if (t.role) {
           git(cell.cwd, "add", "-A");
@@ -237,9 +237,9 @@ try {
       meta.broken = e.message;
     }
   }
-  const trees = sessions.map(({ id, who }) => {
+  const trees = sessions.map(({ id, who, from }) => {
     const t = sessionTree(id, cell.messages(id), cell.messages);
-    return { ...t, sessions: t.sessions.map((s) => ({ ...s, who: s.parentID ? `Помощник ${s.role}` : who })) };
+    return { ...t, sessions: t.sessions.map((s) => ({ ...s, ...(s.parentID ? { who: `Помощник ${s.role}` } : { who, from }) })) };
   });
   const tree = trees.flatMap((t) => t.sessions);
   const own = tree.filter((s) => !s.parentID).flatMap((s) => s.messages);
