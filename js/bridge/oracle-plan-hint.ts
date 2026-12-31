@@ -14,9 +14,9 @@ interface PlanPart {
   /** UTF-16 interval [start, end) of the line in what, its closing LF inside. */
   start: number;
   end: number;
-  /** The line of why, or -1 for none. */
+  /** The line of why. */
   goal: number;
-  /** The line of provenance, or -1 for none. */
+  /** The line of provenance. */
   basis: number;
   /** Lines of what. */
   depends_on: number[];
@@ -67,9 +67,9 @@ function indexes(v: unknown, lines: number): number[] {
   return out as number[];
 }
 
-/** One index into a field of `lines` lines; -1 — none (graph @nks/nks-dev, #15813 v6). */
+/** One index into a field of `lines` lines; the home drops a hint with -1 here (graph @nks/nks-dev, #15813). */
 function index(v: unknown, lines: number): number {
-  if (v !== -1 && !inside(v, lines)) throw new Fault();
+  if (!inside(v, lines)) throw new Fault();
   return v as number;
 }
 

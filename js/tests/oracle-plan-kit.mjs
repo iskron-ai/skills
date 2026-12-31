@@ -60,8 +60,8 @@ export const TRIPLE = {
 export const PLAN = {
   parts: [
     { goal: 0, basis: 0, depends_on: [], directions: [0] },
-    { goal: 1, basis: -1, depends_on: [0], directions: [0, 1] },
-    { goal: -1, basis: 1, depends_on: [0, 1], directions: [] },
+    { goal: 1, basis: 0, depends_on: [0], directions: [0, 1] },
+    { goal: 0, basis: 1, depends_on: [0, 1], directions: [] },
   ],
 };
 

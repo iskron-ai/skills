@@ -60,6 +60,8 @@ const bad = {
   "no parts": {},
   "an index past why": withFirst({ goal: 2 }),
   "an index past provenance": withFirst({ basis: 2 }),
+  "the none mark in goal": withFirst({ goal: -1 }),
+  "the none mark in basis": withFirst({ basis: -1 }),
   "below the none mark": withFirst({ goal: -2 }),
   "a fractional goal": withFirst({ goal: 0.5 }),
   "an index past what": withFirst({ directions: [3] }),
