@@ -262,3 +262,18 @@ test("a harness that does not answer about itself is passed over, not waited out
   await plannedBy(r, "pi");
   assert.ok(Date.now() - at < 4000, `${Date.now() - at} ms`);
 });
+
+for (const lost of ["500", "slow"])
+  test(`a list of connections that was not read (${lost}) leaves the person's word`, async (t) => {
+    const r = await machine(t, [OPENCODE]);
+    const oc = await fakeOpencode(t, r, PLAN);
+    oc.connections = [{ type: "credential", method: "key" }];
+    r.attest(
+      { provider: "openai", routes: { opencode: "openai key https://chatgpt.example" } },
+      "openai",
+    );
+    oc.lost = lost;
+    await plain(r, /opencode: not available/);
+    oc.lost = null;
+    await plannedBy(r, "opencode");
+  });

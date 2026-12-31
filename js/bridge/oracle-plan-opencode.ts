@@ -72,9 +72,10 @@ interface Integration {
   id?: unknown;
   connections?: { type?: unknown; method?: unknown }[];
 }
-const listed = <T>(text: string | null): T[] => {
+/** null — the list was not read, which is not the same as an empty one. */
+const listed = <T>(text: string | null): T[] | null => {
   const data = (parsed(text) as { data?: unknown } | null)?.data;
-  return Array.isArray(data) ? (data as T[]) : [];
+  return Array.isArray(data) ? (data as T[]) : null;
 };
 
 export const opencodePlan: PlanAdapter = {
@@ -87,12 +88,11 @@ export const opencodePlan: PlanAdapter = {
     ]);
     // The operation is experimental: an update may take it away (#15844).
     if (!api?.includes(`"${GENERATE}"`)) return null;
-    const own = listed<Provider>(providers).find((p) => p.id === provider);
-    if (!own) return null;
-    const ways = (
-      listed<Integration>(integrations).find((i) => i.id === (own.integrationID ?? provider))
-        ?.connections ?? []
-    ).map((c) => String(c.method ?? c.type));
+    const own = listed<Provider>(providers)?.find((p) => p.id === provider);
+    const joined = listed<Integration>(integrations);
+    if (!own || !joined) return null;
+    const integration = joined.find((i) => i.id === (own.integrationID ?? provider));
+    const ways = (integration?.connections ?? []).map((c) => String(c.method ?? c.type));
     const url = own.settings?.baseURL;
     return {
       provider,

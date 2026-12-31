@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import { NODE } from "./ownseat-kit.mjs";
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const HARNESSES = ["claude", "codex", "dsh", "pi"];
 
 /** A composed dsh profile: the rows a turn needs, a tool, the bridge's plugin, one of the person's own. */
@@ -98,6 +99,7 @@ export async function fakeOpencode(t, r, plan) {
     baseURL: "https://chatgpt.example",
     operation: true,
     hang: false,
+    lost: null,
     onAsk: null,
   };
   const server = createServer(async (req, res) => {
@@ -115,6 +117,9 @@ export async function fakeOpencode(t, r, plan) {
       return send({
         data: [{ id: "openai", integrationID: "gpt", settings: { baseURL: s.baseURL } }],
       });
+    if (req.url === "/api/integration" && s.lost === "slow") await sleep(1500);
+    if (req.url === "/api/integration" && s.lost === "500")
+      return ((res.statusCode = 500), res.end());
     if (req.url === "/api/integration")
       return send({ data: [{ id: "gpt", connections: s.connections }] });
     if (req.url !== "/api/experimental/generate/text") return ((res.statusCode = 404), res.end());
