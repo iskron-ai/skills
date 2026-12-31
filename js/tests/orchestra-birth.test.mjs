@@ -137,6 +137,8 @@ const SERVICE = {
   "orchestra-cloning.ts": ['"orca"'], // project setup-clone
   "orchestra-orca.ts": ["command"], // run(): refuses the words of a birth
   "orchestra-bb.ts": ["bin"], // bbRun(): the same
+  // One printed turn of a harness inside an oracle call: no seat, no tools, no case (#15812).
+  "oracle-plan-run.ts": ["run.file"],
   // Inside the terminal born by launchExec: the brief to the session that terminal then opens.
   "exec-prepare.ts": ['"opencode"'],
 };

@@ -5978,7 +5978,7 @@ test("the bridge asks the server for fields on every handshake; a harness that d
   assert.ok((await bridge.call("initialize", INIT)).result);
   // Рядом с полями — подсказки ожидаемого хода (#6751): их берёт сам мост.
   assert.deepEqual(fake.state.initCaps.at(-1), {
-    experimental: { "iskron/structured": {}, "iskron/hints": {} },
+    experimental: { "iskron/structured": {}, "iskron/hints": {}, "iskron/oracle-plan": {} },
   });
   const list = await bridge.call("tools/list");
   const channelTool = (list.result?.tools ?? []).find((x) => x.name === "iskron_channel");
@@ -6005,7 +6005,7 @@ test("the bridge asks the server for fields on every handshake; a harness that d
   });
   assert.ok(fake.state.initCaps.length >= 2, JSON.stringify(fake.state.initCaps));
   assert.deepEqual(fake.state.initCaps.at(-1), {
-    experimental: { "iskron/structured": {}, "iskron/hints": {} },
+    experimental: { "iskron/structured": {}, "iskron/hints": {}, "iskron/oracle-plan": {} },
   });
 });
 
