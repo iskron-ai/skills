@@ -8,6 +8,7 @@ import { type Frame } from "../shared/channel.ts";
 import { type Marks, sameCopy } from "../shared/seen.ts";
 import { staleBatch } from "../shared/stalebatch.ts";
 import { logBatch } from "./batchlog.ts";
+import type { CasePreviews } from "./case-preview.ts";
 import { type ChannelEvent } from "./door.ts";
 
 const STALE_BURST_MS = 1500;
@@ -21,8 +22,10 @@ export class StaleBurst {
   private readonly has: Marks;
   /** The seat's key, for the journal line of the batch (batchlog.ts). */
   private readonly seat: () => string;
-  constructor(has: Marks, seat: () => string = () => "") {
+  private readonly previews?: CasePreviews;
+  constructor(has: Marks, seat: () => string = () => "", previews?: CasePreviews) {
     this.has = has;
+    this.previews = previews;
     this.seat = seat;
   }
 
@@ -33,7 +36,7 @@ export class StaleBurst {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      const all = this.burst.splice(0);
+      const all = this.burst.splice(0).filter((f) => !this.previews?.markShown(f));
       if (!all.length) return; // a live copy of the same event took them all
       // Text and marks by the seat's memory now, as the bridge delivers it (pi, OpenCode);
       // watchdogs judge the frames themselves at print time (shared/stalebatch.ts).

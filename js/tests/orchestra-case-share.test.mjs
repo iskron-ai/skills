@@ -26,6 +26,60 @@ const progress = (id, key, verdict) =>
   });
 const share = (items) => hasOpenShare(parseCasePage(casePage(items)).entries, [seat], role);
 
+const assignment = () => [
+  e(1, "ask", {
+    author_standing_id: "lead",
+    to_standing_id: seat,
+    line: { key: "errand" },
+    payload: { form: "assignment" },
+  }),
+  e(2, "answer", { in_reply_to: 1, payload: { choice: "take" } }),
+  e(3, "ack", { author_standing_id: "lead", in_reply_to: 2 }),
+];
+
+test("a taken assignment holds its seat before the first progress (#14753)", () => {
+  assert.equal(share(assignment().slice(0, 2)), true);
+  assert.equal(share(assignment()), true);
+  assert.equal(share([...assignment(), progress(4, "unrelated", "ok")]), true);
+  for (const verdict of ["ok", "bad", "moved"]) {
+    assert.equal(share([...assignment(), progress(4, "errand", verdict)]), false);
+  }
+  assert.equal(share([...assignment(), progress(4, "errand", "partial")]), true);
+});
+
+test("only take on an assignment creates the holder's share", () => {
+  for (const choice of ["differs", "not_mine"]) {
+    const items = assignment();
+    items[1].payload.choice = choice;
+    assert.equal(share(items), false);
+  }
+  const normal = assignment();
+  normal[0].payload.form = "choice";
+  assert.equal(share(normal), false);
+  const foreign = assignment();
+  foreign[1].author_standing_id = "other";
+  assert.equal(share(foreign), false);
+});
+
+test("a later take transfers an assignment, while an ordinary answer does not", () => {
+  const next = [
+    e(4, "ask", {
+      author_standing_id: "lead",
+      to_standing_id: "other",
+      line: { key: "errand" },
+      payload: { form: "assignment" },
+    }),
+    e(5, "answer", {
+      author_standing_id: "other",
+      in_reply_to: 4,
+      payload: { choice: "take" },
+    }),
+  ];
+  assert.equal(share([...assignment(), ...next]), false);
+  next[0].payload.form = "choice";
+  assert.equal(share([...assignment(), ...next]), true);
+});
+
 test("the last progress by key decides whether a share is open", () => {
   assert.equal(share([progress(1, "k1", "partial")]), true);
   assert.equal(share([progress(1, "k1", "partial"), progress(2, "k1", "ok")]), false);

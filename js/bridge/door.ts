@@ -28,6 +28,7 @@ import {
 } from "../shared/standings.ts";
 import { frameId } from "../shared/wake.ts";
 import { Backlog } from "./backlog.ts";
+import { CasePreviews } from "./case-preview.ts";
 import { CFG } from "./config.ts";
 import { ReleasedFrames, unmarkedMessages } from "./door-released.ts";
 import { notifyTaps, registerDoor, unregisterDoor } from "./door-wake.ts";
@@ -158,10 +159,9 @@ export class Door {
   seen: Set<string>;
   /** The bridge's memory plus the .seen file written by whoever delivered the frame. */
   readonly marks: Marks = (k) => marksOf(this.seen, this.seenPath)(k);
-  /** Stale and wake batches are per seat (#5838). */
-  readonly stale = new StaleBurst(this.marks, () => this.key);
-  readonly backlog = new Backlog(this.marks, () => this.key);
-  /** Room batch for watchdogs, not notification clients (roomstack.ts, #5851). */
+  readonly previews = new CasePreviews(this);
+  readonly stale = new StaleBurst(this.marks, () => this.key, this.previews);
+  readonly backlog = new Backlog(this.marks, () => this.key, this.previews);
   readonly roomBatch = new RoomBatch(this.marks);
   /** Platform seat id (hello standings[].standing_id): a frame finds its door by it. */
   standingId: string | null = null;

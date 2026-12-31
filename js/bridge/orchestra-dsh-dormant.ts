@@ -439,8 +439,9 @@ async function stepSleeps(
         continue;
       }
       const room = caseRealm(`№${r.room}`, r.realm);
-      const cont = wakeBrief(wake, room, runBriefMode(r, authDir));
-      const task = offer.bb && r.harness === "opencode" ? cont : homeLine(resolved.own, r) + cont;
+      const bbOpenCode = !!offer.bb && r.harness === "opencode";
+      const cont = wakeBrief(wake, room, runBriefMode(r, authDir), bbOpenCode);
+      const task = bbOpenCode ? cont : homeLine(resolved.own, r) + cont;
       const pass = passOn(sleep, r, resolved.own, autoPermitted(authDir));
       // The park is let go only after bb took the word (graph @nks/nks-dev, node #14888): a bb
       // away keeps the sleep's socket and words — the same word goes again next tact — and the
