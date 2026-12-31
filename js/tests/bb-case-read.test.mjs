@@ -8,9 +8,9 @@ const { connected, sendRoom, waitFor } = await import("./standing.suite.mjs");
 
 const word = (n) => ({ ...said("interrupt", n), addressee: ME, body: "same word" });
 async function setup(t, preview = "same word") {
-  // Unread answer tail: r5 №7385 [28], case read with keep_cursor (2026-12-31).
-  // The analogous short said row is synthetic; confirm its spelling separately on LAB.
-  const text = `Дело №7 · test\nСлова тебе, ещё не прочитанные (1):\n  [10] @a:b · said · ${preview}\n  Целиком, курсор на месте: iskron_case(realm="r5", action="history", room="№7", keep_cursor=true).`;
+  // r5 №7385 [28,32], case read with keep_cursor (2026-12-31): answer and said
+  // share this unread tail. Substitute a short body for the observed cut preview.
+  const text = `Дело №7 · test\nОтветы тебе, ещё не прочитанные (1):\n  [10] в ответ на твоё [9] · @a:b · said · ${preview}\n  Целиком, курсор на месте: iskron_case(realm="r5", action="history", room="№7", keep_cursor=true).`;
   const { fake, bridge } = await connected(t, {
     init: {
       protocolVersion: "2025-03-26",
@@ -24,10 +24,10 @@ async function setup(t, preview = "same word") {
     bridge.notifications.flatMap(
       ({ params: { data } }) => data?.frames ?? (data?.frame?.entry_id ? [data.frame] : []),
     );
-  const read = async () => {
+  const read = async (realm = "r5") => {
     const r = await bridge.call("tools/call", 55, {
       name: "iskron_case",
-      arguments: { realm: "r5", action: "read", room: "№7" },
+      arguments: { realm, action: "read", room: "№7" },
     });
     assert.ok(r.result?.content[0].text.includes(preview), JSON.stringify(r));
   };
@@ -59,6 +59,14 @@ test("notification first: explicit read stays complete", async (t) => {
   await waitFor(() => frames().length, "first");
   await read();
   assert.equal(frames().length, 1);
+});
+
+test("the same room and entry in another graph still reach the seat", async (t) => {
+  const { fake, frames, read } = await setup(t);
+  await read("r6");
+  await sendRoom(fake, word(10));
+  await waitFor(() => frames().length, "different graph");
+  assert.equal(frames()[0].room.realm, "r5");
 });
 
 test("a cut read cannot silence the returning word", async (t) => {
