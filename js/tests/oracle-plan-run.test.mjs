@@ -33,6 +33,16 @@ test("a launch past its share of the call's time is killed and the plain call go
   await plain(r, reply);
 });
 
+test("the time a launch took is taken from the call's own time, not added to it", async (t) => {
+  const r = await rig(t, { args: ["--timeout", "6000"], onOracle: () => true });
+  r.mode("hang");
+  const at = Date.now();
+  await r.ask({ idempotency_key: KEY });
+  const took = Date.now() - at;
+  assert.equal(r.launches().length, 1, "the launch ran its share");
+  assert.ok(took < 7000, `the whole call keeps its 6000 ms: ${took} ms`);
+});
+
 for (const kind of ["flood", "fail"])
   test(`a launch that ends in ${kind} leaves the plain call and nothing behind`, async (t) => {
     const r = await rig(t);
