@@ -14,6 +14,17 @@ if (!bridge || !log) {
   process.exit(2);
 }
 
+// Первая строка процесса — с чем его подняли: `--satellite` отличает мост помощника от моста корня.
+appendFileSync(
+  log,
+  JSON.stringify({
+    t: new Date().toISOString(),
+    pid: process.pid,
+    dir: "start",
+    line: JSON.stringify({ argv: process.argv.slice(2) }),
+  }) + "\n",
+);
+
 const child = spawn(process.execPath, [bridge, ...process.argv.slice(2)], {
   stdio: ["pipe", "pipe", "inherit"],
 });

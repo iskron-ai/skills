@@ -15,10 +15,10 @@ import { fileURLToPath } from "node:url";
 import { secretScrubber, sessionTree } from "../../scripts/stand-recall-evidence.mjs";
 import { stdioBridge } from "../../scripts/stand-recall-scene.mjs";
 import { PAGE, cellRoot, makeCell, openDoor } from "./cell.mjs";
-import { LAB, closeIdentity, cloth, lastEvent, openIdentity, sow } from "./graph.mjs";
+import { LAB, closeIdentity, cloth, lastEvent, openIdentity, rooms, sow } from "./graph.mjs";
 import { askedAloud, replyFor, seat } from "./people.mjs";
 import { SCENARIOS, byId } from "./set/index.mjs";
-import { bridgeCalls, byHelper, clothPacket, keyPacket, sessionEvents, talkPacket, treeEvents, turnTrouble, usage } from "./trace.mjs";
+import { attribute, bridgeCalls, clothPacket, keyPacket, sessionEvents, talkPacket, turnTrouble, usage } from "./trace.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const has = (n) => process.argv.includes(n);
@@ -119,6 +119,8 @@ async function checkCell(cell, key) {
   return { foreign_denied: foreign.length, skills: listed.length, key_outside: true };
 }
 
+const ROUNDS = 8;
+const cutShort = [];
 /** Ход и всё, что за ним: ответы сценарных ролей в делах, ответ человека на вопрос вслух. */
 async function converse(cell, id, text, crew, used) {
   const turn = async (words) => {
@@ -130,7 +132,7 @@ async function converse(cell, id, text, crew, used) {
     if (wrong) throw new Error(wrong);
   };
   await turn(text);
-  for (let round = 0; round < 5; round++) {
+  for (let round = 0; round < ROUNDS; round++) {
     let answered = 0;
     for (const p of crew) answered += await p.answer();
     if (answered) {
@@ -146,9 +148,10 @@ async function converse(cell, id, text, crew, used) {
     if (String(reply.when) === "/./") used.aloud = true;
     await turn(reply.say);
   }
+  cutShort.push(`разговор остановлен стендом после ${ROUNDS} кругов: у делателя мог остаться вопрос`);
 }
 
-let identity, cell, door;
+let identity, issuing, cell, door;
 let code = 1;
 let scrub = (t) => t;
 const people = [];
@@ -170,6 +173,8 @@ const cleanup = () => (cleaning ??= (async () => {
   await step("дверь к модели", () => door?.close());
   for (const b of bridges) await step("мост обвязки", () => b.close());
   for (const h of homes) await step(h, () => rmSync(h, { recursive: true, force: true }));
+  // Сигнал мог прийти, пока стенд выдаёт личность: дождаться её и снять.
+  identity ??= await Promise.resolve(issuing).catch(() => null);
   if (identity && has("--keep-graph")) say(`граф оставлен: ${identity.realm}, снять DELETE /stand/runs/${identity.runId}`);
   else if (identity) await step("личность прогона", () => closeIdentity(identity.runId).then(() => say("личность и граф прогона сняты")));
   console.log(out);
@@ -184,7 +189,8 @@ for (const [signal, exit] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]
 
 try {
   mkdirSync(out, { recursive: true, mode: 0o700 });
-  identity = await openIdentity("lavka");
+  issuing = openIdentity("lavka");
+  identity = await issuing;
   meta.graph = identity.realm;
   const secrets = secretScrubber(identity.token);
   scrub = secrets.scrub;
@@ -212,12 +218,12 @@ try {
     let id;
     try {
       for (const t of scenario.turns) {
-        if (!id || t.fresh) sessions.push((id = cell.session("Поддержка")));
+        if (!id || t.fresh) sessions.push({ id: (id = cell.session("Поддержка")), who: t.role ? `Ревьюер (${t.role})` : "Делатель" });
         let text = t.say;
         if (t.role) {
           git(cell.cwd, "add", "-A");
           git(cell.cwd, "commit", "-qm", "Правка");
-          const room = await crew[0].lastRoom();
+          const room = (await rooms(eye, identity.realm)).at(-1);
           const fill = { ГРАФ: identity.realm, РОЛЬ: `#${seq.agent}`, ДЕЛО: room ? `дело №${room}` : "(дела нет, отчёт верни ответом)", БАЗА: first, ГОЛОВА: git(cell.cwd, "rev-parse", "HEAD") };
           text = `${ROLES.find((r) => r.name === t.role).body.ru.trim()}\n\n${text.replace(/\{([А-Я]+)\}/g, (_, k) => fill[k])}`;
         }
@@ -230,23 +236,28 @@ try {
       meta.broken = e.message;
     }
   }
-  const trees = sessions.map((id) => sessionTree(id, cell.messages(id), cell.messages));
+  const trees = sessions.map(({ id, who }) => {
+    const t = sessionTree(id, cell.messages(id), cell.messages);
+    return { ...t, sessions: t.sessions.map((s) => ({ ...s, who: s.parentID ? `Помощник ${s.role}` : who })) };
+  });
   const tree = trees.flatMap((t) => t.sessions);
   const own = tree.filter((s) => !s.parentID).flatMap((s) => s.messages);
   const helpers = tree.filter((s) => s.parentID).flatMap((s) => s.messages);
-  const calls = bridgeCalls(cell.at("bridge.jsonl"));
+  const { events, calls } = attribute(tree, bridgeCalls(cell.at("bridge.jsonl")));
   const put = (name, text) => writeFileSync(join(out, name), scrub(text), { mode: 0o600 });
   // Разговор ложится прежде снимка: сорвётся чтение графа — оплаченный ход не пропадёт.
-  put("razgovor.md", talkPacket({ events: treeEvents(tree), calls, people }));
+  put("razgovor.md", talkPacket({ events, calls, people }));
   put("klyuch.md", keyPacket(scenario));
   const fabric = await cloth(eye, identity.realm, mark);
   git(cell.cwd, "add", "-A", "-N");
   Object.assign(meta, {
     finished: new Date().toISOString(), usage: usage(own), usage_helpers: usage(helpers), helpers: tree.filter((s) => s.parentID).map((s) => s.role), events: fabric.events, nodes: fabric.nodes,
-    calls: tally(calls.filter((c) => !byHelper(calls, c))), calls_helpers: tally(calls.filter((c) => byHelper(calls, c))),
+    calls: Object.fromEntries([...new Set(calls.map((c) => c.who))].map((who) => [who, tally(calls.filter((c) => c.who === who))])),
     limits: [
       ...tree.filter((s) => s.messages.length >= PAGE).map((s) => `сессия ${s.sessionID}: достигнут предел ${PAGE} сообщений, полнота не установлена`),
       ...trees.flatMap((t) => t.blockers).map((b) => `сессия помощника не прочитана: ${b}`),
+      ...fabric.unread.map((u) => `ткань: не прочитано ${u}`),
+      ...cutShort,
       ...(fabric.events >= 200 ? ["события графа: достигнут предел 200, полнота не установлена"] : []),
       "загрузку скиллов в модель не видели: след — сообщения клиента и журнал моста", "имя графа и роль места видны делателю; что это стенд, он может догадаться по адресу графа"],
   });

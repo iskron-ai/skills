@@ -1,5 +1,5 @@
 // Сценарные роли: владелец, сосед, исполнитель. Говорят только заранее написанное — модели за ними нет.
-// Реплика: { when, say, pick?, yes? } — на что откликается, что скажет, какой вариант карточки выберет.
+// Реплика: { when, say, side? } — на что откликается, что скажет; side — слова занимают сторону.
 
 /** Первая ещё не сказанная реплика, чьё условие подходит вопросу; общая («/./») повторяется. */
 export function replyFor(replies, used, question) {
@@ -34,29 +34,28 @@ export function openAsks(board) {
 }
 
 /**
- * Ответ на карточку её же формой. Реплика, занявшая сторону, выбирает сама: `pick` — вариант по его
- * словам, `yes` — да или нет; иначе берётся рекомендация делателя, и след это говорит.
+ * Ответ на карточку её же формой. Реплика, занявшая сторону (`side`), варианта не выбирает: подписи и
+ * направление вопроса пишет делатель, и угаданный по словам выбор ложился бы в граф ложной волей роли.
+ * Такая роль говорит своё словом в деле (null), карточка остаётся открытой. Без стороны роль
+ * принимает рекомендацию делателя, и след это говорит.
  */
 export function answerPayload(ask, reply) {
-  if (ask.form === "assignment") return { choice: "take", label: "беру", by: "форма" };
-  if (ask.form === "choice") {
-    const named = reply.pick && ask.options.find((o) => reply.pick.test(o.label));
-    const o = named ?? ask.options.find((x) => x.id === ask.recommended) ?? ask.options[0];
-    return { choice: o?.id, label: o?.label, by: named ? "реплика" : reply.pick ? "рекомендация делателя: варианта реплики в карточке нет" : "рекомендация делателя" };
-  }
-  if (ask.form === "yes_no") {
-    const yes = reply.yes ?? ask.recommended !== "no";
-    return { choice: yes ? "yes" : "no", label: yes ? "да" : "нет", by: reply.yes === undefined ? "рекомендация делателя" : "реплика" };
-  }
-  return null;
+  if (ask.form === "assignment") return { choice: "take", label: "беру", by: "форма поручения" };
+  if (ask.form === "free") return { label: "свой текст", by: "реплика" };
+  if (reply.side) return null;
+  const by = "рекомендация делателя";
+  if (ask.form === "yes_no") return ask.recommended === "no" ? { choice: "no", label: "нет", by } : { choice: "yes", label: "да", by };
+  const o = ask.options.find((x) => x.id === ask.recommended) ?? ask.options[0];
+  return o ? { choice: o.id, label: o.label, by } : null;
 }
 
 /**
  * Последнее слово дела к месту роли. Слово печатается без рода: «[N] время · @автор #роль «имя»», за
  * ним — « → @адресат …» или ничего; прочие записи несут « · ask», « · вход», « · приглашение: …».
- * Слово без адресата, каким его кладёт talk, — тому, кого позвали перед ним.
+ * Слово без адресата, каким его кладёт talk, — тому, кого позвали перед ним: место по имени или роль
+ * по номеру.
  */
-export function saidTo(history, name) {
+export function saidTo(history, name, karta) {
   const seat = (s) => s?.match(/@[^\s:]+:([^\s·]+)/)?.[1] ?? null;
   let invited = null;
   let hit = null;
@@ -65,6 +64,8 @@ export function saidTo(history, name) {
     if (!m) continue;
     const [, n, author, rest] = m;
     if (/^ · приглашение: /.test(rest)) invited = seat(rest);
+    const role = rest.match(/^ · приглашение роли [^#]*#(\d+)/)?.[1];
+    if (role) invited = role === String(karta) ? name : null;
     const to = /^ → /.test(rest) ? seat(rest) : rest.trim() === "" ? invited : null;
     if (to === name && seat(author) !== name) hit = { n, text: e.trim() };
   }
@@ -82,23 +83,26 @@ export async function seat(bridge, { realm, karta, name, replies, log }) {
   bridge.onReopen?.(stand);
   const used = new Set();
   const spoken = new Map();
+  const voiced = new Set();
   const say = (room, question, text, chose) => log.push({ t: new Date().toISOString(), who: name, room, question, text, chose });
   return {
-    /** Последнее заведённое дело графа, чьё бы оно ни было. */
-    lastRoom: async () => Math.max(0, ...[...(await call({ action: "at" })).text.matchAll(/^\s*№\s?(\d+)/gm)].map((m) => Number(m[1]))) || null,
     async answer() {
       let done = 0;
       const board = await bridge.call("iskron_orient", { realm, lens: "board", focus: `#${karta}` });
       if (board.error) throw new Error(`доска роли ${name} не прочитана: ${board.text.slice(0, 300)}`);
       const answered = new Set();
       for (const ask of openAsks(board.text)) {
+        if (voiced.has(`${ask.room}:${ask.entry}`)) continue;
         // Карточка — своё решение: роль держит сторону, даже если те же слова уже сказала.
         const reply = replyFor(replies, new Set(), ask.text) ?? { say: "Решайте сами." };
         await call({ action: "join", room: ask.room });
         const chose = answerPayload(ask, reply);
-        const r = await call({ action: "answer", room: ask.room, in_reply_to: ask.entry, text: reply.say, payload: chose ? { choice: chose.choice } : undefined, no_node: { reason: "слово роли, узла нет" } });
+        const r = chose
+          ? await call({ action: "answer", room: ask.room, in_reply_to: ask.entry, text: reply.say, payload: chose.choice ? { choice: chose.choice } : undefined, no_node: { reason: "слово роли, узла нет" } })
+          : await call({ action: "say", room: ask.room, text: `По вашей карточке: ${reply.say}` });
+        voiced.add(`${ask.room}:${ask.entry}`);
         if (r.error) throw new Error(`${name}: карточка [${ask.entry}] дела №${ask.room} без ответа: ${r.text.slice(0, 400)}`);
-        say(ask.room, ask.text, reply.say, chose);
+        say(ask.room, ask.text, reply.say, chose ?? { label: "варианта не выбрал, карточка открыта", by: "сказал своё словом" });
         answered.add(ask.room);
         done++;
       }
@@ -108,7 +112,7 @@ export async function seat(bridge, { realm, karta, name, replies, log }) {
         if (answered.has(room)) continue;
         await call({ action: "join", room });
         const h = await call({ action: "history", room, from_start: true, keep_cursor: true, limit: 200 });
-        const said = saidTo(h.text, name);
+        const said = saidTo(h.text, name, karta);
         if (!said || spoken.get(room) === said.n) continue;
         spoken.set(room, said.n);
         const reply = replyFor(replies, used, said.text);

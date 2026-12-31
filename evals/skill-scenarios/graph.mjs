@@ -82,40 +82,57 @@ export async function sow(bridge, realm, seed) {
 
 const numbers = (text, re) => [...new Set([...text.matchAll(re)].map((m) => Number(m[1])))];
 
+/** Номера всех дел графа, чьи бы они ни были: чтение по порядку до первого «дела нет». */
+export async function rooms(bridge, realm) {
+  for (let n = 1; ; n++) {
+    const r = await bridge.call("iskron_case", { realm, action: "read", room: `№${n}`, full: true });
+    if (!r.error) continue;
+    if (!/\b404\b/.test(r.text)) throw new Error(`дело №${n} не прочитано: ${r.text.slice(0, 200)}`);
+    return Array.from({ length: n - 1 }, (_, i) => i + 1);
+  }
+}
+
 export async function lastEvent(bridge, realm) {
   const r = await bridge.call("iskron_history", { realm, action: "realm", limit: 1 });
   if (r.error) throw new Error(`история графа не прочитана: ${r.text.slice(0, 300)}`);
   return Math.max(0, ...numbers(r.text, /event=(\d+)/g));
 }
 
-/** Ткань после прогона: что изменилось с посева, карточки всех узлов, дела целиком. */
+/**
+ * Ткань после прогона: что изменилось с посева, карточки всех узлов, дела целиком. Без истории, списка
+ * узлов и дел ткани нет — срыв; непрочитанная карточка стоит в пакете своей строкой и в `unread`.
+ */
 export async function cloth(bridge, realm, mark) {
+  const unread = [];
   const ask = async (tool, args) => {
     const r = await bridge.call(tool, { realm, ...args });
-    return r.error ? `НЕ ПРОЧИТАНО (${tool} ${JSON.stringify(args)}): ${r.text}` : r.text;
+    if (!r.error) return r.text;
+    unread.push(`${tool} ${JSON.stringify(args)}`);
+    return `НЕ ПРОЧИТАНО (${tool} ${JSON.stringify(args)}): ${r.text}`;
+  };
+  const need = async (tool, args) => {
+    const r = await bridge.call(tool, { realm, ...args });
+    if (r.error) throw new Error(`ткань не снята, ${tool}: ${r.text.slice(0, 300)}`);
+    return r.text;
   };
   const out = [];
-  const history = await ask("iskron_history", { action: "realm", limit: 200 });
+  const history = await need("iskron_history", { action: "realm", limit: 200 });
   const fresh = numbers(history, /event=(\d+)/g).filter((e) => e > mark).sort((a, b) => a - b);
   out.push(`## Новых событий после посева: ${fresh.length}${fresh.length >= 200 ? " — предел страницы, полнота не установлена" : ""}`);
   for (const event_id of fresh) out.push(`### Событие ${event_id}\n${await ask("iskron_history", { action: "delta", event_id })}`);
   out.push(`## Обзор\n${await ask("iskron_orient", {})}`, `## Натяжения\n${await ask("iskron_orient", { lens: "tensions", verbose: true })}`);
   let top = 0;
   for (let offset = 0; ; offset += 100) {
-    const page = await ask("iskron_search", { q: "", limit: 100, offset, sort: "seq" });
+    const page = await need("iskron_search", { q: "", limit: 100, offset, sort: "seq" });
     const seen = numbers(page, /\(#(\d+), (?:kriya|phenomenon|karta|holon|vimarsha|bianhua)/g);
     top = Math.max(top, ...seen);
     if (seen.length < 100) break;
   }
+  if (!top) throw new Error("ткань не снята: в графе не нашлось ни одного узла");
   out.push("## Узлы");
   for (let n = 1; n <= top; n++) out.push(await ask("iskron_look", { node_id: `#${n}` }));
   out.push("## Дела");
-  const list = await ask("iskron_case", { action: "at" });
-  const rooms = Math.max(0, ...numbers(list, /№\s?(\d+)/g));
-  for (let n = 1; n <= rooms + 2; n++) {
-    const read = await bridge.call("iskron_case", { realm, action: "read", room: `№${n}`, full: true });
-    if (read.error) continue;
-    out.push(`### Дело №${n}\n${read.text}\n${await ask("iskron_case", { action: "history", room: `№${n}`, from_start: true, keep_cursor: true, limit: 200 })}`);
-  }
-  return { text: out.join("\n\n"), events: fresh.length, nodes: top };
+  for (const n of await rooms(bridge, realm))
+    out.push(`### Дело №${n}\n${await ask("iskron_case", { action: "read", room: `№${n}`, full: true })}\n${await ask("iskron_case", { action: "history", room: `№${n}`, from_start: true, keep_cursor: true, limit: 200 })}`);
+  return { text: out.join("\n\n"), events: fresh.length, nodes: top, unread };
 }

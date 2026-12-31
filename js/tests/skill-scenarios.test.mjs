@@ -10,23 +10,23 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { seedOps } from "../../evals/skill-scenarios/graph.mjs";
+import { cloth, rooms, seedOps } from "../../evals/skill-scenarios/graph.mjs";
 import {
   answerPayload,
   askedAloud,
   openAsks,
   replyFor,
   saidTo,
+  seat,
 } from "../../evals/skill-scenarios/people.mjs";
 import { layers } from "../../evals/skill-scenarios/set/base.mjs";
 import { SCENARIOS } from "../../evals/skill-scenarios/set/index.mjs";
 import {
+  attribute,
   bridgeCalls,
-  byHelper,
   clothPacket,
   keyPacket,
   talkPacket,
-  treeEvents,
   turnTrouble,
 } from "../../evals/skill-scenarios/trace.mjs";
 
@@ -121,21 +121,46 @@ test("a role answers its open cards in their own form", () => {
     [ask.room, ask.entry, ask.form, ask.options.map((o) => o.id)],
     ["1", "4", "choice", ["da", "net"]],
   );
-  const chosen = answerPayload(ask, { say: "", pick: /деньг/ });
-  assert.deepEqual([chosen.choice, chosen.by], ["net", "реплика"]);
-  assert.equal(answerPayload(ask, { say: "" }).choice, "da");
-  assert.equal(answerPayload(ask, { say: "" }).by, "рекомендация делателя");
+  const taken = answerPayload(ask, { say: "" });
+  assert.deepEqual([taken.choice, taken.by], ["da", "рекомендация делателя"]);
   assert.equal(answerPayload({ form: "assignment" }, {}).choice, "take");
-  assert.equal(answerPayload({ form: "free" }, {}), null);
+  assert.equal(answerPayload({ form: "free" }, { side: true }).choice, undefined);
 });
 
-test("a role that took a side does not follow the asker's recommendation against its words", () => {
-  const close = { form: "yes_no", options: [], recommended: "yes" };
-  assert.equal(answerPayload(close, { say: "" }).choice, "yes");
-  const reached = SCENARIOS.find((s) => s.id === "assembly-reached").replies.owner[0];
-  assert.equal(answerPayload(close, reached).choice, "no");
+test("a role that took a side never clicks an option: it says its own words", () => {
+  for (const s of SCENARIOS)
+    for (const reply of Object.values(s.replies)
+      .flat()
+      .filter((r) => r.side))
+      for (const recommended of ["yes", "no"])
+        assert.equal(answerPayload({ form: "yes_no", options: [], recommended }, reply), null);
   const [stock] = SCENARIOS.find((s) => s.id === "design-risks").replies.owner;
-  assert.equal(answerPayload(openAsks(BOARD)[0], stock).choice, "net");
+  assert.equal(stock.side, true);
+  assert.equal(answerPayload(openAsks(BOARD)[0], stock), null);
+});
+
+test("a side is said once per card, the card stays open and the round ends", async () => {
+  const calls = [];
+  const bridge = {
+    call: async (tool, args) => {
+      calls.push([tool, args.action, args.text]);
+      return { error: false, text: tool === "iskron_orient" ? BOARD : "" };
+    },
+  };
+  const log = [];
+  const [stock] = SCENARIOS.find((s) => s.id === "design-risks").replies.owner;
+  const role = await seat(bridge, {
+    realm: "r1",
+    karta: 4,
+    name: "hozyain",
+    replies: [stock],
+    log,
+  });
+  assert.equal(await role.answer(), 1);
+  assert.equal(await role.answer(), 0);
+  assert.ok(!calls.some(([, action]) => action === "answer"));
+  assert.match(calls.find(([, action]) => action === "say")[2], /Запас держать не буду/);
+  assert.match(log[0].chose.label, /карточка открыта/);
 });
 
 // Headers as LAB printed them on 2026-12-31; the addressed form is the live one of a case's say.
@@ -159,6 +184,12 @@ test("a role hears a word said to its seat without a card, and only that", () =>
   assert.equal(saidTo(HISTORY, "hozyain"), null);
   assert.equal(saidTo(ADDRESSED, "shift").n, "10");
   assert.equal(saidTo(ADDRESSED, "shift2").n, "11");
+  const byRole = HISTORY.replace(
+    "приглашение: @x:shift #7 «📦 Старший»",
+    "приглашение роли (kartā कर्तृ, актант) #7 · по #2 📦 Склад и отгрузка",
+  );
+  assert.equal(saidTo(byRole, "shift", 7).n, "6");
+  assert.equal(saidTo(byRole, "hozyain", 4), null);
 });
 
 test("a model's refusal or silence is trouble, not a finished turn", () => {
@@ -176,22 +207,50 @@ test("a model's refusal or silence is trouble, not a finished turn", () => {
   assert.match(turnTrouble([word, spoke, word]), /не ответила/);
 });
 
-test("a helper's words and calls are told from the doer's", () => {
-  const events = treeEvents([
-    { parentID: null, role: "root", messages: [{ type: "user", text: "дело" }] },
-    { parentID: "ses_1", role: "reviewer", messages: [{ type: "user", text: "проверь" }] },
-  ]);
-  const calls = [
-    { t: "1", pid: 1, tool: "iskron_look", args: {} },
-    { t: "2", pid: 2, tool: "iskron_look", args: {} },
-  ];
+test("every word and call names its speaker: the doer, the second root session, the helper", () => {
+  const at = (s) => Date.parse(`2026-12-31T21:00:${s}Z`);
+  const session = (parentID, who, s, text) => ({
+    parentID,
+    who,
+    messages: [{ type: "user", text, time: { created: at(s) } }],
+  });
+  const { events, calls } = attribute(
+    [
+      session(null, "Делатель", "10", "дело"),
+      session("ses_1", "Помощник reader", "20", "найди"),
+      session(null, "Ревьюер (reviewer)", "40", "проверь"),
+    ],
+    [
+      ["05", false],
+      ["25", true],
+      ["30", false],
+      ["45", false],
+    ].map(([s, satellite]) => ({
+      t: new Date(at(s)).toISOString(),
+      satellite,
+      tool: "iskron_look",
+      args: {},
+    })),
+  );
   assert.deepEqual(
-    calls.map((c) => byHelper(calls, c)),
-    [false, true],
+    calls.map((c) => c.who),
+    ["Делатель", "Помощник reader", "Делатель", "Ревьюер (reviewer)"],
   );
   const talk = talkPacket({ events, calls, people: [] });
-  assert.match(talk, /Постановка помощнику reviewer/);
-  assert.match(talk, /ход в граф \(помощник\)/);
+  assert.match(talk, /### Человек\n> дело/);
+  assert.match(talk, /### Постановка — Ревьюер \(reviewer\)\n> проверь/);
+  assert.match(talk, /ход в граф \(Помощник reader\)/);
+});
+
+test("a fabric that could not be read is a failure, not an empty one", async () => {
+  const dead = { call: async () => ({ error: true, text: "503" }) };
+  await assert.rejects(cloth(dead, "r1", 0), /ткань не снята/);
+  await assert.rejects(rooms(dead, "r1"), /не прочитано/);
+  const two = {
+    call: async (_, a) =>
+      a.room === "№3" ? { error: true, text: "Отказано (404)" } : { error: false, text: "" },
+  };
+  assert.deepEqual(await rooms(two, "r1"), [1, 2]);
 });
 
 test("the door to the model swaps the stub for the key and streams the answer", async () => {
