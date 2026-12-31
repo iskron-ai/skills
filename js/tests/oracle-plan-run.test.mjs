@@ -81,7 +81,7 @@ for (const kind of ["flood", "fail"])
     const at = Date.now();
     const reply = await r.ask({ idempotency_key: KEY });
     assert.equal(r.launches().length, 1);
-    assert.ok(Date.now() - at < 10_000, "cut at once, not by the deadline");
+    assert.ok(Date.now() - at < 5_000, "cut at once, not by the deadline");
     await plain(r, reply);
   });
 
@@ -94,7 +94,7 @@ for (const which of ["consentFile", "attestFile"])
     await until("launched", () => r.launches().length);
     rmSync(which === "attestFile" ? r.attestFile : r.consentFile());
     const reply = await pending;
-    assert.ok(Date.now() - at < 10_000, "cut at once, not by the deadline");
+    assert.ok(Date.now() - at < 5_000, "cut at once, not by the deadline");
     await plain(r, reply);
   });
 
@@ -165,7 +165,7 @@ test("a bridge that ends while it plans takes the launch with it", async (t) => 
   await until("launched", () => r.launches().length);
   r.proc.kill("SIGTERM");
   const { pids } = r.launches()[0];
-  // Well inside the launch's own 15 s: the leave cuts it, not the deadline.
-  await until("the group is dead", () => pids.every((p) => !alive(p)), 5000);
+  // Well inside the launch's own 6 s: the leave cuts it, not the deadline.
+  await until("the group is dead", () => pids.every((p) => !alive(p)), 4000);
   await until("the directory is gone", () => !readdirSync(r.scratch).length, 3000);
 });

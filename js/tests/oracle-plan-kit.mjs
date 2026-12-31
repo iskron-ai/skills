@@ -1,6 +1,6 @@
 // The rig of the oracle-plan probes (graph @nks/nks-dev, nodes #15812, #15813, #15814, #15819): a
-// fake gateway that may announce the plan's support, a fake `claude` on PATH that records how it
-// was launched, and the consent and attestation files written by hand. Everything is observed from
+// fake gateway that may announce the plan's support, fake harnesses on PATH that record how they
+// were launched (oracle-plan-fakes.mjs), and the consent and attestation files written by hand. Everything is observed from
 // outside the bridge, so ISKRON_BRIDGE_PATH points a probe at a past build.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -22,6 +22,7 @@ import { method, tool } from "../delivery/protocol.ts";
 import { takeFileLock } from "../shared/seam-entrance.ts";
 import { privateDirProblem, shortSocketDir } from "../shared/standings.ts";
 import { sessionId, versionDoor } from "./fake-addresses.mjs";
+import { fakeHarness, HARNESSES } from "./oracle-plan-fakes.mjs";
 import { FILE, NODE, PAT } from "./ownseat-kit.mjs";
 
 export const ORACLE = tool("oracle");
@@ -85,35 +86,6 @@ export const PLAN = {
   ],
 };
 
-/**
- * The fake harness: its mode is read at launch, every launch is one line of the log. The form of
- * its reply (one `result` line of `--output-format json`) is the bridge's own contract in
- * oracle-plan-claude.ts, not a measurement of a real `claude` on a subscription: this rig proves
- * the gates and the isolation, not the real harness (graph @nks/nks-dev, #3600 line 5; the live
- * observation is the REALITY.md row «Локальный планировщик Оракула»).
- */
-const fakeClaude = (log, modeFile) => `#!${NODE}
-import { spawn } from "node:child_process";
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
-const mode = JSON.parse(readFileSync(${JSON.stringify(modeFile)}, "utf8"));
-const files = readdirSync(process.cwd());
-let stdin = "";
-for await (const c of process.stdin) stdin += c;
-const child = mode.kind === "ok" || mode.kind === "raw" ? null
-  : spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"], { stdio: "inherit" });
-process.on("SIGTERM", () => {});
-appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), env: process.env,
-  cwd: process.cwd(), files, stdin, pids: [process.pid, child?.pid].filter(Boolean) }) + "\\n");
-const say = (result, is_error = false) =>
-  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error, result }) + "\\n");
-if (mode.kind === "ok") say(JSON.stringify(mode.plan));
-else if (mode.kind === "raw") process.stdout.write(mode.text);
-else if (mode.kind === "fail") { say(JSON.stringify(mode.plan), true); process.exitCode = 1; process.exit(); }
-else if (mode.kind === "flood") { const row = "x".repeat(65536); setInterval(() => process.stdout.write(row), 1); }
-// "hang": a sound plan is already printed, and only the harness's end is missing.
-else { say(JSON.stringify(mode.plan)); setInterval(() => {}, 1000); }
-`;
-
 const realms = [
   { short_id: 5, slug: "project", owner_handle: "acme", name: "Project" },
   { short_id: 6, slug: "mind", owner_handle: "acme", name: "Mind" },
@@ -121,7 +93,7 @@ const realms = [
 
 export async function rig(
   t,
-  { support = SUPPORT, args = [], onOracle, file = FILE, env = {} } = {},
+  { support = SUPPORT, args = [], onOracle, file = FILE, env = {}, client = "probe" } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "oracle-plan-"));
   const bin = join(dir, "bin");
@@ -134,8 +106,10 @@ export async function rig(
     writeFileSync(modeFile, JSON.stringify({ kind, plan: PLAN, ...extra }));
   mode("ok");
   writeFileSync(join(bin, "package.json"), '{"type":"module"}');
-  writeFileSync(join(bin, "claude"), fakeClaude(log, modeFile));
-  chmodSync(join(bin, "claude"), 0o755);
+  for (const name of HARNESSES) {
+    writeFileSync(join(bin, name), fakeHarness(name, log, modeFile));
+    chmodSync(join(bin, name), 0o755);
+  }
 
   const state = { support, inits: [], oracle: [], cancels: [] };
   const server = createServer(async (req, res) => {
@@ -171,7 +145,7 @@ export async function rig(
 
   const consentFile = (graph = GRAPH) =>
     join(auth, "oracle-plan", `${graph.replace("/", "+")}.json`);
-  const attestFile = join(auth, "oracle-plan", "subscription-claude.json");
+  const attestFile = join(auth, "oracle-plan", "subscription-anthropic.json");
   const consent = (over = {}, graph = GRAPH) =>
     writeFileSync(
       consentFile(graph),
@@ -179,15 +153,21 @@ export async function rig(
         version: 1,
         server: url,
         realm: graph,
-        harness: "claude",
-        model: "sonnet",
+        runs: [{ harness: "claude", model: "sonnet" }],
         ...over,
       }),
     );
-  const attest = (over = {}) =>
+  // The fake claude is signed in with a key: what pays for it is the person's word.
+  const attest = (over = {}, provider = "anthropic") =>
     writeFileSync(
-      attestFile,
-      JSON.stringify({ version: 1, harness: "claude", mode: "subscription", ...over }),
+      join(auth, "oracle-plan", `subscription-${provider}.json`),
+      JSON.stringify({
+        version: 1,
+        provider: "anthropic",
+        mode: "subscription",
+        routes: { claude: "anthropic api_key default" },
+        ...over,
+      }),
     );
   consent();
   attest();
@@ -195,6 +175,7 @@ export async function rig(
   const childEnv = {
     ...process.env,
     HOME: dir,
+    XDG_STATE_HOME: join(dir, "state"),
     TMPDIR: scratch,
     PATH: `${bin}${delimiter}${process.env.PATH}`,
     ANTHROPIC_API_KEY: "must-not-leak",
@@ -246,15 +227,17 @@ export async function rig(
   const init = await call("initialize", {
     protocolVersion: "2025-06-18",
     capabilities: {},
-    clientInfo: { name: "probe", version: "1" },
+    clientInfo: { name: client, version: "1" },
   });
-  const launches = () =>
+  const runs = () =>
     existsSync(log)
       ? readFileSync(log, "utf8")
           .trim()
           .split("\n")
           .map((l) => JSON.parse(l))
       : [];
+  /** Launches that carry a prompt: a harness asked about itself is not one. */
+  const launches = () => runs().filter((l) => !l.probe);
   return {
     ...state,
     state,
@@ -265,6 +248,9 @@ export async function rig(
     consentFile,
     attestFile,
     launches,
+    probes: () => runs().filter((l) => l.probe),
+    dir,
+    env: childEnv,
     scratch,
     url,
     auth,
