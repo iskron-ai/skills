@@ -19,6 +19,7 @@ import {
   planConsent,
   planPaid,
   type PlanRun,
+  planSeen,
 } from "./oracle-plan-consent.ts";
 import { planFits, type PlanHint, planHintOf, planLines, type Triple } from "./oracle-plan-hint.ts";
 import { planPrompt } from "./oracle-plan-prompt.ts";
@@ -33,6 +34,8 @@ import { type JsonRpcMessage } from "./types.ts";
 const LONG_CALL = 400;
 const SHARE = 0.4;
 const MAX_MS = 6_000;
+/** A harness that does not say in this time how it is connected is passed over for the next one. */
+const PROBE_MS = 1_000;
 
 /** The harness, model and connection the text goes to. */
 interface Chosen {
@@ -61,7 +64,7 @@ const consentTo = (authDir: string, graph: string): PlanConsent | null =>
   planConsent(authDir, CFG.serverUrl, graph);
 /** Both words as they stand now. */
 const stands = (authDir: string, graph: string, { run, route }: Chosen): boolean =>
-  consentsTo(consentTo(authDir, graph), run) && planPaid(authDir, route);
+  consentsTo(consentTo(authDir, graph), run) && planPaid(authDir, run.harness, route);
 
 const within = <T>(work: Promise<T>, ms: number, signal: AbortSignal): Promise<T | null> =>
   new Promise((resolve) => {
@@ -79,13 +82,18 @@ function ordered(runs: PlanRun[]): PlanRun[] {
   return [...runs].sort((a, b) => place(a) - place(b));
 }
 
-const routeOf = async (
+/** The connection as it is now; a changed one loses the person's word at once. */
+async function routeOf(
+  authDir: string,
   { harness, model }: PlanRun,
   shell: PlanShell,
-): Promise<PlanRoute | null> => {
-  const provider = PLAN_ADAPTERS[harness].provider(model);
-  return provider === null ? null : PLAN_ADAPTERS[harness].route(provider, shell);
-};
+): Promise<PlanRoute | null> {
+  const { provider, route } = PLAN_ADAPTERS[harness];
+  const name = provider(model);
+  const seen = name === null ? null : await route(name, shell.within(PROBE_MS));
+  if (seen) planSeen(authDir, harness, seen);
+  return seen;
+}
 
 async function plan(
   msg: JsonRpcMessage,
@@ -110,7 +118,7 @@ async function plan(
       },
       async (shell) => {
         for (const run of ordered(consent.runs)) {
-          const route = await routeOf(run, shell);
+          const route = await routeOf(authDir, run, shell);
           if (route && stands(authDir, graph, { run, route })) {
             chosen = { run, route };
             break;
@@ -121,7 +129,7 @@ async function plan(
         const { run, route } = chosen as Chosen;
         const said = await PLAN_ADAPTERS[run.harness].ask(run.model, prompt, shell);
         // The connection may have changed under the run; its text is then not taken (#15838).
-        const now = said === null ? null : await routeOf(run, shell);
+        const now = said === null ? null : await routeOf(authDir, run, shell);
         return now && routePrint(now) === routePrint(route) ? said : null;
       },
     );

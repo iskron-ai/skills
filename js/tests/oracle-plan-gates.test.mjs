@@ -3,7 +3,7 @@
 // launch is the gate's doing.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { test } from "node:test";
 
 import { GRAPH, rig, TRIPLE } from "./oracle-plan-kit.mjs";
@@ -56,7 +56,8 @@ test("without the subscription's own attestation nothing is launched", async (t)
   for (const over of [
     { mode: "api" },
     { provider: "openai" },
-    { routes: ["anthropic api_key https://elsewhere.example"] },
+    { routes: { claude: "anthropic api_key https://elsewhere.example" } },
+    { routes: { dsh: "anthropic api_key default" } },
     { routes: undefined },
   ]) {
     r.attest(over);
@@ -103,7 +104,9 @@ test("the launch is isolated: empty cwd, bare environment, no tools, no session,
   const r = await opened(t);
   const [run] = r.launches();
   // __CF_USER_TEXT_ENCODING is macOS's own addition to every process.
-  const env = Object.keys(run.env).filter((k) => k !== "__CF_USER_TEXT_ENCODING");
+  const env = Object.keys(run.env).filter(
+    (k) => !["__CF_USER_TEXT_ENCODING", "BUN_BE_BUN"].includes(k),
+  );
   assert.deepEqual(
     env.filter((k) => !["PATH", "LANG", "HOME"].includes(k) && !/^(https?|all|no)_proxy$/i.test(k)),
     [],
@@ -177,8 +180,15 @@ test("the command grants, attests and revokes the same files", async (t) => {
   const given = typed("allow", GRAPH, "--harness", "claude", "--model", "sonnet");
   assert.ok(existsSync(r.consentFile()), `granted at a terminal: ${given.stdout}${given.stderr}`);
   await shut(r, "consent alone");
-  const word = typed("attest", "anthropic");
-  assert.match(word.stdout, /anthropic api_key default/, "the person sees what the word covers");
+  const shown = typed("attest", "anthropic");
+  assert.match(shown.stdout, /claude: anthropic api_key default/, "what the word would cover");
+  assert.match(shown.stdout, /dsh: anthropic profile https:\/\/gate\.example/);
+  assert.equal(existsSync(r.attestFile), false, "showing gives no word");
+  typed("attest", "anthropic", "--harness", "claude");
+  const words = () => JSON.parse(readFileSync(r.attestFile, "utf8")).routes;
+  assert.deepEqual(words(), { claude: "anthropic api_key default" }, "one connection, not all");
+  typed("attest", "anthropic", "--harness", "dsh");
+  assert.deepEqual(Object.keys(words()), ["claude", "dsh"], "another word leaves the first");
   assert.ok(existsSync(r.attestFile), "attested at a terminal");
   assert.equal(statSync(r.consentFile()).mode & 0o077, 0, "readable by its owner alone");
   assert.match(cli("status"), /@acme\/project/);
@@ -186,7 +196,8 @@ test("the command grants, attests and revokes the same files", async (t) => {
   await r.ask();
   assert.match(cli("status"), /last: .* claude — made/);
   assert.equal(r.launches().length, 2);
-  rmSync(r.consentFile());
+  cli("revoke", GRAPH);
+  assert.equal(existsSync(r.attestFile), false, "the last consent takes the word with it");
   for (const args of [
     ["allow", "r5", "--harness", "claude", "--model", "sonnet"],
     ["allow", GRAPH, "--harness", "claude"],

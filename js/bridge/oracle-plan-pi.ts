@@ -1,9 +1,10 @@
 // pi as the plan's harness (graph @nks/nks-dev, node #15812): one printed turn with no tools,
 // extensions, skills, context files or saved session.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { parseJsonc } from "../shared/jsonc.ts";
 import { envOf } from "../shared/scope.ts";
 import { modelName, parsed, type PlanAdapter } from "./oracle-plan-adapter.ts";
 import { PLAN_SYSTEM } from "./oracle-plan-prompt.ts";
@@ -23,17 +24,19 @@ const BARE = [
 
 const agentDir = (): string => envOf("PI_CODING_AGENT_DIR") || join(homedir(), ".pi", "agent");
 
-/** The provider's address where the person changed it in pi's own model list. */
-function endpoint(provider: string): string {
-  let text: string | null = null;
+/** The provider's address where the person changed it in pi's own list; null — it cannot be read. */
+function endpoint(provider: string): string | null {
+  const path = join(agentDir(), "models.json");
+  if (!existsSync(path)) return "default";
   try {
-    text = readFileSync(join(agentDir(), "models.json"), "utf8");
+    const list = parseJsonc(readFileSync(path, "utf8")) as {
+      providers?: Record<string, { baseUrl?: unknown }>;
+    } | null;
+    const url = list?.providers?.[provider]?.baseUrl;
+    return url === undefined ? "default" : String(url);
   } catch {
-    /* no list of the person's own */
+    return null;
   }
-  const list = parsed(text) as { providers?: Record<string, { baseUrl?: unknown }> } | null;
-  const url = list?.providers?.[provider]?.baseUrl;
-  return typeof url === "string" ? url : "default";
 }
 
 export const piPlan: PlanAdapter = {
@@ -46,9 +49,10 @@ export const piPlan: PlanAdapter = {
         env: { PI_CODING_AGENT_DIR: agentDir() },
       }),
     ) as { status?: unknown; authType?: unknown } | null;
-    if (said?.status !== "ready") return null;
+    const address = endpoint(provider);
+    if (said?.status !== "ready" || address === null) return null;
     const via = String(said.authType);
-    return { provider, via, endpoint: endpoint(provider), subscription: via === "oauth" };
+    return { provider, via, endpoint: address, subscription: via === "oauth" };
   },
   async ask(model, prompt, shell) {
     const name = modelName(model);

@@ -2,10 +2,10 @@
 // asked of the person's background service over loopback — no session, plugins or tools in it. The
 // service is never started here, and its list of credentials, which carries secrets, is never read.
 import { readFileSync } from "node:fs";
+import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { namedFetch } from "../shared/http.ts";
 import { envOf } from "../shared/scope.ts";
 import { modelName, parsed, type PlanAdapter } from "./oracle-plan-adapter.ts";
 import { MAX_OUTPUT, type PlanShell } from "./oracle-plan-run.ts";
@@ -36,22 +36,31 @@ function service(): Service | null {
   }
 }
 
-async function call(shell: PlanShell, path: string, body?: object): Promise<string | null> {
+function call(shell: PlanShell, path: string, body?: object): Promise<string | null> {
   const at = service();
-  if (!at) return null;
-  try {
-    const res = await namedFetch(at.url + path, {
+  if (!at) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const none = (): void => resolve(null);
+    // An agent of its own: under NODE_USE_ENV_PROXY and in Bun the default one, as fetch, would hand
+    // the service's password and the text to the proxy.
+    const req = request(at.url + path, {
+      agent: false,
       method: body ? "POST" : "GET",
       headers: { authorization: at.auth, "content-type": "application/json" },
-      body: body && JSON.stringify(body),
-      redirect: "error",
       signal: shell.signal,
     });
-    const text = await res.text();
-    return res.ok ? text : null;
-  } catch {
-    return null;
-  }
+    req.on("error", none);
+    req.on("response", (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("error", none);
+      res.on("close", none);
+      res.on("end", () =>
+        resolve(res.statusCode === 200 ? Buffer.concat(chunks).toString("utf8") : null),
+      );
+    });
+    req.end(body && JSON.stringify(body));
+  });
 }
 
 interface Provider {

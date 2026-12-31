@@ -42,9 +42,10 @@ const DUMP = `# == @deepseek-ai/dsh-base
 
 /**
  * The script of one fake: its mode is read at launch, every launch is one line of the log, with
- * `probe` when the harness is only asked about itself.
+ * `probe` when the harness is only asked about itself. BUN_BE_BUN lets a run under Bun
+ * (ISKRON_NODE) start it from the bare environment; Node does not read it.
  */
-export const fakeHarness = (name, log, modeFile) => `#!${NODE}
+export const fakeHarness = (name, log, modeFile) => `#!/usr/bin/env -S BUN_BE_BUN=1 ${NODE}
 import { spawn } from "node:child_process";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 const mode = JSON.parse(readFileSync(${JSON.stringify(modeFile)}, "utf8"));
@@ -63,6 +64,7 @@ const probe = {
 }[name];
 if (probe) {
   note({ probe: true });
+  if (mode.stuck === name) await new Promise(() => setInterval(() => {}, 1000));
   process[probe[0] === 1 ? "stdout" : "stderr"].write(probe[1]);
   process.exit();
 }

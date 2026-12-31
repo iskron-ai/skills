@@ -38,6 +38,8 @@ export interface PlanShell {
   signal: AbortSignal;
   /** The command's whole output on a clean exit; null — it did not run, failed or was cut. */
   exec: (command: PlanCommand) => Promise<string | null>;
+  /** The same shell for a step that may take only so long. */
+  within: (ms: number) => PlanShell;
   /** A file of the launch, gone with it; its path. */
   file: (name: string, text: string) => string;
 }
@@ -134,6 +136,17 @@ function execute(root: string, command: PlanCommand, signal: AbortSignal): Promi
   });
 }
 
+const shellOf = (root: string, signal: AbortSignal): PlanShell => ({
+  signal,
+  exec: (command) => execute(root, command, signal),
+  within: (ms) => shellOf(root, AbortSignal.any([signal, AbortSignal.timeout(ms)])),
+  file: (name, text) => {
+    const path = join(root, name);
+    writeFileSync(path, text, { mode: 0o600 });
+    return path;
+  },
+});
+
 async function bounded<T>(
   root: string,
   bounds: PlanBounds,
@@ -149,15 +162,7 @@ async function bounded<T>(
   process.once("exit", onExit);
   try {
     if (bounds.signal.aborted || !bounds.allowed()) return null;
-    const got = await work({
-      signal: cut.signal,
-      exec: (command) => execute(root, command, cut.signal),
-      file: (name, text) => {
-        const path = join(root, name);
-        writeFileSync(path, text, { mode: 0o600 });
-        return path;
-      },
-    });
+    const got = await work(shellOf(root, cut.signal));
     return cut.signal.aborted || !bounds.allowed() ? null : got;
   } finally {
     running.stop = null;

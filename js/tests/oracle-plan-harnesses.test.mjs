@@ -2,13 +2,16 @@
 // no Claude on the machine; the choice is made before the one run; what pays is seen or was said by
 // the person, and a changed connection takes the word back.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { CLIENTS } from "../delivery/index.ts";
 import { fakeOpencode } from "./oracle-plan-fakes.mjs";
 import { PLAN, rig, TRIPLE, until } from "./oracle-plan-kit.mjs";
+import { NODE } from "./ownseat-kit.mjs";
 
 const SECRET = "ISKRON_BRIDGE_TOKEN";
 const OPENCODE = { harness: "opencode", model: "openai/luna#low" };
@@ -118,7 +121,7 @@ test("dsh: an overlay leaves no row but the turn's own, whatever the person adde
   const r = await machine(t, [DSH]);
   await plain(r, /dsh: subscription not confirmed/);
   assert.equal(r.launches().length, 0, "no word — no model is asked");
-  r.attest({ routes: ["anthropic profile https://gate.example"] });
+  r.attest({ routes: { dsh: "anthropic profile https://gate.example" } });
   await plannedBy(r, "dsh");
   const [run] = r.launches();
   isolated(r, run);
@@ -173,15 +176,89 @@ test("a key is no subscription by itself, and the word holds for the connection 
   oc.connections = [{ type: "credential", method: "key" }];
   await plain(r, /opencode: subscription not confirmed/);
   assert.equal(oc.asked.length, 1, "no model is asked");
-  const word = { provider: "openai", routes: ["openai key https://chatgpt.example"] };
+  const word = { provider: "openai", routes: { opencode: "openai key https://chatgpt.example" } };
   r.attest(word, "openai");
   await plannedBy(r, "opencode");
   oc.baseURL = "https://api.openai.example";
   await plain(r, /opencode: subscription not confirmed/);
   assert.equal(oc.asked.length, 2);
-  // Changed under the run: the text is not taken.
   oc.baseURL = "https://chatgpt.example";
+  await plain(r, /opencode: subscription not confirmed/); // the old address does not bring it back
+  assert.equal(oc.asked.length, 2);
+  // Changed under the run: the text is not taken.
+  r.attest(word, "openai");
   oc.onAsk = () => (oc.baseURL = "https://api.openai.example");
   await plain(r, /opencode: no answer/);
   assert.equal(oc.asked.length, 3);
+});
+
+test("OpenCode's password and the text never go to a proxy of the environment", async (t) => {
+  const seen = [];
+  const proxy = createServer((req, res) => (seen.push(req.url), res.end("{}")));
+  await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  t.after(() => proxy.close());
+  const url = `http://127.0.0.1:${proxy.address().port}`;
+  const env = { HTTP_PROXY: url, http_proxy: url, NO_PROXY: "", no_proxy: "" };
+  const r = await rig(t);
+  const oc = await fakeOpencode(t, r, PLAN);
+  const code = `
+    import { opencodePlan as p } from ${JSON.stringify(new URL("../bridge/oracle-plan-opencode.ts", import.meta.url).href)};
+    const s = { signal: AbortSignal.timeout(5000) };
+    console.log(JSON.stringify([await p.route("openai", s), await p.ask("openai/luna", "secret", s)]));`;
+  const run = spawn(NODE, ["--input-type=module", "-e", code], {
+    env: { ...r.env, ...env, NODE_USE_ENV_PROXY: "1" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  let out = "";
+  for await (const chunk of run.stdout) out += chunk;
+  const [route, text] = JSON.parse(out);
+  assert.equal(route.via, "oauth");
+  assert.deepEqual(JSON.parse(text), PLAN);
+  assert.equal(oc.asked.length, 1);
+  assert.deepEqual(seen, []);
+});
+
+test("the word is tied to the address the harness really uses", async (t) => {
+  const r = await machine(t, [{ harness: "dsh", model: "deepseek/v4" }]);
+  const dump = (config) => `- id: llm-deepseek\n  name: x\n${config}- id: agent-loop\n  name: y\n`;
+  const word = (endpoint) =>
+    r.attest({ provider: "deepseek", routes: { dsh: `deepseek profile ${endpoint}` } }, "deepseek");
+  word("default");
+  r.mode("ok", { dump: dump("") });
+  await plannedBy(r, "dsh");
+  r.mode("ok", { dump: dump("  config:\n    baseURL: https://elsewhere.example\n") });
+  await plain(r, /dsh: subscription not confirmed/);
+  word("default");
+  r.mode("ok", { dump: dump("") });
+  mkdirSync(join(r.dir, ".dsh"), { recursive: true });
+  writeFileSync(join(r.dir, ".dsh", ".env"), "K=1\nDEEPSEEK_BASE_URL=https://env.example\n");
+  await plain(r, /dsh: subscription not confirmed/);
+
+  const p = await machine(t, [PI]);
+  p.mode("ok", { pi: "api_key" });
+  const list = join(p.dir, ".pi", "agent", "models.json");
+  mkdirSync(join(p.dir, ".pi", "agent"), { recursive: true });
+  const mine = (endpoint) =>
+    p.attest(
+      { provider: "openai-codex", routes: { pi: `openai-codex api_key ${endpoint}` } },
+      "openai-codex",
+    );
+  mine("default");
+  writeFileSync(
+    list,
+    '{ // mine\n"providers": {"openai-codex": {"baseUrl": "https://own.example"}},}',
+  );
+  await plain(p, /pi: subscription not confirmed/);
+  mine("https://own.example");
+  await plannedBy(p, "pi");
+  writeFileSync(list, "{ broken");
+  await plain(p, /pi: not available/);
+});
+
+test("a harness that does not answer about itself is passed over, not waited out", async (t) => {
+  const r = await machine(t, [CODEX, PI]);
+  r.mode("ok", { stuck: "codex" });
+  const at = Date.now();
+  await plannedBy(r, "pi");
+  assert.ok(Date.now() - at < 4000, `${Date.now() - at} ms`);
 });

@@ -2,6 +2,7 @@
 // profile under an overlay that switches off every row but the few a bare turn needs. The rows are
 // read from the composed profile, so a plugin the person added is off too: tools, skills, project
 // instructions, MCP, telemetry and the stored session all go with their rows.
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -38,22 +39,50 @@ const profile = (shell: PlanShell): Promise<string | null> =>
   shell.exec({ file: "dsh", argv: ["--profile", "headless", "--dump-config"], env: home() });
 
 const rowsOf = (dump: string): string[] =>
-  [...dump.matchAll(/^- id: (.+)$/gm)].map((m) => m[1].trim().replace(/^(['"])(.*)\1$/, "$2"));
+  [...dump.matchAll(/^- id: (.+)$/gm)].map((m) => unquoted(m[1]));
 
 /** The composed row's own lines. */
 const rowText = (dump: string, id: string): string =>
   dump.split(/^(?=- id: )/m).find((row) => row.startsWith(`- id: ${id}\n`)) ?? "";
 
+const unquoted = (s: string): string => s.trim().replace(/^(['"])(.*)\1$/, "$2");
+
+/** `baseURL` among the lines indented by exactly `depth`; undefined — not named there. */
+const baseURL = (lines: string[], depth: number): string | undefined => {
+  const at = lines.findIndex((l) => l.startsWith(`${" ".repeat(depth)}baseURL:`));
+  if (at < 0) return undefined;
+  const own = unquoted(lines[at].slice(depth + "baseURL:".length));
+  // A long value or an expression goes on below: the whole of it is what the word is tied to.
+  const rest = lines.slice(at + 1);
+  const end = rest.findIndex((l) => l.search(/\S/) <= depth);
+  return [own, ...rest.slice(0, end < 0 ? rest.length : end).map((l) => l.trim())].join(" ").trim();
+};
+
+/** The address dsh takes from its own .env when the profile names none; that one line alone is read. */
+function envAddress(name: string): string | undefined {
+  try {
+    const text = readFileSync(join(home().DSH_HOME, ".env"), "utf8");
+    const line = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=(.*)$`, "m").exec(text);
+    return line ? unquoted(line[1]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The provider's address in the composed profile; null — the profile has no such provider. */
 function endpoint(dump: string, provider: string): string | null {
   const lines = rowText(dump, "llm-pi-ai").split("\n");
-  const at = lines.findIndex((l) => /^ {6}\S/.test(l) && l.trim() === `${provider}:`);
-  if (at < 0) return provider === "deepseek" && rowText(dump, "llm-deepseek") ? "default" : null;
-  const rest = lines.slice(at + 1);
-  const end = rest.findIndex((l) => /^ {0,6}\S/.test(l));
-  const own = end < 0 ? rest : rest.slice(0, end);
-  const url = own.map((l) => /^ {8}baseURL: (.+)$/.exec(l)?.[1]).find(Boolean);
-  return url?.replace(/^(['"])(.*)\1$/, "$2") ?? "default";
+  const at = lines.findIndex(
+    (l) => /^ {6}\S/.test(l) && unquoted(l.trim().slice(0, -1)) === provider,
+  );
+  if (at >= 0) {
+    const rest = lines.slice(at + 1);
+    const end = rest.findIndex((l) => /^ {0,6}\S/.test(l));
+    return baseURL(end < 0 ? rest : rest.slice(0, end), 8) ?? "default";
+  }
+  const own = provider === "deepseek" && rowText(dump, "llm-deepseek");
+  if (!own) return null;
+  return baseURL(own.split("\n"), 4) ?? envAddress("DEEPSEEK_BASE_URL") ?? "default";
 }
 
 export const dshPlan: PlanAdapter = {

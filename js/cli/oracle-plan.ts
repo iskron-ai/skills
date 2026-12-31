@@ -4,6 +4,8 @@
 import { type PlanRoute, routePrint } from "../bridge/oracle-plan-adapter.ts";
 import { PLAN_ADAPTERS } from "../bridge/oracle-plan-adapters.ts";
 import {
+  allowedRuns,
+  attestedProviders,
   attestPlan,
   grantPlan,
   isPlanGraph,
@@ -12,6 +14,7 @@ import {
   lastPlan,
   PLAN_HARNESSES,
   planFiles,
+  type PlanHarness,
   revokePlan,
   unattestPlan,
 } from "../bridge/oracle-plan-consent.ts";
@@ -24,20 +27,31 @@ oracle-plan allow @owner/slug --harness <${PLAN_HARNESSES.join("|")}> --model <n
     the model: provider/model for opencode, dsh and pi, the bare model for codex and claude;
     #effort may follow. Repeat for another harness: each keeps its own model
 oracle-plan revoke @owner/slug
-oracle-plan attest <provider>     the provider, as connected on this machine now, is paid by a
-    subscription and not by use; a changed connection or address needs the word again
+oracle-plan attest <provider>     shows how each harness here is connected to the provider
+oracle-plan attest <provider> --harness <name>     that harness's connection, as it is now, is paid by
+    a subscription and not by use; a changed way or address needs the word again
 oracle-plan unattest <provider>
   --auth-dir <dir>
 `;
 const PROBE_MS = 15_000;
 
+type Routes = Map<PlanHarness, PlanRoute>;
 /** How the harnesses of this machine reach the provider. */
-async function routesTo(provider: string): Promise<PlanRoute[] | typeof BUSY> {
+async function routesTo(provider: string): Promise<Routes | typeof BUSY> {
   const bounds = { ms: PROBE_MS, signal: new AbortController().signal, allowed: () => true };
   const got = await inPlanSlot(bounds, async (shell) =>
     Promise.all(PLAN_HARNESSES.map((h) => PLAN_ADAPTERS[h].route(provider, shell))),
   );
-  return got === BUSY ? BUSY : (got ?? []).filter((r) => r !== null);
+  if (got === BUSY) return BUSY;
+  const routes: Routes = new Map();
+  got?.forEach((route, i) => route && routes.set(PLAN_HARNESSES[i], route));
+  return routes;
+}
+
+/** A provider's word goes with the last consent that uses the provider (#15838). */
+function dropIdleWords(authDir: string): void {
+  const used = allowedRuns(authDir).map((r) => PLAN_ADAPTERS[r.harness].provider(r.model));
+  for (const p of attestedProviders(authDir)) if (!used.includes(p)) unattestPlan(authDir, p);
 }
 
 export async function runOraclePlan(argv: string[]): Promise<void> {
@@ -48,6 +62,7 @@ export async function runOraclePlan(argv: string[]): Promise<void> {
     else words.push(argv[i]);
   const [action = "status", subject = ""] = words;
   const authDir = flags.get("auth-dir") || authDirFromEnv();
+  const harness = PLAN_HARNESSES.find((h) => h === flags.get("harness"));
   const refuse = (why: string): void => {
     process.stderr.write(`${why}\n${USAGE}`);
     process.exitCode = 2;
@@ -64,19 +79,23 @@ export async function runOraclePlan(argv: string[]): Promise<void> {
     else {
       const routes = await routesTo(subject);
       if (routes === BUSY) return refuse("a plan is being made right now, try again");
-      const unseen = routes.filter((r) => !r.subscription);
-      if (!routes.length) return refuse(`${subject}: no harness here is connected to it`);
-      if (unseen.length) attestPlan(authDir, subject, unseen);
-      for (const r of routes)
+      if (!routes.size) return refuse(`${subject}: no harness here is connected to it`);
+      for (const [name, r] of routes)
         process.stdout.write(
-          `${routePrint(r)}${r.subscription ? " (seen, no word needed)" : ""}\n`,
+          `${name}: ${routePrint(r)}${r.subscription ? " (a subscription is seen, no word needed)" : ""}\n`,
         );
+      if (flags.has("harness")) {
+        const route = harness && routes.get(harness);
+        if (!route) return refuse(`${flags.get("harness")}: not connected to ${subject}`);
+        if (!route.subscription) attestPlan(authDir, harness, route);
+      }
     }
   } else if (action === "allow" || action === "revoke") {
     if (!isPlanGraph(subject)) return refuse("a project graph is named @owner/slug");
-    if (action === "revoke") revokePlan(authDir, subject);
-    else {
-      const harness = PLAN_HARNESSES.find((h) => h === flags.get("harness"));
+    if (action === "revoke") {
+      revokePlan(authDir, subject);
+      dropIdleWords(authDir);
+    } else {
       const model = flags.get("model");
       if (!harness) return refuse(`--harness is one of ${PLAN_HARNESSES.join(", ")}`);
       if (!isPlanModel(model) || PLAN_ADAPTERS[harness].provider(model) === null)

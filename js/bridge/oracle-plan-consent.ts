@@ -3,9 +3,11 @@
 //   <authDir>/oracle-plan/@owner+slug.json      — this graph's text may go to these models in these
 //                                                 harnesses; removed — withdrawn;
 //   <authDir>/oracle-plan/subscription-<p>.json — the provider, connected the way and at the address
-//                                                 recorded here, is paid by a subscription. The bridge
-//                                                 cannot establish that itself; where the harness
-//                                                 shows a sign-in by subscription, no word is needed.
+//                                                 recorded here for each harness, is paid by a
+//                                                 subscription. The bridge cannot establish that
+//                                                 itself; where the harness shows a sign-in by
+//                                                 subscription, no word is needed. A connection seen
+//                                                 changed takes its word away for good.
 // last.json there is the bridge's own: what became of the last attempt to plan (#15844).
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -77,29 +79,46 @@ function runOf(row: unknown): PlanRun | null {
   return known && isPlanModel(model) ? { harness: known, model } : null;
 }
 
+// 8.51.0 wrote its one harness and model in the row itself.
+const runsOf = (row: Record<string, unknown> | null): PlanRun[] =>
+  (Array.isArray(row?.runs) ? (row.runs as unknown[]) : [row])
+    .map(runOf)
+    .filter((r): r is PlanRun => r !== null);
+
 /** The consent standing right now for this graph on this server; null — none. */
 export function planConsent(authDir: string, server: string, realm: string): PlanConsent | null {
   if (!isPlanGraph(realm)) return null;
   const row = readRow(authDir, consentFile(realm));
   if (row?.realm !== realm || serverOf(row.server) !== serverOf(server)) return null;
-  // 8.51.0 wrote its one harness and model in the row itself.
-  const runs = (Array.isArray(row.runs) ? (row.runs as unknown[]) : [row]).map(runOf);
-  const read = runs.filter((r): r is PlanRun => r !== null);
-  return read.length ? { server, realm, runs: read } : null;
+  const runs = runsOf(row);
+  return runs.length ? { server, realm, runs } : null;
 }
 
 export const consentsTo = (consent: PlanConsent | null, run: PlanRun): boolean =>
   !!consent?.runs.some((r) => r.harness === run.harness && r.model === run.model);
 
-const routesOf = (authDir: string, provider: string): string[] => {
+/** The connections the person spoke for, by harness. */
+function wordsOn(authDir: string, provider: string): Record<string, unknown> {
   const row = readRow(authDir, attestFile(provider));
-  const routes = row?.provider === provider && row.mode === "subscription" ? row.routes : null;
-  return Array.isArray(routes) ? routes.map(String) : [];
-};
+  const said = row?.provider === provider && row.mode === "subscription" ? row.routes : null;
+  return said && typeof said === "object" ? { ...said } : {};
+}
+function writeWords(authDir: string, provider: string, routes: Record<string, unknown>): void {
+  if (!Object.keys(routes).length) return unattestPlan(authDir, provider);
+  writeRow(authDir, attestFile(provider), { provider, mode: "subscription", routes });
+}
 
 /** Whether this very connection is known to be paid by a subscription. */
-export const planPaid = (authDir: string, route: PlanRoute): boolean =>
-  route.subscription || routesOf(authDir, route.provider).includes(routePrint(route));
+export const planPaid = (authDir: string, harness: PlanHarness, route: PlanRoute): boolean =>
+  route.subscription || wordsOn(authDir, route.provider)[harness] === routePrint(route);
+
+/** A connection seen now: when it is not the one the person spoke for, their word is gone (#15838). */
+export function planSeen(authDir: string, harness: PlanHarness, route: PlanRoute): void {
+  const words = wordsOn(authDir, route.provider);
+  if (words[harness] === undefined || words[harness] === routePrint(route)) return;
+  delete words[harness];
+  writeWords(authDir, route.provider, words);
+}
 
 /** One harness — one model for the graph; the other harnesses' words stay. */
 export function grantPlan(authDir: string, server: string, realm: string, run: PlanRun): void {
@@ -110,11 +129,11 @@ export function grantPlan(authDir: string, server: string, realm: string, run: P
 }
 export const revokePlan = (authDir: string, realm: string): void =>
   rmSync(pathOf(authDir, consentFile(realm)), { force: true });
-export const attestPlan = (authDir: string, provider: string, routes: PlanRoute[]): void =>
-  writeRow(authDir, attestFile(provider), {
-    provider,
-    mode: "subscription",
-    routes: routes.map(routePrint),
+/** The word for one harness's connection; those for the others stay. */
+export const attestPlan = (authDir: string, harness: PlanHarness, route: PlanRoute): void =>
+  writeWords(authDir, route.provider, {
+    ...wordsOn(authDir, route.provider),
+    [harness]: routePrint(route),
   });
 export const unattestPlan = (authDir: string, provider: string): void =>
   rmSync(pathOf(authDir, attestFile(provider)), { force: true });
@@ -127,6 +146,15 @@ export function planFiles(authDir: string): string[] {
     return [];
   }
 }
+/** The runs of every standing consent, on any server. */
+export const allowedRuns = (authDir: string): PlanRun[] =>
+  planFiles(authDir)
+    .filter((f) => f.startsWith("@"))
+    .flatMap((f) => runsOf(readRow(authDir, f)));
+/** The providers the person spoke for. */
+export const attestedProviders = (authDir: string): string[] =>
+  planFiles(authDir).flatMap((f) => /^subscription-(.+)\.json$/.exec(f)?.[1] ?? []);
+
 /** Whether any graph has a word at all: without one nothing further is looked up. */
 export const planAsked = (authDir: string): boolean =>
   planFiles(authDir).some((f) => f.startsWith("@"));
