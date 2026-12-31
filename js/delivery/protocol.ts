@@ -53,6 +53,12 @@ export const HALTS_CAPABILITY = `${PRODUCT}/halts`;
 export const STANDING_CAPABILITY = `${PRODUCT}/standing`;
 
 /**
+ * Ключ `capabilities.experimental` подсказки плана оракулу (граф @nks/nks-dev, узел #15819): мост
+ * называет его в initialize, шлюз отвечает им же с `{ versions, maxBytes, maxDepth }`.
+ */
+export const ORACLE_PLAN_CAPABILITY = `${PRODUCT}/oracle-plan`;
+
+/**
  * Ключи `_meta` ответа тула только для моста (граф @nks/nks-dev, узлы #6751, #7131): подсказки
  * ожидаемого хода и ходы, совершённые вызовом. Первый мост объявляет в `capabilities.experimental`
  * initialize — так сервер снимает побуждения из текста ответа; он же — поле кадра побудки,

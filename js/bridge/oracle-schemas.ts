@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { ID_PREFIX } from "../delivery/index.ts";
 import { CFG } from "./config.ts";
+import { UpstreamError } from "./errors.ts";
 import {
   checkKeyEcho,
   mediatorKey,
@@ -62,12 +63,25 @@ export async function callUpstreamMediator(
   args: Record<string, unknown>,
   callerId: string | number | null | undefined,
   clientKey?: unknown,
+  planHint?: () => Promise<object | null>,
 ): Promise<JsonRpcMessage | null> {
   const schemas = await ensureUpstreamSchemas();
   checkOracleCancellation(callerId);
   if (!schemas.has(name)) return null;
   await ensureStanding();
   checkOracleCancellation(callerId);
+  // Outside client_context, the key and the triple's own account (#15813); no hint — no field.
+  const session = state.sessionId;
+  const hint = (await planHint?.()) ?? null;
+  checkOracleCancellation(callerId);
+  if (hint) args = { ...args, plan_hint: hint };
+  if (session !== state.sessionId) {
+    // The session went while the plan was made: nothing was sent, the caller reopens and resends.
+    if (!state.sessionId)
+      throw new UpstreamError("session lost", "session", null, UpstreamError.NOT_SENT);
+    await ensureStanding();
+    checkOracleCancellation(callerId);
+  }
   const id = `${OWN_CALL_PREFIX}med-${++mediatorSeq}`;
   const kind = mediatorKind(name);
   // A gateway whose schema does not declare the key is sent none (#13545).

@@ -77,6 +77,7 @@ export {
   LOGGERS,
   method,
   MODEL_HEALTH_HEADER,
+  ORACLE_PLAN_CAPABILITY,
   ORCHESTRA_HEADER,
   SERVER_LOCALE,
   serverProtocol,
