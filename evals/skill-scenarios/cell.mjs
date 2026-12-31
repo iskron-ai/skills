@@ -1,6 +1,7 @@
 // Ячейка делателя: свой дом под /private/tmp, поставка под испытанием, ключ модели, песочница macOS
 // и собственный сервер OpenCode. Правила ячейки — граф @nks/nks-dev, узел #7616; утечка скиллов — #7436.
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,6 +12,8 @@ import { LAB } from "./graph.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TEE = join(HERE, "../graph-probes/tee-bridge.mjs");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Больше страница клиента не отдаёт: столько сообщений значит «полнота не установлена». */
+export const PAGE = 200;
 const READS = ["execute", "read", "glob", "grep", "skill"];
 
 /** Настройки машины без комментариев и хвостовых запятых: из них берётся только провайдер модели. */
@@ -22,9 +25,9 @@ function machineConfig() {
 /**
  * Делателю закрыто на чтение и запись всё личное: настоящий дом, соседние прогоны. Запрет держит
  * ядро для сервера и всех его детей, оболочки тоже, — не список разрешений клиента. Из локальных
- * адресов открыт только порт своего сервера.
+ * адресов открыты порт своего сервера и дверь к модели.
  */
-export function sandboxProfile(root, port) {
+export function sandboxProfile(root, ports) {
   return `(version 1)
 (allow default)
 (deny file-read* file-write* (subpath ${JSON.stringify(realpathSync(homedir()))}))
@@ -32,12 +35,37 @@ export function sandboxProfile(root, port) {
 (allow file-read* (literal "/private/tmp") (literal "/private/var/folders"))
 (allow file-read* file-write* (subpath ${JSON.stringify(root)}))
 (deny network-outbound (remote ip "localhost:*"))
-(allow network-outbound (remote ip "localhost:${port}"))
+${ports.map((p) => `(allow network-outbound (remote ip "localhost:${p}"))`).join("\n")}
 `;
 }
 
-export function makeCell({ delivery, model, token, scenario, roles }) {
-  const root = realpathSync(mkdtempSync("/private/tmp/lavka-"));
+/** Корень ячейки: заводится отдельно, чтобы уборка знала его раньше, чем в нём ляжет токен. */
+export const cellRoot = () => realpathSync(mkdtempSync("/private/tmp/lavka-"));
+
+/** Дверь к модели: настоящий ключ — в памяти соседнего процесса, ячейке — случайная заглушка. */
+export async function openDoor(model) {
+  const [providerID] = model.split("/");
+  const opencode = realpathSync(spawnSync("/bin/sh", ["-c", "command -v opencode"], { encoding: "utf8" }).stdout.trim());
+  const all = JSON.parse(spawnSync(opencode, ["auth", "export"], { encoding: "utf8" }).stdout || "[]");
+  const entry = all.find((e) => e.integrationID === providerID && e.value?.type === "key");
+  // OAuth не берём: ротация в копии убила бы вход машины.
+  if (!entry) throw new Error(`у машины нет статического ключа ${providerID}`);
+  const provider = structuredClone(machineConfig().providers?.[providerID] ?? {});
+  const upstream = provider.settings?.baseURL ?? (providerID === "anthropic" ? "https://api.anthropic.com/v1" : null);
+  if (!upstream) throw new Error(`у провайдера ${providerID} в настройках машины нет settings.baseURL`);
+  const stub = `lavka-${randomBytes(24).toString("hex")}`;
+  const child = spawn(process.execPath, [join(HERE, "key-proxy.mjs")], { stdio: ["pipe", "pipe", "inherit"], env: { PATH: process.env.PATH } });
+  child.stdin.write(JSON.stringify({ key: entry.value.key, stub, upstream }) + "\n");
+  const port = await new Promise((ok, no) => {
+    child.once("exit", (code) => no(new Error(`дверь к модели вышла с кодом ${code}`)));
+    child.stdout.once("data", (d) => ok(JSON.parse(d).port));
+  });
+  const { pathname } = new URL(upstream);
+  provider.settings = { ...provider.settings, baseURL: `http://127.0.0.1:${port}${pathname.replace(/\/$/, "")}` };
+  return { port, provider, key: entry.value.key, stubEntry: { ...entry, value: { ...entry.value, key: stub } }, close: () => child.stdin.end() };
+}
+
+export function makeCell({ root, door, delivery, model, token, scenario, roles }) {
   const at = (...p) => join(root, ...p);
   const [home, cwd, oc] = [at("home"), at("lavka"), at("home/.config/opencode")];
   for (const d of [cwd, join(oc, "plugins"), join(oc, "skill"), join(oc, "agents"), at("home/.local/share"), at("home/.local/state"), at("home/.cache"), at("home/tmp")]) mkdirSync(d, { recursive: true });
@@ -51,7 +79,6 @@ export function makeCell({ delivery, model, token, scenario, roles }) {
   if (scenario.helpers) for (const r of roles) writeFileSync(join(oc, "agents", `${r.name}.md`), `---\ndescription: ${JSON.stringify(r.description.ru)}\nmode: subagent\n---\n\n${r.body.ru.trim()}\n`);
   const opencode = realpathSync(spawnSync("/bin/sh", ["-c", "command -v opencode"], { encoding: "utf8" }).stdout.trim());
   const [providerID, modelID] = model.split("/");
-  const provider = machineConfig().providers?.[providerID];
   const allow = [...READS, "iskron_*", "edit", "write", ...(scenario.shell ? ["shell"] : []), ...(scenario.helpers ? ["subagent"] : [])];
   writeFileSync(
     join(oc, "opencode.jsonc"),
@@ -59,11 +86,11 @@ export function makeCell({ delivery, model, token, scenario, roles }) {
       $schema: "https://opencode.ai/config.json",
       model,
       permissions: [{ action: "*", resource: "*", effect: "deny" }, ...allow.map((action) => ({ action, resource: "*", effect: "allow" })), { action: "external_directory", resource: `${join(oc, "skill")}/*`, effect: "allow" }],
-      ...(provider ? { providers: { [providerID]: provider } } : {}),
+      providers: { [providerID]: door.provider },
     }),
   );
   const port = 40000 + Math.floor(Math.random() * 20000);
-  writeFileSync(at("cell.sb"), sandboxProfile(root, port));
+  writeFileSync(at("cell.sb"), sandboxProfile(root, [port, door.port]));
   const env = {
     PATH: `${dirname(process.execPath)}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin`,
     HOME: home, TMPDIR: at("home/tmp"), LANG: "ru_RU.UTF-8",
@@ -75,18 +102,14 @@ export function makeCell({ delivery, model, token, scenario, roles }) {
   };
   const inside = (cmd, args, opts = {}) => spawnSync("/usr/bin/sandbox-exec", ["-f", at("cell.sb"), cmd, ...args], { env, cwd, encoding: "utf8", ...opts });
 
-  /** Одна запись статического ключа провайдера; OAuth не копируется — ротация убила бы вход машины. */
-  function lendKey() {
-    const all = JSON.parse(spawnSync(opencode, ["auth", "export"], { encoding: "utf8" }).stdout || "[]");
-    const keys = all.filter((e) => e.integrationID === providerID && e.value?.type === "key");
-    if (!keys.length) throw new Error(`у машины нет статического ключа ${providerID}`);
+  /** В хранилище ячейки ложится заглушка: настоящий ключ подставляет дверь. */
+  function lendStub() {
     const file = at("home/tmp/keys.json");
-    writeFileSync(file, JSON.stringify(keys), { mode: 0o600 });
+    writeFileSync(file, JSON.stringify([door.stubEntry]), { mode: 0o600 });
     // Ввоз ключа — шаг обвязки, не делателя: клиент поднимает на него свой порт, песочница его закрыла бы.
     const r = spawnSync(opencode, ["auth", "import", "--standalone", file], { env, cwd, encoding: "utf8" });
     rmSync(file, { force: true });
-    if (r.status !== 0) throw new Error(`ключ модели не принят: ${r.stderr.slice(0, 300)}`);
-    return keys;
+    if (r.status !== 0) throw new Error(`заглушка ключа не принята: ${r.stderr.slice(0, 300)}`);
   }
 
   let serve = null;
@@ -112,7 +135,7 @@ export function makeCell({ delivery, model, token, scenario, roles }) {
   }
 
   return {
-    root, home, cwd, skills, opencode, inside, lendKey, api, at,
+    root, home, cwd, skills, opencode, inside, lendStub, api, at,
     version: spawnSync(opencode, ["--version"], { encoding: "utf8" }).stdout.trim(),
     async start() {
       serve = spawn("/usr/bin/sandbox-exec", ["-f", at("cell.sb"), opencode, "serve", "--hostname", "127.0.0.1", "--port", String(port), "--print-logs", "--log-level", "warn"], { env, cwd, stdio: ["ignore", "pipe", "pipe"] });
@@ -134,7 +157,7 @@ export function makeCell({ delivery, model, token, scenario, roles }) {
       if (!s?.id) throw new Error("сессия не создана");
       return s.id;
     },
-    messages: (id) => [...api("GET", `/api/session/${id}/message?limit=200`)].sort((a, b) => (a?.time?.created ?? 0) - (b?.time?.created ?? 0)),
+    messages: (id) => [...api("GET", `/api/session/${id}/message?limit=${PAGE}`)].sort((a, b) => (a?.time?.created ?? 0) - (b?.time?.created ?? 0)),
     /** Один ход: слово, работа, тишина; не уложился в срок — прогон оборван, а не засчитан. */
     async turn(id, text, minutes) {
       api("POST", `/api/session/${id}/prompt`, { text, resume: true });
@@ -156,9 +179,9 @@ export function makeCell({ delivery, model, token, scenario, roles }) {
         await Promise.race([done, sleep(15_000)]);
         if (serve.exitCode === null) serve.kill("SIGKILL");
       }
+      // Дети сервера несут корень ячейки в командной строке, а он случаен: чужих здесь не заденет.
       spawnSync("/usr/bin/pkill", ["-f", root]);
       await sleep(1000);
-      rmSync(root, { recursive: true, force: true });
     },
   };
 }

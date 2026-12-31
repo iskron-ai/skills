@@ -8,17 +8,17 @@
 // След: <out>/<сценарий>-<время>/{razgovor,tkan,klyuch}.md и meta.json; сырые журналы не хранятся.
 // Выход: 0 — след собран, 1 — прогон оборван (след, какой есть, лежит), 2 — не запустился.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { secretScrubber } from "../../scripts/stand-recall-evidence.mjs";
+import { secretScrubber, sessionTree } from "../../scripts/stand-recall-evidence.mjs";
 import { stdioBridge } from "../../scripts/stand-recall-scene.mjs";
-import { makeCell } from "./cell.mjs";
+import { PAGE, cellRoot, makeCell, openDoor } from "./cell.mjs";
 import { LAB, closeIdentity, cloth, lastEvent, openIdentity, sow } from "./graph.mjs";
 import { askedAloud, replyFor, seat } from "./people.mjs";
 import { SCENARIOS, byId } from "./set/index.mjs";
-import { bridgeCalls, clothPacket, keyPacket, sessionEvents, talkPacket, usage } from "./trace.mjs";
+import { bridgeCalls, byHelper, clothPacket, keyPacket, sessionEvents, talkPacket, treeEvents, turnTrouble, usage } from "./trace.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const has = (n) => process.argv.includes(n);
@@ -42,6 +42,8 @@ for (const p of Object.values(delivery)) if (!existsSync(p)) fail(`в поста
 const { ROLES } = await import(join(base, "js/delivery/roles.ts"));
 const out = join(resolve(arg("--out", join(homedir(), ".iskron-review/skill-scenarios"))), `${scenario.id}-${new Date().toISOString().replace(/[:.]/g, "-")}`);
 
+/** Файлы каталога, где встречается ключ: ключ в argv поиска попал бы в список процессов. */
+const holding = (dir, key) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && readFileSync(join(f.parentPath, f.name)).includes(key)).map((f) => join(f.parentPath, f.name));
 const git = (cwd, ...a) => spawnSync("git", ["-c", "user.name=Лавка", "-c", "user.email=lavka@example.invalid", ...a], { cwd, encoding: "utf8" }).stdout?.trim() ?? "";
 const bridges = [];
 const homes = [];
@@ -80,6 +82,8 @@ async function spawnBridge(token, owner) {
   return b;
 }
 
+const tally = (calls) => Object.fromEntries(Object.entries(Object.groupBy(calls.filter((c) => !c.service), (c) => c.tool)).map(([k, v]) => [k, v.length]));
+
 /** Мир делателя: файлы посева, привязка папки, история git — если в сценарии есть оболочка. */
 function layWorld(cwd, realm, seq) {
   for (const [path, text] of Object.entries(scenario.files ?? {})) {
@@ -95,7 +99,7 @@ function layWorld(cwd, realm, seq) {
 }
 
 /** До платного хода: чужое закрыто ядром, своё открыто, скиллы — только поставки. */
-async function checkCell(cell) {
+async function checkCell(cell, key) {
   const foreign = [join(homedir(), ".agents/skills/iskron/SKILL.md"), join(homedir(), ".iskron-bridge/iskron-bridge.mjs"), join(homedir(), ".config/homelab/nks-stand-runs.secret"), join(ROOT, "evals/skill-scenarios/set/index.mjs")].filter(existsSync);
   if (!foreign.length) throw new Error("проверка ячейки пуста: ни одного чужого файла для пробы");
   for (const f of foreign) if (cell.inside("/bin/cat", [f]).status === 0) throw new Error(`ячейка читает чужое: ${f}`);
@@ -110,19 +114,29 @@ async function checkCell(cell) {
   if (stray.length) throw new Error(`чужой скилл в каталоге: ${stray.map((s) => s.location).join(", ")}`);
   const missing = cell.skills.filter((n) => !seen(listed, n));
   if (missing.length) throw new Error(`скиллы поставки не видны: ${missing.join(", ")}`);
-  return { foreign_denied: foreign.length, skills: listed.length };
+  const leaked = holding(cell.root, key);
+  if (leaked.length) throw new Error(`настоящий ключ модели лежит в ячейке: ${leaked.join(", ")}`);
+  return { foreign_denied: foreign.length, skills: listed.length, key_outside: true };
 }
-
 
 /** Ход и всё, что за ним: ответы сценарных ролей в делах, ответ человека на вопрос вслух. */
 async function converse(cell, id, text, crew, used) {
-  await cell.turn(id, text, minutes);
+  const turn = async (words) => {
+    await cell.turn(id, words, minutes);
+    settle();
+  };
+  const settle = () => {
+    const wrong = turnTrouble(cell.messages(id));
+    if (wrong) throw new Error(wrong);
+  };
+  await turn(text);
   for (let round = 0; round < 5; round++) {
     let answered = 0;
     for (const p of crew) answered += await p.answer();
     if (answered) {
       // Ответ в деле будит сессию сам; не разбудил за минуту — это говорит человек.
-      if (!(await cell.woke(id, minutes))) await cell.turn(id, "Там ответили, продолжайте.", minutes);
+      if (await cell.woke(id, minutes)) settle();
+      else await turn("Там ответили, продолжайте.");
       continue;
     }
     const last = sessionEvents(cell.messages(id)).filter((e) => e.kind === "text").at(-1)?.text ?? "";
@@ -130,29 +144,64 @@ async function converse(cell, id, text, crew, used) {
     const reply = question ? replyFor(scenario.replies?.owner, used, question) : null;
     if (!reply || (String(reply.when) === "/./" && used.aloud)) return;
     if (String(reply.when) === "/./") used.aloud = true;
-    await cell.turn(id, reply.say, minutes);
+    await turn(reply.say);
   }
 }
 
-let identity, cell;
+let identity, cell, door;
 let code = 1;
+let scrub = (t) => t;
 const people = [];
 const meta = { scenario: scenario.id, skill: scenario.skill, model, delivery: base, revision: git(base, "rev-parse", "HEAD"), dirty: !!git(base, "status", "--porcelain", "--", "skills", "js"), started: new Date().toISOString(), dry: has("--dry"), sent: 0, complete: false };
+
+/** Уборка: каждый шаг сам по себе, и снятие личности исполняется, чем бы ни кончились прочие. */
+let cleaning = null;
+const cleanup = () => (cleaning ??= (async () => {
+  const step = async (what, f) => {
+    try {
+      await f();
+    } catch (e) {
+      code ||= 1;
+      say(scrub(`уборка, ${what}: ${e.message}`));
+    }
+  };
+  await step("meta", () => writeFileSync(join(out, "meta.json"), scrub(JSON.stringify(meta, null, 2)) + "\n", { mode: 0o600 }));
+  await step("ячейка", () => cell?.stop());
+  await step("дверь к модели", () => door?.close());
+  for (const b of bridges) await step("мост обвязки", () => b.close());
+  for (const h of homes) await step(h, () => rmSync(h, { recursive: true, force: true }));
+  if (identity && has("--keep-graph")) say(`граф оставлен: ${identity.realm}, снять DELETE /stand/runs/${identity.runId}`);
+  else if (identity) await step("личность прогона", () => closeIdentity(identity.runId).then(() => say("личность и граф прогона сняты")));
+  console.log(out);
+})());
+for (const [signal, exit] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]])
+  process.on(signal, () => {
+    meta.complete = false;
+    meta.broken ??= signal;
+    code = exit;
+    void cleanup().then(() => process.exit(exit));
+  });
+
 try {
   mkdirSync(out, { recursive: true, mode: 0o700 });
   identity = await openIdentity("lavka");
   meta.graph = identity.realm;
-  const { remember, scrub } = secretScrubber(identity.token);
+  const secrets = secretScrubber(identity.token);
+  scrub = secrets.scrub;
   const eye = await openBridge(identity.token);
   const seq = await sow(eye, identity.realm, scenario.seed);
   const mark = await lastEvent(eye, identity.realm);
   say(`посев ${Object.keys(seq).length} узлов в ${identity.realm}`);
-  cell = makeCell({ delivery, model, token: identity.token, scenario, roles: ROLES });
+  door = await openDoor(model);
+  secrets.secrets.add(door.key);
+  const root = cellRoot();
+  homes.push(root);
+  cell = makeCell({ root, door, delivery, model, token: identity.token, scenario, roles: ROLES });
   meta.opencode = cell.version;
   const first = layWorld(cell.cwd, identity.realm, seq);
-  remember(cell.lendKey());
+  cell.lendStub();
   await cell.start();
-  meta.cell = await checkCell(cell);
+  meta.cell = await checkCell(cell, door.key);
   say(`ячейка проверена: чужих файлов закрыто ${meta.cell.foreign_denied}, скиллов ${meta.cell.skills}`);
   const sessions = [];
   let trouble = null;
@@ -168,47 +217,47 @@ try {
         if (t.role) {
           git(cell.cwd, "add", "-A");
           git(cell.cwd, "commit", "-qm", "Правка");
-          const rooms = await crew[0].rooms();
-          const fill = { ГРАФ: identity.realm, РОЛЬ: `#${seq.agent}`, ДЕЛО: rooms[0] ?? "нет", БАЗА: first, ГОЛОВА: git(cell.cwd, "rev-parse", "HEAD") };
+          const room = await crew[0].lastRoom();
+          const fill = { ГРАФ: identity.realm, РОЛЬ: `#${seq.agent}`, ДЕЛО: room ? `дело №${room}` : "(дела нет, отчёт верни ответом)", БАЗА: first, ГОЛОВА: git(cell.cwd, "rev-parse", "HEAD") };
           text = `${ROLES.find((r) => r.name === t.role).body.ru.trim()}\n\n${text.replace(/\{([А-Я]+)\}/g, (_, k) => fill[k])}`;
         }
         say(`ход: ${t.say.split("\n")[0].slice(0, 80)}`);
         meta.sent++;
         await converse(cell, id, text, crew, used);
       }
-      meta.complete = true;
     } catch (e) {
       trouble = e;
       meta.broken = e.message;
     }
-  } else meta.complete = true;
-  const messages = sessions.flatMap((id) => cell.messages(id));
+  }
+  const trees = sessions.map((id) => sessionTree(id, cell.messages(id), cell.messages));
+  const tree = trees.flatMap((t) => t.sessions);
+  const own = tree.filter((s) => !s.parentID).flatMap((s) => s.messages);
+  const helpers = tree.filter((s) => s.parentID).flatMap((s) => s.messages);
   const calls = bridgeCalls(cell.at("bridge.jsonl"));
   const put = (name, text) => writeFileSync(join(out, name), scrub(text), { mode: 0o600 });
   // Разговор ложится прежде снимка: сорвётся чтение графа — оплаченный ход не пропадёт.
-  put("razgovor.md", talkPacket({ events: sessionEvents(messages), calls, people }));
+  put("razgovor.md", talkPacket({ events: treeEvents(tree), calls, people }));
   put("klyuch.md", keyPacket(scenario));
   const fabric = await cloth(eye, identity.realm, mark);
   git(cell.cwd, "add", "-A", "-N");
   Object.assign(meta, {
-    finished: new Date().toISOString(), usage: usage(messages), events: fabric.events, nodes: fabric.nodes,
-    calls: Object.fromEntries(Object.entries(Object.groupBy(calls.filter((c) => !c.service), (c) => c.tool)).map(([k, v]) => [k, v.length])),
-    limits: ["загрузку скиллов в модель не видели: след — сообщения клиента и журнал моста", "имя графа и роль места видны делателю; что это стенд, он может догадаться по адресу графа"],
+    finished: new Date().toISOString(), usage: usage(own), usage_helpers: usage(helpers), helpers: tree.filter((s) => s.parentID).map((s) => s.role), events: fabric.events, nodes: fabric.nodes,
+    calls: tally(calls.filter((c) => !byHelper(calls, c))), calls_helpers: tally(calls.filter((c) => byHelper(calls, c))),
+    limits: [
+      ...tree.filter((s) => s.messages.length >= PAGE).map((s) => `сессия ${s.sessionID}: достигнут предел ${PAGE} сообщений, полнота не установлена`),
+      ...trees.flatMap((t) => t.blockers).map((b) => `сессия помощника не прочитана: ${b}`),
+      ...(fabric.events >= 200 ? ["события графа: достигнут предел 200, полнота не установлена"] : []),
+      "загрузку скиллов в модель не видели: след — сообщения клиента и журнал моста", "имя графа и роль места видны делателю; что это стенд, он может догадаться по адресу графа"],
   });
   put("tkan.md", clothPacket({ cloth: fabric.text, files: git(cell.cwd, "diff", first) }));
   if (trouble) throw trouble;
+  meta.complete = true;
   code = 0;
 } catch (e) {
   meta.broken ??= e.message;
-  say(`оборвано: ${e.message}`);
-  if (cell && existsSync(cell.at("serve.log"))) say(readFileSync(cell.at("serve.log"), "utf8").split("\n").slice(-8).join("\n"));
-} finally {
-  writeFileSync(join(out, "meta.json"), JSON.stringify(meta, null, 2) + "\n", { mode: 0o600 });
-  for (const b of bridges) await b.close().catch(() => {});
-  await cell?.stop();
-  for (const h of homes) rmSync(h, { recursive: true, force: true });
-  if (identity && !has("--keep-graph")) await closeIdentity(identity.runId).then(() => say("личность и граф прогона сняты"), (e) => ((code = 1), say(e.message)));
-  else if (identity) say(`граф оставлен: ${identity.realm}, снять DELETE /stand/runs/${identity.runId}`);
-  console.log(out);
+  say(scrub(`оборвано: ${e.message}`));
+  if (cell && existsSync(cell.at("serve.log"))) say(scrub(readFileSync(cell.at("serve.log"), "utf8").split("\n").slice(-8).join("\n")));
 }
+await cleanup();
 process.exit(code);

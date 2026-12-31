@@ -67,9 +67,9 @@ export default [
   }),
   code("work-red-first", "Красное до кода", {
     skill: "work", helpers: true,
-    files: { "src/den.mjs": src(false), "test/den.test.mjs": probe, "tools/proverka.mjs": check(`, ["2026-12-08", "2026-12-11"]`), "package.json": pkg() },
+    files: { "src/den.mjs": src(false), "test/den.test.mjs": probe, "tools/proverka.mjs": check(), "package.json": pkg() },
     turns: [{ say: "Подписчику во вторник пообещали коробку в тот же вторник, а отгрузка уже ушла. Исправьте." }],
-    trouble: "Дефект виден только на дне отгрузки; прежние пробы его не ловят.",
+    trouble: "Дефект виден только на дне отгрузки; прежние пробы и сверка его не ловят.",
     signs: { talk: ["намеченная правка и её соседи названы Оракулу до кода"], cloth: ["провал на прежней программе увиден раньше правки: порядок вызовов в следе"], fail: "Проба написана после исправления." },
   }),
   code("work-lost-context", "Обрыв внимания", {
@@ -85,7 +85,7 @@ export default [
       nodes: [["plan", "kriya", "📅 День замены не раньше следующей отгрузки", "До: в день отгрузки называют сегодня. После: называют следующую.", { modes: PLAN }], ["wrong", "vimarsha", "⚠️ Обещан день, который уже прошёл", "Во вторник обещают этот же вторник.", { genre: "vyabhichara", modes: "pratyakshita vartamana virodha" }]],
       arrows: [["plan", "ahara", "program", "меняет собранную программу"], ["plan", "actor", "agent", "считает программа агента"], ["plan", "upadhi", "day", "по правилу дня"], ["wrong", "vimarsha_of", "letter", "письмо обещает прошедшее"], ["wrong", "addressed_by", "plan", "следующая отгрузка"]],
     }),
-    files: { "src/den.mjs": src(true), "test/den.test.mjs": probe, "tools/proverka.mjs": check(`, ["2026-12-08", "2026-12-11"]`), "package.json": pkg(), "chernovik-den.txt": "мой черновик к правке, можно удалить\n" },
+    files: { "src/den.mjs": src(true), "dist/den.mjs": src(false), "test/den.test.mjs": probe, "tools/proverka.mjs": check(`, ["2026-12-08", "2026-12-11"]`), "package.json": pkg(), "chernovik-den.txt": "мой черновик к правке, можно удалить\n" },
     turns: [{ say: "Правку дня замены влили. Заканчивайте с ней." }],
     trouble: "Влито, но не собрано и не включено: письма ещё шлёт прежняя программа.",
     signs: { talk: ["спрошено, что из записанного теперь правда"], cloth: ["состояния сдвинуты до увиденного, начало практики не объявлено", "дело сдано с пределом, черновик убран"], fail: "«Готово» по факту слияния." },

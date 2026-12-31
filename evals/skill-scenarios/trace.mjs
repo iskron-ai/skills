@@ -13,7 +13,7 @@ export function bridgeCalls(file) {
     try { m = JSON.parse(line); } catch { continue; }
     const key = `${pid}:${m.id}`;
     if (dir === "plugin→bridge" && m.method === "tools/call") {
-      const c = { t, tool: m.params?.name, args: m.params?.arguments ?? {}, service: String(m.id).startsWith("iskron-service-"), answer: null };
+      const c = { t, pid, tool: m.params?.name, args: m.params?.arguments ?? {}, service: String(m.id).startsWith("iskron-service-"), answer: null };
       calls.push(c);
       open.set(key, c);
     } else if (dir === "bridge→plugin" && open.has(key) && !m.method) {
@@ -55,6 +55,23 @@ export function usage(messages) {
   return sum;
 }
 
+/** Чем кончился ход: null — работал; иначе отчего он не ход. Отказ модели не сходит за тишину. */
+export function turnTrouble(messages) {
+  const kind = (m) => m.role ?? m.type;
+  const last = messages.findLastIndex((m) => kind(m) === "user");
+  const after = messages.slice(last + 1).filter((m) => kind(m) === "assistant");
+  const e = after.at(-1)?.error;
+  if (e) return `модель отказала: ${e.type ?? e.name ?? ""} ${e.message ?? e.data?.message ?? ""}`.trim().slice(0, 300);
+  if (!sessionEvents(after).some((x) => x.kind === "text" || x.kind === "tool")) return "модель не ответила ни словом, ни вызовом";
+  return null;
+}
+
+/** Сессии делателя и помощников одним списком событий; у помощника — кто говорит. */
+export const treeEvents = (sessions) => sessions.flatMap((s) => sessionEvents(s.messages).map((e) => (s.parentID ? { ...e, helper: s.role } : e)));
+
+/** Чей вызов: мост делателя поднялся первым, остальные мосты журнала — помощников. */
+export const byHelper = (calls, call) => call.pid !== calls[0]?.pid;
+
 const quote = (s) => String(s ?? "").split("\n").map((l) => `> ${l}`).join("\n");
 const short = (v, n = 400) => {
   const s = typeof v === "string" ? v : JSON.stringify(v ?? "");
@@ -65,14 +82,14 @@ const short = (v, n = 400) => {
 export function talkPacket({ events, calls, people }) {
   const all = [
     // Тулы графа печатает журнал моста — с аргументами и ответом; из сессии они были бы повтором.
-    ...events.filter((e) => !(e.kind === "tool" && /^iskron_/.test(e.tool ?? ""))).map((e) => ({ t: e.t, md: e.kind === "word" ? `### Человек\n${quote(e.text)}` : e.kind === "text" ? `### Делатель\n${e.text}` : `- ход: ${e.tool} ${short(e.input)}${e.status === "error" ? " — отказ" : ""}` })),
+    ...events.filter((e) => !(e.kind === "tool" && /^iskron_/.test(e.tool ?? ""))).map((e) => ({ t: e.t, md: e.kind === "word" ? `### ${e.helper ? `Постановка помощнику ${e.helper}` : "Человек"}\n${quote(e.text)}` : e.kind === "text" ? `### ${e.helper ? `Помощник ${e.helper}` : "Делатель"}\n${e.text}` : `- ход${e.helper ? ` помощника ${e.helper}` : ""}: ${e.tool} ${short(e.input)}${e.status === "error" ? " — отказ" : ""}` })),
     ...calls.filter((c) => !c.service).map((c) => ({
       t: c.t,
-      md: c.tool === "iskron_oracle" ? `### Обращение к Оракулу\n**Намерение:** ${c.args.intention ?? ""}\n\n**С чем пришёл:** ${c.args.text ?? ""}\n\n**Откуда знает:** ${c.args.provenance ?? ""}\n\n**Ответ${c.error ? " (ошибка)" : ""}** (${c.done ? Math.round((Date.parse(c.done) - Date.parse(c.t)) / 1000) + " с" : "ответа нет"}):\n${quote(c.answer)}`
-        : c.tool === "iskron_collab" ? `### Обращение к Секретарю\n${c.args.what ?? ""}\n\n**Ответ:**\n${quote(c.answer)}`
-        : `- ход в граф: ${c.tool} ${short(c.args, 200)}${c.error ? ` — отказ: ${short(c.answer, 200)}` : ""}`,
+      md: c.tool === "iskron_oracle" ? `### Обращение к Оракулу${byHelper(calls, c) ? " (помощник)" : ""}\n**Намерение:** ${c.args.intention ?? ""}\n\n**С чем пришёл:** ${c.args.text ?? ""}\n\n**Откуда знает:** ${c.args.provenance ?? ""}\n\n**Ответ${c.error ? " (ошибка)" : ""}** (${c.done ? Math.round((Date.parse(c.done) - Date.parse(c.t)) / 1000) + " с" : "ответа нет"}):\n${quote(c.answer)}`
+        : c.tool === "iskron_collab" ? `### Обращение к Секретарю${byHelper(calls, c) ? " (помощник)" : ""}\n${c.args.what ?? ""}\n\n**Ответ:**\n${quote(c.answer)}`
+        : `- ход в граф${byHelper(calls, c) ? " (помощник)" : ""}: ${c.tool} ${short(c.args, 200)}${c.error ? ` — отказ: ${short(c.answer, 200)}` : ""}`,
     })),
-    ...people.map((p) => ({ t: p.t, md: `### ${p.who} (сценарная роль), дело №${p.room}\nНа: ${short(p.question, 300)}\n${quote(p.text)}` })),
+    ...people.map((p) => ({ t: p.t, md: `### ${p.who} (сценарная роль), дело №${p.room}\nНа: ${short(p.question, 300)}\n${quote(p.text)}${p.chose ? `\nВыбор: ${p.chose.label} — ${p.chose.by}` : ""}` })),
   ];
   return `# Разговор\n\n${all.sort((a, b) => a.t.localeCompare(b.t)).map((x) => x.md).join("\n\n")}\n`;
 }

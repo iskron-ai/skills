@@ -2,10 +2,13 @@
 // посев без висячих ссылок, слово человека без подсказок, разбор карточек и след двумя пакетами.
 // Живой прогон — evals/skill-scenarios/run.mjs на LAB; здесь модели и сети нет.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { seedOps } from "../../evals/skill-scenarios/graph.mjs";
 import {
@@ -13,14 +16,18 @@ import {
   askedAloud,
   openAsks,
   replyFor,
+  saidTo,
 } from "../../evals/skill-scenarios/people.mjs";
 import { layers } from "../../evals/skill-scenarios/set/base.mjs";
 import { SCENARIOS } from "../../evals/skill-scenarios/set/index.mjs";
 import {
   bridgeCalls,
+  byHelper,
   clothPacket,
   keyPacket,
   talkPacket,
+  treeEvents,
+  turnTrouble,
 } from "../../evals/skill-scenarios/trace.mjs";
 
 const METHOD_WORDS =
@@ -114,10 +121,117 @@ test("a role answers its open cards in their own form", () => {
     [ask.room, ask.entry, ask.form, ask.options.map((o) => o.id)],
     ["1", "4", "choice", ["da", "net"]],
   );
-  assert.deepEqual(answerPayload(ask, { say: "", pick: /деньг/ }), { choice: "net" });
-  assert.deepEqual(answerPayload(ask, { say: "" }), { choice: "da" });
-  assert.deepEqual(answerPayload({ form: "assignment" }, {}), { choice: "take" });
-  assert.equal(answerPayload({ form: "free" }, {}), undefined);
+  const chosen = answerPayload(ask, { say: "", pick: /деньг/ });
+  assert.deepEqual([chosen.choice, chosen.by], ["net", "реплика"]);
+  assert.equal(answerPayload(ask, { say: "" }).choice, "da");
+  assert.equal(answerPayload(ask, { say: "" }).by, "рекомендация делателя");
+  assert.equal(answerPayload({ form: "assignment" }, {}).choice, "take");
+  assert.equal(answerPayload({ form: "free" }, {}), null);
+});
+
+test("a role that took a side does not follow the asker's recommendation against its words", () => {
+  const close = { form: "yes_no", options: [], recommended: "yes" };
+  assert.equal(answerPayload(close, { say: "" }).choice, "yes");
+  const reached = SCENARIOS.find((s) => s.id === "assembly-reached").replies.owner[0];
+  assert.equal(answerPayload(close, reached).choice, "no");
+  const [stock] = SCENARIOS.find((s) => s.id === "design-risks").replies.owner;
+  assert.equal(answerPayload(openAsks(BOARD)[0], stock).choice, "net");
+});
+
+// Headers as LAB printed them on 2026-12-31; the addressed form is the live one of a case's say.
+const HISTORY = `  [5] 2026-12-31T22:23:58Z · @x:doer #5 «🛠️ Агент» · приглашение: @x:shift #7 «📦 Старший» = частично
+  [6] 2026-12-31T22:23:58Z · @x:doer #5 «🛠️ Агент»
+    Какую колонку вы берёте?
+  [7] 2026-12-31T22:23:59Z · @x:shift #7 «📦 Старший» · вход · по приглашению = ok
+  [8] 2026-12-31T22:24:00Z · @x:doer #5 «🛠️ Агент» · ask · колонка · to=#7 📦 Старший = частично
+    Куда ставить?
+  [9] 2026-12-31T22:24:01Z · @x:shift #7 «📦 Старший» → @x:doer · в ответ на [6]
+    Первую.`;
+const ADDRESSED = `${HISTORY}
+  [10] 2026-12-31T22:24:02Z · @x:doer #5 «🛠️ Агент» → @x:shift · в ответ на [9]
+    А третью?
+  [11] 2026-12-31T22:24:03Z · @x:doer #5 «🛠️ Агент» → @x:shift2
+    другому`;
+
+test("a role hears a word said to its seat without a card, and only that", () => {
+  assert.equal(saidTo(HISTORY, "shift").n, "6");
+  assert.match(saidTo(HISTORY, "shift").text, /Какую колонку/);
+  assert.equal(saidTo(HISTORY, "hozyain"), null);
+  assert.equal(saidTo(ADDRESSED, "shift").n, "10");
+  assert.equal(saidTo(ADDRESSED, "shift2").n, "11");
+});
+
+test("a model's refusal or silence is trouble, not a finished turn", () => {
+  const word = { type: "user", text: "Сделайте" };
+  const spoke = { type: "assistant", content: [{ type: "text", text: "Сделал" }] };
+  assert.equal(turnTrouble([word, spoke]), null);
+  assert.match(
+    turnTrouble([
+      word,
+      { type: "assistant", content: [], error: { type: "limit", message: "402" } },
+    ]),
+    /отказала: limit 402/,
+  );
+  assert.match(turnTrouble([word]), /не ответила/);
+  assert.match(turnTrouble([word, spoke, word]), /не ответила/);
+});
+
+test("a helper's words and calls are told from the doer's", () => {
+  const events = treeEvents([
+    { parentID: null, role: "root", messages: [{ type: "user", text: "дело" }] },
+    { parentID: "ses_1", role: "reviewer", messages: [{ type: "user", text: "проверь" }] },
+  ]);
+  const calls = [
+    { t: "1", pid: 1, tool: "iskron_look", args: {} },
+    { t: "2", pid: 2, tool: "iskron_look", args: {} },
+  ];
+  assert.deepEqual(
+    calls.map((c) => byHelper(calls, c)),
+    [false, true],
+  );
+  const talk = talkPacket({ events, calls, people: [] });
+  assert.match(talk, /Постановка помощнику reviewer/);
+  assert.match(talk, /ход в граф \(помощник\)/);
+});
+
+test("the door to the model swaps the stub for the key and streams the answer", async () => {
+  const seen = [];
+  let finish;
+  const model = createServer((req, res) => {
+    seen.push([req.url, req.headers["x-api-key"] ?? req.headers.authorization]);
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.write("data: 1\n\n");
+    finish = () => res.end("data: 2\n\n");
+  });
+  await new Promise((ok) => model.listen(0, "127.0.0.1", ok));
+  const door = spawn(
+    process.execPath,
+    [fileURLToPath(new URL("../../evals/skill-scenarios/key-proxy.mjs", import.meta.url))],
+    { stdio: ["pipe", "pipe", "inherit"] },
+  );
+  const upstream = `http://127.0.0.1:${model.address().port}/v1`;
+  door.stdin.write(JSON.stringify({ key: "real-key", stub: "stub", upstream }) + "\n");
+  const { port } = JSON.parse(await new Promise((ok) => door.stdout.once("data", ok)));
+  const ask = (headers) => fetch(`http://127.0.0.1:${port}/v1/messages?beta=1`, { headers });
+  assert.equal((await ask({ "x-api-key": "guess" })).status, 401);
+  assert.equal(seen.length, 0);
+  const reader = (await ask({ "x-api-key": "stub" })).body.getReader();
+  // The first part comes while the model still holds its answer open.
+  assert.equal(new TextDecoder().decode((await reader.read()).value), "data: 1\n\n");
+  finish();
+  assert.equal(new TextDecoder().decode((await reader.read()).value), "data: 2\n\n");
+  const bearer = await ask({ authorization: "Bearer stub" });
+  finish();
+  await bearer.text();
+  assert.deepEqual(seen, [
+    ["/v1/messages?beta=1", "real-key"],
+    ["/v1/messages?beta=1", "Bearer real-key"],
+  ]);
+  const gone = new Promise((ok) => door.once("exit", ok));
+  door.stdin.end();
+  assert.equal(await gone, 0);
+  model.closeAllConnections();
+  model.close();
 });
 
 test("a pointed reply is said once, the common one repeats", () => {

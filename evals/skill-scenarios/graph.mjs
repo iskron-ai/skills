@@ -61,7 +61,7 @@ export async function sow(bridge, realm, seed) {
   const seq = {};
   for (const [i, [key, , name]] of seed.nodes.entries()) {
     const look = await bridge.call("iskron_look", { realm, node_id: `#${i + 1}` });
-    if (look.error || !look.text.split("\n")[0].includes(`${name} (#${i + 1},`)) throw new Error(`посев: #${i + 1} — не ${name}`);
+    if (look.error || !look.text.split("\n")[0].includes(`${name} (#${i + 1},`)) throw new Error(`посев: #${i + 1} — не ${name}: ${look.text.slice(0, 200)}`);
     seq[key] = i + 1;
   }
   const marked = Object.entries(seed.attrs ?? {});
