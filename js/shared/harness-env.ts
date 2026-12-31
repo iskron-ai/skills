@@ -17,6 +17,7 @@ export const HARNESS_ENV: ReadonlySet<string> = new Set([
 // (bridge/oracle-plan-*.ts). These do cross to the daemon.
 export const HOME_ENV: readonly string[] = [
   "XDG_STATE_HOME",
+  "XDG_CONFIG_HOME",
   "CODEX_HOME",
   "DSH_HOME",
   "PI_CODING_AGENT_DIR",

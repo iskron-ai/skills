@@ -72,6 +72,7 @@ test("OpenCode: one stateless generation of the running service, its secrets unr
     [],
   );
   assert.equal(r.probes().length + r.launches().length, 0, "no process is started");
+  assert.deepEqual([...oc.bases], [join(r.dir, "config", "opencode")], "the base configuration");
 });
 
 test("OpenCode: a hanging generation is cut by the bridge's share of the call", async (t) => {
@@ -277,3 +278,18 @@ for (const lost of ["500", "slow"])
     oc.lost = null;
     await plannedBy(r, "opencode");
   });
+
+test("OpenCode raising its configuration anew is passed over and costs the person's word nothing", async (t) => {
+  const r = await machine(t, [OPENCODE]);
+  const oc = await fakeOpencode(t, r, PLAN);
+  oc.connections = [{ type: "credential", method: "key" }];
+  r.attest(
+    { provider: "openai", routes: { opencode: "openai key https://chatgpt.example" } },
+    "openai",
+  );
+  oc.cold = true;
+  await plain(r, /opencode: not available/);
+  assert.equal(oc.asked.length, 0, "the text does not go to the catalog's address");
+  oc.cold = false;
+  await plannedBy(r, "opencode");
+});

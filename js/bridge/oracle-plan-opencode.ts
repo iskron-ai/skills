@@ -11,6 +11,19 @@ import { modelName, parsed, type PlanAdapter } from "./oracle-plan-adapter.ts";
 import { MAX_OUTPUT, type PlanShell } from "./oracle-plan-run.ts";
 
 const GENERATE = "/api/experimental/generate/text";
+/** The part of OpenCode that lays the person's own provider settings over the catalog. */
+const SETTINGS_PLUGIN = "opencode.config.provider";
+
+/**
+ * The generation runs on the base configuration, so its state is what is asked about, not that of
+ * the service's default directory. OpenCode drops it after an hour's idleness and raises it at the
+ * next request; for the first ten seconds the providers stand at their catalog addresses and the
+ * text would go there (observed on 2.6.7, graph @nks/nks-dev, #15839).
+ */
+const inBase = (path: string): string => {
+  const config = envOf("XDG_CONFIG_HOME") || join(homedir(), ".config");
+  return `${path}?location%5Bdirectory%5D=${encodeURIComponent(join(config, "opencode"))}`;
+};
 
 interface Service {
   url: string;
@@ -68,6 +81,10 @@ interface Provider {
   integrationID?: unknown;
   settings?: { baseURL?: unknown };
 }
+interface Plugin {
+  id?: unknown;
+  state?: { status?: unknown };
+}
 interface Integration {
   id?: unknown;
   connections?: { type?: unknown; method?: unknown }[];
@@ -81,10 +98,14 @@ const listed = <T>(text: string | null): T[] | null => {
 export const opencodePlan: PlanAdapter = {
   provider: (model) => modelName(model)?.provider ?? null,
   async route(provider, shell) {
+    // Asked first: what is read before the settings stand would pass for a changed connection.
+    const plugins = listed<Plugin>(await call(shell, inBase("/api/plugin")));
+    const settings = plugins?.find((p) => p.id === SETTINGS_PLUGIN);
+    if (settings?.state?.status !== "active") return null;
     const [api, providers, integrations] = await Promise.all([
       call(shell, "/openapi.json"),
-      call(shell, "/api/provider"),
-      call(shell, "/api/integration"),
+      call(shell, inBase("/api/provider")),
+      call(shell, inBase("/api/integration")),
     ]);
     // The operation is experimental: an update may take it away (#15844).
     if (!api?.includes(`"${GENERATE}"`)) return null;
