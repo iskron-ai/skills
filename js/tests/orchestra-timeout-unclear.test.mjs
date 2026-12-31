@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { bb, CALL } from "./bb-raise-kit.mjs";
 import { invite as dshInvite } from "./dsh-kit.mjs";
-import { describe, GOOD, invite, leading, REALM, ROOM } from "./orchestra-raise-kit.mjs";
+import { describe, GOOD, invite, leading, REALM, RN, ROOM } from "./orchestra-raise-kit.mjs";
 
 async function until(check, ms) {
   const end = Date.now() + ms;
@@ -27,7 +27,7 @@ test("Orca timeout blocks the same role without another take, not a different ro
   });
   await o.queue([invite(9, GOOD)]);
   await o.step();
-  await until(() => o.runs()[`${REALM}|${ROOM}|9`]?.why === "launch_timeout", 150_000);
+  await until(() => o.runs()[`${RN}|${ROOM}|9`]?.why === "launch_timeout", 150_000);
   rmSync(hold);
   await o.queue([invite(10, GOOD)]);
   assert.match((await o.step()).out, /invite 10: launch_unclear/);

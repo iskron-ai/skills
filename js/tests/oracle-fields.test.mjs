@@ -23,11 +23,14 @@ import { startEngine } from "../bridge/engine.ts";
 import { initializeSession } from "../bridge/initialize.ts";
 import { runOracleCall } from "../bridge/oracle.ts";
 import { letGo, post } from "../bridge/transport.ts";
+import { isClientKey } from "../shared/client-key.ts";
 import { SURFACE_CLIENT } from "../shared/clients.ts";
 import { newScope, runIn } from "../shared/scope.ts";
 import { FILE, PAT, setup, textOf } from "./ownseat-kit.mjs";
 
 const NAME = "iskron_oracle";
+/** Ключ повтора клиента в согласованной форме (#15410): иной мост заменил бы своим. */
+const CLIENT_KEY = `k_${"A".repeat(22)}`;
 /** Три вопроса узла #15557 — дословно. */
 const Q = {
   intention: "Чего ты хочешь добиться сейчас? Какое решение или следующий шаг зависит от ответа?",
@@ -177,7 +180,7 @@ test("calls: the new pair goes to the wire as what/why, the former pair as it ca
       WIRE_KEYS,
       "the wire keeps what/why, no public names",
     );
-    if (key === "own") assert.match(last.idempotency_key, /^[\da-f-]{36}$/);
+    if (key === "own") assert.ok(isClientKey(last.idempotency_key), last.idempotency_key);
     else assert.equal(last.idempotency_key, key, "the key as the raw server schema lets it");
   };
 
@@ -187,14 +190,14 @@ test("calls: the new pair goes to the wire as what/why, the former pair as it ca
         intention: "  выбрать форму отказа ",
         text: "обе пары в одном вызове",
         provenance: "прочитал oracle.ts",
-        idempotency_key: "probe-key-1",
+        idempotency_key: CLIENT_KEY,
       },
       {
         what: "обе пары в одном вызове",
         why: "выбрать форму отказа",
         provenance: "прочитал oracle.ts",
       },
-      "probe-key-1",
+      CLIENT_KEY,
     );
   });
   await t.test("the former pair, as it came", async () => {
@@ -311,7 +314,8 @@ test("calls over a schema without properties: no key on the wire, the pair still
       intention: "цель",
       text: "материал",
       provenance: "p",
-      idempotency_key: "probe-key-2",
+      // The agreed form (#15410): another one is refused by the bridge before the schema matters.
+      idempotency_key: "k_probeKeyProbeKeyProbeA",
     },
   });
   assert.ok(!r.result?.isError, `${textOf(r)}\n${b.stderr}`);

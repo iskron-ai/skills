@@ -9,17 +9,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { parseLauncher } from "../bridge/orchestra-launchers.ts";
-import { REALM, ROOM } from "./dsh-kit.mjs";
+import { RN, ROOM } from "./dsh-kit.mjs";
 import { headlessInvite, leadingHeadless, MODELS } from "./headless-kit.mjs";
 
-const KARTA = "22222222-2222-4222-8222-222222222222";
+const KARTA = "r5#931";
 const entry = (id, kind, extra = {}) => ({
   id,
   kind,
   to_standing_id: null,
   to_karta_node_id: null,
   in_reply_to: null,
-  author_standing_id: "33333333-3333-4333-8333-333333333333",
+  author_standing_id: "r5/s804",
   author: "@tester:lead",
   payload: {},
   ...extra,
@@ -83,8 +83,8 @@ test("codex: exec --json in the run's tree, the pair in the MCP server's env, th
   const c = configs(call.argv);
   const pair = c.find((x) => /^mcp_servers\.[^.]+\.env\.ISKRON_SPAWNED_FOR=/.test(x));
   assert.deepEqual(JSON.parse(JSON.parse(pair.slice(pair.indexOf("=") + 1))), {
-    invite: 54,
-    room: ROOM,
+    realm: "r5",
+    spawned_for: { room: Number(ROOM), invite: 54 },
   });
   assert.ok(
     c.some((x) => /^mcp_servers\.[^.]+\.args=\[".*\.mjs"\]$/.test(x)),
@@ -103,11 +103,14 @@ test("codex: exec --json in the run's tree, the pair in the MCP server's env, th
   assert.match(run.dsh.mark, /^[a-z]+_run="orchestra-[0-9a-f-]{36}"$/);
   assert.ok(c.includes(run.dsh.mark), "the mark is the whole -c token");
   assert.equal(call.cwd, run.worktree);
-  assert.ok(call.argv.at(-1).startsWith(`start ${REALM} #931 `), call.argv.at(-1));
+  assert.ok(call.argv.at(-1).startsWith(`start ${RN} #931 `), call.argv.at(-1));
   assert.match(run.dsh.session, /^[0-9a-f-]{36}$/, "thread.started's thread_id");
   assert.deepEqual(
     JSON.parse(o.seats()[0].spawned_for),
-    { invite: 54, room: ROOM },
+    {
+      realm: "r5",
+      spawned_for: { room: Number(ROOM), invite: 54 },
+    },
     "the bridge got the pair",
   );
 });

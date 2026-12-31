@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { batchText, frameToText } from "../shared/frame-text.ts";
 import { cardFrame, cardRepeatText, openCards, openCardsText } from "../shared/open-cards.ts";
 import { quiet } from "../shared/quietframe.ts";
-import { ME, roomFrame } from "./room-frames.mjs";
+import { delivery, ME, roomFrame } from "./room-frames.mjs";
 
 // Exercise the canonical batch door bundled as in the pi/OpenCode artifacts.
 const { outputFiles } = await build({
@@ -25,6 +25,7 @@ test("clipped batches use only the last input snapshot, not shown bodies or ride
     const frames = Array.from({ length: 21 }, (_, i) => ({
       type: "message",
       id: `snapshot-${i}`,
+      ...delivery(`snapshot-${i}`),
       body: `body-${i}-end`,
       my_open_cards: i === 20 ? last : { count: 2, oldest_at: "2026-11-10T12:00:00Z" },
     }));

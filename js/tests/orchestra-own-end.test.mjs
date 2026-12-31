@@ -35,7 +35,10 @@ test("crash with an open share: one revoke by the seat's own session, no stop, n
   const got = inheritCall(platformCall(f), readRuns(f.auth));
   assert.ok("row" in got, JSON.stringify(got));
   assert.equal(got.row.launcher, "lab-claude");
-  assert.equal(await seatRevoked(a.url, "synthetic", "room", 5, KARTA, [own]), null);
+  assert.equal(
+    await seatRevoked(a.url, "synthetic", { realm: f.row.realm, room: "42" }, 5, KARTA, [own]),
+    null,
+  );
 });
 
 test("an own exit stop that expired is never a person's stop for a headless run (#12863, #12941)", async (t) => {
@@ -43,10 +46,10 @@ test("an own exit stop that expired is never a person's stop for a headless run 
   const f = await crashed(t, a, {
     state: "stopping",
     stopping_at: "2026-01-01T00:00:00.000Z",
-    order_id: "order-0",
-    orders: ["order-0"],
+    order_id: "r5-o90",
+    orders: ["r5-o90"],
     stop_outcome: "expired",
-    sent: [{ order: "order-0", seat: SEAT, reason: "client_exited" }],
+    sent: [{ order: "r5-o90", seat: SEAT, reason: "client_exited" }],
   });
   await observeExec(f.auth, a.url, "synthetic");
   const own = readRuns(f.auth).own;

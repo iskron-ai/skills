@@ -6,10 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { caseHistory, GOOD, invite, leading, REALM, ROOM } from "./orchestra-raise-kit.mjs";
+import { caseHistory, GOOD, invite, leading, REALM, RN, ROOM } from "./orchestra-raise-kit.mjs";
 
-const TEAM = "@nks/other";
-const key = (n, realm = REALM) => `${realm}|${ROOM}|${n}`;
+const TEAM = "@nks/drugoy";
+const TEAM_RN = "r7";
+const key = (n, realm = RN) => `${realm}|${ROOM}|${n}`;
 
 function marker(t) {
   const dir = mkdtempSync(join(tmpdir(), "iskron-guards-"));
@@ -93,16 +94,16 @@ for (const how of ["repeat", "fresh raise"])
     const lay = (runs) => {
       if (!runs[key(9)]) return;
       const { tree, relaunch, terminal, ...rest } = runs[key(9)];
-      runs[key(42, TEAM)] = {
+      runs[key(42, TEAM_RN)] = {
         ...rest,
-        realm: TEAM,
+        realm: TEAM_RN,
         invite: 42,
         state: "raised",
-        standing_id: "frozen-seat",
+        standing_id: "r7/s801",
       };
       if (how === "fresh raise") delete runs[key(9)];
     };
-    await edit(o, lay, (runs) => !!runs[key(42, TEAM)] && (how === "repeat" || !runs[key(9)]));
+    await edit(o, lay, (runs) => !!runs[key(42, TEAM_RN)] && (how === "repeat" || !runs[key(9)]));
     caseHistory(o.fake, [invite(10, GOOD)]);
     await o.fake.control({
       orchestra: {
@@ -114,5 +115,5 @@ for (const how of ["repeat", "fresh raise"])
     });
     const r = await o.step();
     if (how === "fresh raise") assert.match(r.err, /invite 10: launched/);
-    assert.equal(o.runs()[key(42, TEAM)]?.standing_id, "frozen-seat");
+    assert.equal(o.runs()[key(42, TEAM_RN)]?.standing_id, "r7/s801");
   });

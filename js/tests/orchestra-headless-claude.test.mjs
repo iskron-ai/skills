@@ -5,11 +5,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { REALM, ROOM } from "./dsh-kit.mjs";
+import { RN, ROOM } from "./dsh-kit.mjs";
 import { headlessInvite, leadingHeadless, MODELS } from "./headless-kit.mjs";
 
-const KARTA = "22222222-2222-4222-8222-222222222222";
-const LEAD = "33333333-3333-4333-8333-333333333333";
+const KARTA = "r5#931";
+const LEAD = "r5/s804";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const entry = (id, kind, extra = {}) => ({
@@ -84,9 +84,12 @@ test("claude: launched -p stream-json with its own session uuid, our bridge alon
   // The daemon's server named outright in the entry's env (D1), never left to what Claude passes.
   assert.equal(servers[0].env?.ISKRON_BRIDGE_URL, `${o.fake.base}/mcp`, JSON.stringify(servers[0]));
   assert.equal(call.cwd, run.worktree);
-  assert.deepEqual(JSON.parse(call.spawned_for), { invite: 52, room: ROOM });
+  assert.deepEqual(JSON.parse(call.spawned_for), {
+    realm: "r5",
+    spawned_for: { room: Number(ROOM), invite: 52 },
+  });
   assert.equal(call.orchestra, null);
-  assert.ok(call.argv.at(-1).startsWith(`start ${REALM} #931 `), call.argv.at(-1));
+  assert.ok(call.argv.at(-1).startsWith(`start ${RN} #931 `), call.argv.at(-1));
   assert.equal(run.dsh.session, id, "the init event's session id is recorded on the row");
   assert.equal(o.orcaCalls().length, 0);
 });

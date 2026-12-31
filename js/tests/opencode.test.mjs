@@ -48,6 +48,7 @@ import { fileURLToPath } from "node:url";
 import { Backlog } from "../bridge/backlog.ts";
 import { sharedServer } from "../opencode/shared-server.ts";
 import { staleBatch } from "../shared/stalebatch.ts";
+import { seenKey, wordSeq } from "./fake-addresses.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import {
   BATCH_MS,
@@ -75,6 +76,7 @@ import {
   bodyLapsed,
   BORIS,
   closing,
+  delivery,
   directWord,
   graphOther,
   graphPosed,
@@ -86,6 +88,7 @@ import {
   link,
   ME,
   ME_ID,
+  ME_SEAT,
   MY_KARTA,
   OTHER_KEY,
   ownBody,
@@ -987,7 +990,7 @@ test("each root session gets its own bridge, and a frame goes to the session who
     await until(() => /канал слушает/.test(rec.said()), "the hello line");
     assert.equal(rec.prompts.length, 0, "hello must not wake the agent");
     appendFileSync(`${b.events}.${pidB}`, event("frame", { frame: frame("для второй"), raw: "" }));
-    const first = { ...frame("для первой"), realm: "@nks/nks-dev" };
+    const first = { ...frame("для первой"), ...delivery("msg-1") };
     appendFileSync(`${b.events}.${pidA}`, event("frame", { frame: first, raw: "" }));
     await until(() => rec.prompts.length === 2, "both frames to be prompted");
     const to = Object.fromEntries(rec.prompts.map((p) => [p.sessionID, p.text]));
@@ -998,9 +1001,9 @@ test("each root session gets its own bridge, and a frame goes to the session who
       "steer",
       "a live frame steers into the running turn; queue would surface one frame per turn (#5233)",
     );
-    assert.match(
+    assert.equal(
       to["s-a"],
-      /^роль #1226 \(@alari:telegram-bot\)\nдля первой\nответ: iskron_channel\(action="send", realm=@nks\/nks-dev, karta=1226, standing=@alari:telegram-bot, in_reply_to=msg-1, text=…\)\nкарточек к тебе без ответа: неизвестно$/,
+      `роль #1226 (@alari:telegram-bot)\nдля первой\nответ: iskron_channel(action="send", realm=r5, karta=1226, standing=@alari:telegram-bot, in_reply_to=${wordSeq("msg-1")}, text=…)\nкарточек к тебе без ответа: неизвестно`,
       "who speaks and the text once — short (#6081); a direct word names its reply door (#9128)",
     );
   } finally {
@@ -1076,7 +1079,7 @@ test("the root's counts ride the root's next prompt, never a subagent's", async 
     );
     assert.match(
       await rec.context("root"),
-      /^\[iskron\] №7 \(realm="nks-dev"\) «Стенд»: записей 1, тебе 0/,
+      /^\[iskron\] №7 \(realm="r5"\) «Стенд»: записей 1, тебе 0/,
     );
     assert.equal(await rec.context("root"), "", "counts ride once");
   } finally {
@@ -7006,7 +7009,7 @@ test("a lead child's end: a place its bridge could not revoke comes as a correct
 // #11232: every satellite of a session is `.sub-1`, so a revoke by that name is refused (and
 // without karta refused before that). The correction names the seat by its graph, role and id.
 test("a lead child's end: the correction names the seat left by its id and role, not by the repeated name", async () => {
-  const id = "5eed0000-0000-4000-8000-000000000001";
+  const id = "r5/s1001";
   const seats = JSON.stringify([{ realm: "@nks/nks-dev", karta: "931", name: SUB, id }]);
   const { rec, childPid } = await leadChild("lead-unrevoked-id", {
     FB_END_FAILED: SUB,
@@ -7020,10 +7023,10 @@ test("a lead child's end: the correction names the seat left by its id and role,
     await until(fix, "the correction in the parent");
     assert.match(
       fix().text,
-      new RegExp(`action="revoke", realm="@nks/nks-dev", karta="931", channel="${id}"`),
+      /action="revoke", realm="r5", karta="931", standing="s1001"/,
       fix().text,
     );
-    assert.doesNotMatch(fix().text, /standing=/, fix().text);
+    assert.doesNotMatch(fix().text, /standing="[^"]*sub-|channel=/, fix().text);
   } finally {
     await rec.stop();
   }
@@ -7596,7 +7599,7 @@ test("the launcher's revoke of its child's place ends the child for good: the ch
 // `.sub-1`, which a newer satellite may hold by now. The launcher's revoke goes by that id — the
 // child's own seat — never by the name.
 test("the launcher's revoke of a seat its child's bridge left names the child's seat id, not the repeated name", async () => {
-  const id = "5eed0000-0000-4000-8000-000000000002";
+  const id = "r5/s1002";
   const seats = JSON.stringify([{ ...ROOT_PLACE, name: SUB, id }]);
   const { rec, rootPid, childPid, sent } = await leadChild("lead-release-id", {
     FB_END_FAILED: SUB,
@@ -7611,8 +7614,10 @@ test("the launcher's revoke of a seat its child's bridge left names the child's 
     await until(() => !alive(childPid), "the child's bridge to go");
     const revokes = sent().filter((c) => c.pid === rootPid && c.arguments.action === "revoke");
     assert.equal(revokes.length, 1, JSON.stringify(revokes));
-    assert.equal(revokes[0].arguments.channel, id, JSON.stringify(revokes[0]));
-    assert.equal(revokes[0].arguments.standing, undefined, JSON.stringify(revokes[0]));
+    // standing=s<N> in the seat's own graph; `channel` names a channel, never a seat (#15404).
+    assert.equal(revokes[0].arguments.standing, "s1002", JSON.stringify(revokes[0]));
+    assert.equal(revokes[0].arguments.realm, "r5", JSON.stringify(revokes[0]));
+    assert.equal(revokes[0].arguments.channel, undefined, JSON.stringify(revokes[0]));
     assert.equal(revokes[0].arguments.karta, ROOT_PLACE.karta);
     assert.match(word.content, /отпущен/);
   } finally {
@@ -9741,8 +9746,8 @@ test("a dead child bridge is replaced by a fresh child bridge that resumes the c
 
 /** Строка счёта дела проб без адресованных месту (#6574). */
 const countOf = (n, since, zachin = "Стенд") =>
-  `№7 (realm="nks-dev") «${zachin}»: записей ${n}, тебе 0; ` +
-  `целиком — iskron_case(realm="nks-dev", action="history", room="7", since="${since}").\nкарточек к тебе без ответа: неизвестно`;
+  `№7 (realm="r5") «${zachin}»: записей ${n}, тебе 0; ` +
+  `целиком — iskron_case(realm="r5", action="history", room="7", since="${since}").\nкарточек к тебе без ответа: неизвестно`;
 
 test("a room frame to me reaches the agent short: case, entry, words, who, no answer call; a word to all queues as a count, a platform record with no author is the platform's", async () => {
   const b = bridgeEnv("room");
@@ -9759,7 +9764,7 @@ test("a room frame to me reaches the agent short: case, entry, words, who, no an
     const text = rec.prompts[0].text;
     assert.match(
       text,
-      /^№7 \(realm="nks-dev"\) «Стенд» \[41\] слово от @aleksei:probe\n/,
+      /^№7 \(realm="r5"\) «Стенд» \[41\] слово от @aleksei:probe\n/,
       "the case, the entry, the kind in words and a doer's role, by via+auth",
     );
     assert.doesNotMatch(text, /ответ:/, "delivery asks no answer (#6574)");
@@ -9775,7 +9780,7 @@ test("a room frame to me reaches the agent short: case, entry, words, who, no an
     assert.equal(rec.prompts[1].delivery, "steer", "closed steers into the running turn");
     assert.match(
       rec.prompts[1].text,
-      /^№7 \(realm="nks-dev"\) «Стенд» \[42\] дело закрыто: consensus — платформа\nкарточек к тебе без ответа: неизвестно$/,
+      /^№7 \(realm="r5"\) «Стенд» \[42\] дело закрыто: consensus — платформа\nкарточек к тебе без ответа: неизвестно$/,
       "a room record without an author is the platform speaking, and waits no answer",
     );
 
@@ -9844,19 +9849,16 @@ for (const [server, en] of [
       if (en) {
         assert.doesNotMatch(word, CYRILLIC, word);
         assert.doesNotMatch(line, CYRILLIC, line);
-        assert.match(
-          word,
-          /^case №7 \(realm="nks-dev"\) «Bench» \[\d+\] message from @alex:probe\n/,
-        );
+        assert.match(word, /^case №7 \(realm="r5"\) «Bench» \[\d+\] message from @alex:probe\n/);
         assert.doesNotMatch(word, /answer:/);
         assert.match(
           line,
-          /^case №7 \(realm="nks-dev"\) «Bench»: 1 records, yours 0; in full — iskron_case\(/,
+          /^case №7 \(realm="r5"\) «Bench»: 1 records, yours 0; in full — iskron_case\(/,
         );
       } else {
-        assert.match(word, /^№7 \(realm="nks-dev"\) «Bench» \[\d+\] слово от @alex:probe\n/);
+        assert.match(word, /^№7 \(realm="r5"\) «Bench» \[\d+\] слово от @alex:probe\n/);
         assert.doesNotMatch(word, /ответ:/);
-        assert.match(line, /^№7 \(realm="nks-dev"\) «Bench»: записей 1, тебе 0; целиком — /);
+        assert.match(line, /^№7 \(realm="r5"\) «Bench»: записей 1, тебе 0; целиком — /);
       }
       assert.doesNotMatch(line, /probes green/);
     } finally {
@@ -9887,7 +9889,7 @@ test("room kinds: closing steers a busy agent despite stack=defer and says who m
       /ведущий @aleksei:probe предлагает закрыть дело до 2026-09-23T10:05:00Z; свидетельства: 41/,
     );
     assert.match(p1.text, /ты можешь возразить — iskron_case\(action="object", in_reply_to=50\)/);
-    assert.match(p1.text, /^№7 \(realm="nks-dev"\) «Стенд» \[50\] /, "the case and the entry lead");
+    assert.match(p1.text, /^№7 \(realm="r5"\) «Стенд» \[50\] /, "the case and the entry lead");
     assert.match(
       p1.text,
       /\nсделано, см\. 41\nкарточек к тебе без ответа: неизвестно$/,
@@ -9912,7 +9914,7 @@ test("room kinds: closing steers a busy agent despite stack=defer and says who m
     assert.equal(r1.delivery, "steer", "an invite to my role interrupts");
     assert.match(
       r1.text,
-      /^№7 \(realm="nks-dev"\) «Стенд»: записей 5, тебе 1; [^\n]*since="43"\)\.\n/,
+      /^№7 \(realm="r5"\) «Стенд»: записей 5, тебе 1; [^\n]*since="43"\)\.\n/,
       "the counts waiting ride in front of the next prompt, the invite under them (#9654)",
     );
     assert.match(r1.text, /\n\[68\] @aleksei:probe зовёт 🚚 Поставщик плитки в дело/);
@@ -9923,7 +9925,7 @@ test("room kinds: closing steers a busy agent despite stack=defer and says who m
     await quiet(otherRealm); // my role's seq in another graph is not my role
     const r4 = await send(withdraw(71), 3);
     assert.equal(r4.delivery, "queue", "a withdrawn invite batches, even when it was mine");
-    assert.match(r4.text, /^№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1; /);
+    assert.match(r4.text, /^№7 \(realm="r5"\) «Стенд»: записей 3, тебе 1; /);
     assert.match(r4.text, /приглашение отозвано, отзывает @aleksei:probe/);
 
     const p6 = await send(roomFrame("invite", { entry_id: 64, key: `invite:${ME_ID}` }), 4);
@@ -9941,7 +9943,7 @@ test("room kinds: closing steers a busy agent despite stack=defer and says who m
     assert.equal(p9.delivery, "steer", "an invite to my own standing address interrupts too");
     assert.match(
       p9.text,
-      /^№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1; [^\n]*\n\[67\] /,
+      /^№7 \(realm="r5"\) «Стенд»: записей 3, тебе 1; [^\n]*\n\[67\] /,
       "the invite to another and opened, the invite to me under them (#9654)",
     );
     assert.doesNotMatch(p9.text, /Прораб/, "an invite to someone else is a count, no words");
@@ -10000,7 +10002,7 @@ test("question kinds: an answer to my seat steers; an answer to another and a wi
     assert.equal(a.delivery, "steer", "the answer to my question wakes me now");
     assert.match(
       a.text,
-      /^№7 \(realm="nks-dev"\) «Стенд»: записей 5, тебе 1; /,
+      /^№7 \(realm="r5"\) «Стенд»: записей 5, тебе 1; /,
       "the others ride as a count",
     );
     assert.match(
@@ -10010,7 +10012,7 @@ test("question kinds: an answer to my seat steers; an answer to another and a wi
     assert.doesNotMatch(a.text, /снят|@boris/);
     // A question to my seat (fields.to.standing) is mine even when its role is not mine.
     const toSeat = ask(97, MY_KARTA + 1);
-    toSeat.line.fields.to.standing = { id: ME_ID, standing: ME, name: "proba" };
+    toSeat.line.fields.to.standing = { ...ME_SEAT, standing: ME, name: "proba" };
     const s = await send(toSeat, 3);
     assert.equal(s.delivery, "queue", "a question to my seat comes in words");
     assert.match(s.text, /спрашивает роль 🚚 Поставщик плитки \(место @tester:proba\)/);
@@ -10094,7 +10096,7 @@ test("room kinds: a said in flight, bodies and aborts not to me prompt nothing a
     assert.equal(loudP.delivery, "steer", "body of a word to me with stack=interrupt steers");
     assert.match(
       loudP.text,
-      /^№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1; [^\n]*since="53"\)\.\n/,
+      /^№7 \(realm="r5"\) «Стенд»: записей 3, тебе 1; [^\n]*since="53"\)\.\n/,
     );
     assert.match(loudP.text, /\n\[61\] текст слова \[60\] от @aleksei:probe/);
     assert.match(
@@ -10211,8 +10213,8 @@ async function notifiedContext(mode) {
       readdirSync(folder)
         .filter((f) => f.endsWith(".seen"))
         .flatMap((f) => readFileSync(join(folder, f), "utf8").split("\n"));
-    assert.ok(!marks().includes("ev:10"), "notification is not actual context");
-    assert.ok(!marks().includes("ev:9"));
+    assert.ok(!marks().includes(seenKey("ev:10")), "notification is not actual context");
+    assert.ok(!marks().includes(seenKey("ev:9")));
     assert.equal(rec.prompts.length, 0);
     const ledger = join(
       folder,
@@ -10228,15 +10230,15 @@ async function notifiedContext(mode) {
       for (const f of [old, latest, old])
         await fake.control({ ws_send: JSON.stringify({ ...f, id: `restart-${f.id}` }) });
       await delay(300);
-      assert.ok(!marks().includes("ev:10"));
-      assert.ok(!marks().includes("ev:9"));
-      assert.equal(JSON.parse(readFileSync(ledger, "utf8")).entries[0].eventKey, "ev:10");
+      assert.ok(!marks().includes(seenKey("ev:10")));
+      assert.ok(!marks().includes(seenKey("ev:9")));
+      assert.equal(JSON.parse(readFileSync(ledger, "utf8")).entries[0].eventKey, seenKey("ev:10"));
     }
     if (mode === "stop") {
       await fake.control({ ws_close: 4001, ws_close_reason: "revoked:person" });
       await delay(300);
-      assert.ok(!marks().includes("ev:10"));
-      assert.ok(!marks().includes("ev:9"));
+      assert.ok(!marks().includes(seenKey("ev:10")));
+      assert.ok(!marks().includes(seenKey("ev:9")));
       assert.deepEqual(JSON.parse(readFileSync(ledger, "utf8")).entries, []);
       return;
     }
@@ -10251,9 +10253,9 @@ async function notifiedContext(mode) {
     }
     const context = await rec.context("receipt");
     assert.match(context, /ACTUAL_CONTEXT_LATEST/);
-    assert.ok(marks().includes("ev:10"));
+    assert.ok(marks().includes(seenKey("ev:10")));
     await fake.control({ ws_send: JSON.stringify({ ...old, id: "receipt-old-replay" }) });
-    await until(() => marks().includes("ev:9"), "retired after actual context");
+    await until(() => marks().includes(seenKey("ev:9")), "retired after actual context");
   } finally {
     await rec.stop();
     await fake.stop();
@@ -10411,7 +10413,7 @@ test("a person's word with from_person and no user_karta_seq steers as a person'
   assert.equal(prompts[0].delivery, "steer");
   assert.match(
     prompts[0].text,
-    /^№7 \(realm="nks-dev"\) «Стенд» \[110\] слово от @dmitry:phone \(человек\)\n/,
+    /^№7 \(realm="r5"\) «Стенд» \[110\] слово от @dmitry:phone \(человек\)\n/,
   );
   assert.match(prompts[0].text, /СЛОВО-ЧЕЛОВЕКА-110\nкарточек к тебе без ответа: неизвестно$/);
   assert.match(prompts.rode, /записей 1, тебе 0/);
@@ -10437,7 +10439,7 @@ test("B: a question to my role alone, the api's choice another seat or none, pro
 test("B control: a question to my role alone with me the api's choice comes in words", async () => {
   const prompts = await asidePrompts(
     "role-chosen",
-    [roleOnlyAsk(74, { id: ME_ID, standing: ME })],
+    [roleOnlyAsk(74, { ...ME_SEAT, standing: ME })],
     1,
   );
   assert.equal(prompts.length, 1);
@@ -10473,7 +10475,7 @@ test("progress lines of one key fold into the last: the count names the supersed
   );
   assert.match(
     prompts.rode,
-    /^ход\n\n№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 0, сменённых строк ключа 2; /,
+    /^ход\n\n№7 \(realm="r5"\) «Стенд»: записей 2, тебе 0, сменённых строк ключа 2; /,
   );
 });
 
@@ -10546,7 +10548,7 @@ test("(ж) the body of a reply to me and of an important word comes as text; the
   );
   assert.equal(prompts.length, 1);
   const text = prompts[0].text;
-  assert.match(text, /^№7 \(realm="nks-dev"\) «Стенд»: записей 5, тебе 4; /, text);
+  assert.match(text, /^№7 \(realm="r5"\) «Стенд»: записей 5, тебе 4; /, text);
   assert.match(text, /\n\[55\] текст слова \[54\] [^\n]*: ответ мне второй фазой\n/, text);
   assert.match(
     text,
@@ -10577,11 +10579,11 @@ test("a lone case frame to me is short: a said's text once, no JSON, «in reply 
   assert.equal(word.split("слово со стопкой interrupt").length - 1, 1, word);
   assert.match(
     word,
-    /^№7 \(realm="nks-dev"\) «Стенд» \[62\] слово от @aleksei:probe[^\n]*в ответ на \[60\]\n/,
+    /^№7 \(realm="r5"\) «Стенд» \[62\] слово от @aleksei:probe[^\n]*в ответ на \[60\]\n/,
   );
   assert.ok(!word.includes('{"'), word);
   const batch = prompts.find((p) => p.delivery === "queue").text.split("\n");
-  assert.match(batch[0], /^№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1; /);
+  assert.match(batch[0], /^№7 \(realm="r5"\) «Стенд»: записей 3, тебе 1; /);
   assert.match(batch[1], /^\[86\] слово от @aleksei:probe/);
   assert.equal(batch.length, 3, batch.join("\n"));
   assert.equal(batch[2], "карточек к тебе без ответа: неизвестно");
@@ -10596,7 +10598,7 @@ test("a direct word and a human word amid a case burst steer apart and whole; th
     await rec.call("iskron_channel", { action: "connect" }, "s-direct");
     const [pid] = pidsOf(b.log);
     // Both carry stack=defer: a stack is a case's word, not a reason to queue a direct word.
-    const direct = { ...directWord("direct-9"), stack: "defer", realm: "@nks/nks-dev" };
+    const direct = { ...directWord("direct-9"), stack: "defer" };
     const human = saidFrame("defer", 230);
     human.provenance = { ...human.provenance, as_person: true };
     appendFileSync(
@@ -10608,14 +10610,14 @@ test("a direct word and a human word amid a case burst steer apart and whole; th
     assert.equal(rec.prompts.length, 2, "two words apart, the ten case frames prompt nothing");
     const steered = rec.prompts.filter((p) => p.delivery === "steer");
     assert.equal(steered.length, 2, "neither word waits in the case queue");
-    assert.match(
+    assert.equal(
       steered[0].text,
-      /^роль #48 \(@alari:sosed\)\nпрямое слово соседа\nответ: iskron_channel\(action="send", realm=@nks\/nks-dev, karta=48, standing=@alari:sosed, in_reply_to=direct-9, text=…\)\nкарточек к тебе без ответа: неизвестно$/,
+      `роль #48 (@alari:sosed)\nпрямое слово соседа\nответ: iskron_channel(action="send", realm=r5, karta=48, standing=@alari:sosed, in_reply_to=${wordSeq("direct-9")}, text=…)\nкарточек к тебе без ответа: неизвестно`,
       "the direct word goes whole and short: who, the text and its reply door (#9128)",
     );
     assert.match(
       steered[1].text,
-      /^№7 \(realm="nks-dev"\) «Стенд» \[230\] слово от @aleksei:probe \(человек\)\n/,
+      /^№7 \(realm="r5"\) «Стенд» \[230\] слово от @aleksei:probe \(человек\)\n/,
     );
     assert.match(
       steered[1].text,
@@ -10644,9 +10646,10 @@ test("a direct word — a person's or a doer's — carries a full send under its
     await serverTools(rec);
     await rec.call("iskron_channel", { action: "connect" }, "s-human");
     const [pid] = pidsOf(b.log);
-    const windowWord = (id, provenance, realm = "@nks/nks-dev") => ({
+    // Граф и номер слова — публичные (#15404, #15406); нет части — нет и её номера.
+    const windowWord = (id, provenance, realm = "r5") => ({
       type: "message",
-      ...(id ? { id } : {}),
+      ...(id ? { id, message_seq: wordSeq(id) } : {}),
       ...(realm ? { realm } : {}),
       body: `СЛОВО-ИЗ-ОКНА-${id ?? "БЕЗ-ID"}`,
       provenance: { auth: "oidc", user: "dmitry", from_person: true, ...provenance },
@@ -10657,10 +10660,10 @@ test("a direct word — a person's or a doer's — carries a full send under its
         windowWord("win-9", { from_standing: "@dmitry:bridge", from_karta_seq: 1226 }),
         // Слово без места роли (as_person): роль адресата — из user_karta_seq.
         windowWord("win-12", { from_standing: "@dmitry:window", user_karta_seq: 1226 }),
-        // id места не называет его: standing у send — адрес или половина имени.
-        windowWord("win-10", { from_standing_id: "3c7a9e1b-seat", user_karta_seq: 1226 }),
+        // Номер места не называет его: standing у send — адрес или половина имени.
+        windowWord("win-10", { from_standing_seq: 77, user_karta_seq: 1226 }),
         windowWord("win-13", { from_standing: "@dmitry:window" }, ""),
-        { ...directWord("peer-9"), realm: "@nks/nks-dev" },
+        directWord("peer-9"),
         windowWord(null, { from_standing: "@dmitry:bridge", from_karta_seq: 1226 }),
       ]),
     );
@@ -10678,13 +10681,15 @@ test("a direct word — a person's or a doer's — carries a full send under its
       true,
     );
     // Полный вызов: ответ исполняется по напечатанной строке без восстановления данных.
-    assert.match(
+    const reply = (karta, standing, id) =>
+      `ответ: iskron_channel(action="send", realm=r5, karta=${karta}, standing=${standing}, in_reply_to=${wordSeq(id)}, text=…)`;
+    assert.equal(
       byWord("СЛОВО-ИЗ-ОКНА-win-9"),
-      /^человек @dmitry \(@dmitry:bridge\)\nСЛОВО-ИЗ-ОКНА-win-9\nответ: iskron_channel\(action="send", realm=@nks\/nks-dev, karta=1226, standing=@dmitry:bridge, in_reply_to=win-9, text=…\)$/,
+      `человек @dmitry (@dmitry:bridge)\nСЛОВО-ИЗ-ОКНА-win-9\n${reply(1226, "@dmitry:bridge", "win-9")}`,
     );
-    assert.match(
+    assert.equal(
       byWord("СЛОВО-ИЗ-ОКНА-win-12"),
-      /^человек @dmitry \(@dmitry:window\)\nСЛОВО-ИЗ-ОКНА-win-12\nответ: iskron_channel\(action="send", realm=@nks\/nks-dev, karta=1226, standing=@dmitry:window, in_reply_to=win-12, text=…\)$/,
+      `человек @dmitry (@dmitry:window)\nСЛОВО-ИЗ-ОКНА-win-12\n${reply(1226, "@dmitry:window", "win-12")}`,
     );
     assert.match(
       byWord("СЛОВО-ИЗ-ОКНА-win-10"),
@@ -10694,9 +10699,9 @@ test("a direct word — a person's or a doer's — carries a full send under its
       byWord("СЛОВО-ИЗ-ОКНА-win-13"),
       /^человек @dmitry \(@dmitry:window\)\nСЛОВО-ИЗ-ОКНА-win-13\nадреса для ответа нет: графа, роли человека$/,
     );
-    assert.match(
+    assert.equal(
       byWord("прямое слово соседа"),
-      /^роль #48 \(@alari:sosed\)\nпрямое слово соседа\nответ: iskron_channel\(action="send", realm=@nks\/nks-dev, karta=48, standing=@alari:sosed, in_reply_to=peer-9, text=…\)$/,
+      `роль #48 (@alari:sosed)\nпрямое слово соседа\n${reply(48, "@alari:sosed", "peer-9")}`,
     );
     assert.match(
       byWord("СЛОВО-ИЗ-ОКНА-БЕЗ-ID"),
@@ -10722,7 +10727,7 @@ test("a lone interrupting case frame still steers at once and whole", async () =
     assert.equal(rec.prompts[0].delivery, "steer");
     assert.match(
       rec.prompts[0].text,
-      /^№7 \(realm="nks-dev"\) «Стенд» \[50\] ведущий /,
+      /^№7 \(realm="r5"\) «Стенд» \[50\] ведущий /,
       "the case and the entry lead",
     );
     assert.match(
@@ -10758,10 +10763,7 @@ test("while the burst prompt waits in the session's queue, new case frames wait 
     await until(() => rec.prompts.length === 2, "the held frames after the take");
     assert.equal(rec.prompts[1].delivery, "queue");
     const held = rec.prompts[1].text.split("\n");
-    assert.match(
-      held[0],
-      /^№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 3; [^\n]*since="242"\)\.$/,
-    );
+    assert.match(held[0], /^№7 \(realm="r5"\) «Стенд»: записей 3, тебе 3; [^\n]*since="242"\)\.$/);
     assert.deepEqual(
       held.slice(1, -1).map((l) => /\[(\d+)\]/.exec(l)?.[1]),
       ["243", "244", "245"],
@@ -10815,15 +10817,15 @@ test("room kinds leave non-room frames and the old room shape as on main: every 
     );
     assert.match(
       rec.prompts[2].text,
-      /^№r-1 \(realm="nks-dev"\) «Стенд» \[71\] род text, стопка interrupt — роль #48\n/,
+      /^№7 \(realm="r5"\) «Стенд» \[71\] род text, стопка interrupt — роль #48\n/,
     );
     assert.match(
       rec.prompts[5].text,
-      /^№r-1 \(realm="nks-dev"\) «Стенд» \[74\] род auto, стопка interrupt\n/,
+      /^№7 \(realm="r5"\) «Стенд» \[74\] род auto, стопка interrupt\n/,
     );
     assert.match(
       rec.prompts[7].text,
-      /^№r-1 \(realm="nks-dev"\) «Стенд»: записей 1, тебе 1; [^\n]*\n\[76\] кадр room-old-76: /,
+      /^№7 \(realm="r5"\) «Стенд»: записей 1, тебе 1; [^\n]*\n\[76\] кадр room-old-76: /,
       "an old deferred room frame is a line of the case burst",
     );
     assert.ok(

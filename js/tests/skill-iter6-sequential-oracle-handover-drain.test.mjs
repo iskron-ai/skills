@@ -258,7 +258,7 @@ test("#13220: SIGTERM & planned handover drain mediators past HANDOVER_WAIT_MS, 
 test("#13219 & #13260: sequential 1-call-per-turn oracle discipline, restored topology (no anti-neighbor crutches), semantic nests, full ledger methodology, and TimerCondition rule", () => {
   const skill = (n) => readFileSync(join(ROOT, "skills", n, "SKILL.md"), "utf8");
   const REALM = "@nks/nks-dev";
-  const ROOM = "7ebd3132-4041-4ea7-a4e0-45663d895692";
+  const ROOM = "1317";
   for (const mode of ["oracle_collab", "oracle_case"]) {
     const ru = ORCHESTRA.ru.dshBrief(REALM, 2816, ROOM, mode);
     const en = ORCHESTRA.en.dshBrief(REALM, 2816, ROOM, mode);

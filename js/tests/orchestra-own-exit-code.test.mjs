@@ -26,7 +26,7 @@ async function child(t, ms, code) {
   const events = join(dir, "events.ndjson");
   const s = await spawnOwn(
     PASS,
-    { worktree: dir, invite: 1, room: "r" },
+    { worktree: dir, realm: "r5", invite: 1, room: "1317" },
     {
       bin: process.execPath,
       argv: ["-e", `setTimeout(() => process.exit(${code}), ${ms})`],

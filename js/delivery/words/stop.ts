@@ -17,6 +17,8 @@ export interface StopWords {
    * true — его исход); стоп исполняется всё равно, исход уходит один раз, без повтора.
    */
   orderJournalRefused: (order: string, outcome: boolean) => string;
+  /** Человеку: исходы приказов прежней сборки не доставлены; n — сколько, номеров не называем (#8930). */
+  orderOfEarlierBuild: (n: number) => string;
 }
 
 const WHO_RU: Record<StopWho, string> = {
@@ -40,6 +42,9 @@ export const STOP: Readonly<Record<Lang, StopWords>> = {
       `приказ останова ${order}: журнал на диске не записал ${outcome ? "исход" : "приказ"} — ` +
       `стоп исполнен всё равно, ${outcome ? "исход" : "исход без «принят»"} отправлен один раз, ` +
       `без повтора после перезапуска моста; проверь каталог гранта (orders/)`,
+    orderOfEarlierBuild: (n) =>
+      `исход приказа останова, принятого прежней сборкой моста, серверу не доставлен (приказов — ${n}): ` +
+      `прежних номеров сервер не принимает, повтора не будет; приказ, ещё открытый на сервере, придёт снова под новым номером`,
   },
   en: {
     stopped: (name, who) =>
@@ -48,5 +53,8 @@ export const STOP: Readonly<Record<Lang, StopWords>> = {
       `stop order ${order}: the journal on disk did not take the ${outcome ? "outcome" : "order"} — ` +
       `the stop is executed all the same, ${outcome ? "the outcome" : "the outcome without accepted"} ` +
       `is sent once, not repeated after a bridge restart; check the grant directory (orders/)`,
+    orderOfEarlierBuild: (n) =>
+      `the outcome of a stop order taken by the bridge's earlier build was not delivered to the server (orders — ${n}): ` +
+      `the server takes no former numbers, it is not repeated; an order still open there comes again under its new number`,
   },
 };

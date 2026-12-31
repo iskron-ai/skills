@@ -14,12 +14,13 @@ import { expireLaunches } from "../bridge/orchestra-run-ends.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import { endUnseated } from "../bridge/orchestra-unseated.ts";
 import { RAISE_WINDOW_MS } from "../bridge/orchestra-window.ts";
+import { caseAsked, casePage, caseStatus } from "./fake-cases.mjs";
 
 test("early no-seat endings keep their cause", () => {
   for (const tag of ["dsh", "pi", "claude", "codex", "agy", "bb"])
     for (const cause of ["case_closed", "invite_withdrawn"])
       assert.equal(
-        endCause({ state: "ended", standing_id: "seat", why: `${tag}_no_seat_${cause}` }),
+        endCause({ state: "ended", standing_id: "r1/s801", why: `${tag}_no_seat_${cause}` }),
         "no_seat",
       );
 });
@@ -47,8 +48,8 @@ async function setup(t, config = {}) {
   });
   const runs = {
     k: {
-      realm: "@a/b",
-      room: "room",
+      realm: "r1",
+      room: "42",
       invite: 7,
       state: "launched",
       at: new Date().toISOString(),
@@ -63,7 +64,7 @@ async function setup(t, config = {}) {
     requests++;
     if (config.race) {
       const current = readRuns(dir);
-      current.k.standing_id = "seated";
+      current.k.standing_id = "r1/s807";
       current.k.state = "raised";
       current.k.n = 4;
       current.k.rooms = 2;
@@ -72,12 +73,11 @@ async function setup(t, config = {}) {
     }
     if (config.gone) config.gone.gone = true;
     if (config.fail) return res.writeHead(503).end();
-    const url = new URL(req.url, "http://localhost");
-    const since = Number(url.searchParams.get("since"));
-    const entries = (config.entries ?? []).filter((e) => e.id > since);
-    const body = url.pathname.endsWith("/history")
-      ? { items: entries, cursor: entries.at(-1)?.id ?? since }
-      : { status: config.closed ? "closed" : "open" };
+    const at = caseAsked(req);
+    if (!at) return res.writeHead(400).end("{}");
+    const body = at.history
+      ? casePage(config.entries ?? [], at)
+      : caseStatus(at, config.closed ? "closed" : "open");
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -156,7 +156,7 @@ test("seat arrives during read after expiry: later expiry must not stop it", asy
   await endUnseated(x.dir, x.url, "token", x.runs);
   await expireLaunches(x.runs);
   assert.equal(x.runs.k.state, "raised");
-  assert.equal(x.runs.k.standing_id, "seated");
+  assert.equal(x.runs.k.standing_id, "r1/s807");
   assert.equal(x.runs.k.n, 4);
   assert.equal(x.runs.k.rooms, 2);
   assert.equal(x.runs.k.sat, true);

@@ -60,6 +60,8 @@ const run = spawnSync(process.execPath, ["--test", ...process.argv.slice(2)], {
     [RUN_ENV]: id,
     ISKRON_BRIDGE_NO_UPDATE: "1",
     ISKRON_ORCHESTRA_DEFAULT: "0",
+    // The pause between two readings of a seat before connect (js/bridge/freeproof.ts), cut short.
+    ISKRON_BRIDGE_FREE_RECHECK_MS: "50",
     PATH: `${shim}${delimiter}${process.env.PATH}`,
   },
 });

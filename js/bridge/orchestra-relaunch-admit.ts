@@ -28,7 +28,8 @@ export async function admit(
   seen: BbSeen,
   noTake = false,
 ): Promise<
-  { own: Launcher; pass: LaunchPass; project?: string } | { code: string; hint?: string }
+  | { own: Launcher; pass: LaunchPass; project?: string; source: string }
+  | { code: string; hint?: string }
 > {
   const r = runs[key];
   // Its first launch never began: a new agent by the consent as it is now (#14646).
@@ -50,19 +51,20 @@ export async function admit(
   const { own } = resolved;
   const offer = own.harnesses[r.harness];
   const wasBb = r.relaunch?.provider !== undefined && r.relaunch?.project !== undefined;
-  if (wasBb !== !!offer.bb) return { code: "harness_not_offered" };
+  const untaken = !!r.relaunch?.untaken;
+  if (!untaken && wasBb !== !!offer.bb) return { code: "harness_not_offered" };
   const home = !!homeOf(own, r.realm, r.karta);
   let worktree: string;
   let project: string | undefined;
   if (offer.bb) {
-    const gate = await bbGate(own, offer.bb, { ...r }, g.canon, seen);
+    const gate = await bbGate(own, offer.bb, { ...r }, g.short, seen);
     if ("code" in gate) return gate;
     worktree = gate.worktree;
     project = gate.project;
   } else if (offer.dsh || offer.headless) {
     const spec = offer.dsh ?? offer.headless;
     if (!spec) return { code: "harness_not_offered" };
-    const gate = await dshCheckout(own, spec, { ...r }, g.canon);
+    const gate = await dshCheckout(own, spec, { ...r }, g.short);
     if ("code" in gate) return gate;
     worktree = gate.worktree;
   } else {
@@ -70,7 +72,7 @@ export async function admit(
     if (ready) return { code: ready };
     if (offer.exec && !execHost(own.host)) return { code: "exec_host_unverified" };
     if (offer.exec && !(await execRuntime())) return { code: "exec_runtime_unverified" };
-    if (r.tree?.temporary && !home) worktree = "";
+    if ((r.tree?.temporary || (untaken && !r.repository)) && !home) worktree = "";
     else {
       const checkouts = await orcaCheckouts();
       if (typeof checkouts === "string") return { code: checkouts };
@@ -79,14 +81,16 @@ export async function admit(
       worktree = got;
     }
   }
+  // Nothing was laid for it: the take and the tree are the repeat's own (beginRun).
+  if (untaken) return { own, pass, project, source: worktree };
   const source = worktree ? treePath(realpathSync.native(worktree)) : "";
   if (!r.tree || (r.tree.temporary ? !!source : !source || !sameTreePath(r.tree.source, source)))
     return { code: "checkout_changed" };
   if (!(await readyTree(authDir, key, r, source))) return { code: "tree_identity_unverified" };
-  const uncovered = await coverRefusal(r.worktree, r.realm, r.karta, g.canon, home);
+  const uncovered = await coverRefusal(r.worktree, r.realm, r.karta, g.short, home);
   if (uncovered) return { code: uncovered };
-  if (noTake) return { own, pass, project };
+  if (noTake) return { own, pass, project, source };
   const notOurs = await g.take(r.realm, r.room, r.invite);
   if (notOurs) return { code: notOurs };
-  return { own, pass, project };
+  return { own, pass, project, source };
 }

@@ -19,6 +19,8 @@ import type { OrchestraAnswer } from "./orchestra-door.ts";
 import { dshReady } from "./orchestra-dsh.ts";
 import { headlessReady } from "./orchestra-headless.ts";
 import { type Launchers, readLaunchers } from "./orchestra-launchers.ts";
+import { legacyOf } from "./orchestra-legacy-runs.ts";
+import { publicHomes } from "./orchestra-names.ts";
 import { type OnlyInvite, selectInvite } from "./orchestra-only.ts";
 import { type DefaultScope, outsideDefault, passNew } from "./orchestra-pass.ts";
 import { planLine } from "./orchestra-plan-line.ts";
@@ -28,7 +30,7 @@ import { resolveInvite } from "./orchestra-resolve.ts";
 import { roleRefusal } from "./orchestra-role.ts";
 import { readClones, readRuns, runKey } from "./orchestra-runs.ts";
 import { stoodCheckouts, stoodOf } from "./orchestra-stood.ts";
-import { realmCanon, stepTact, tactBoundary } from "./orchestra-tact.ts";
+import { realmShort, stepTact, tactBoundary } from "./orchestra-tact.ts";
 import { unclearLaunch } from "./orchestra-unclear.ts";
 
 const w = (): OrchestraWords => words(ORCHESTRA);
@@ -56,25 +58,17 @@ export async function planTact(
     token,
     boundary,
     undefined,
-    async (reads, canonical, _gone, _invited, failed) => {
+    async (reads, bounded, _gone, _invited, names) => {
       // The names as the api reads them (#8200); a graph the tact already named failed is
       // left out here, the rest are judged (#8202).
       const named = await tactBoundary(base, token, requested, own);
-      const unnamed = named.failed.find((f) => !failed?.includes(f.realm));
+      const known = new Set(names.failed.map((f) => f.realm));
+      const unnamed = named.failed.find((f) => !known.has(f.realm));
       if (unnamed)
         return { said: [w().stepUnresolvedRealm(unnamed.realm, unnamed.code)], hold: true };
       const read = new Set(reads.map((r) => r.realm));
-      const realms = named.realms.filter((r) => read.has(r) || !canonical.includes(r));
-      const result = await planResolved(
-        authDir,
-        base,
-        token,
-        mcpUrl,
-        realms,
-        canonical,
-        scope,
-        only,
-      );
+      const realms = named.realms.filter((r) => read.has(r) || !bounded.includes(r));
+      const result = await planResolved(authDir, base, token, mcpUrl, realms, bounded, scope, only);
       return { said: [result.said], hold: !result.ok };
     },
     true,
@@ -93,7 +87,7 @@ async function planResolved(
   only?: OnlyInvite,
 ): Promise<OrchestraAnswer> {
   if (!realms.length) return { ok: true, said: w().plan("") };
-  const canon = realmCanon(base, token);
+  const short = realmShort(base, token);
   const demands = await readDemands(base, token, realms, boundary);
   if (!demands.complete)
     return {
@@ -104,7 +98,7 @@ async function planResolved(
   if (selected && "code" in selected) return { ok: false, said: String(selected.code) };
   let ls: Launchers;
   try {
-    ls = await readLaunchers(mcpUrl, token);
+    ls = await publicHomes(await readLaunchers(mcpUrl, token), short);
   } catch (e) {
     return { ok: false, said: w().leadNoLaunchers((e as Error).message) };
   }
@@ -114,6 +108,7 @@ async function planResolved(
   // A copy: the launches judged here take their limit slots in it, never on disk.
   const runs = structuredClone(readRuns(authDir));
   const clones = readClones(authDir);
+  const legacy = await legacyOf(authDir, base, short);
   const rows = ls.refused.map((r) => w().leadDescription(r.what, r.code, r.nodes?.join(", ")));
   const account = accountOfLaunchers(ls);
   for (const source of selected ? [selected] : demands.start) {
@@ -138,6 +133,10 @@ async function planResolved(
       say(w().planAlready(had.state));
       continue;
     }
+    if (legacy.holds(source)) {
+      say(w().planRefuse(w().legacyHeld()));
+      continue;
+    }
     if (unclearLaunch(source, runs)) {
       refuse("launch_unclear");
       continue;
@@ -148,7 +147,7 @@ async function planResolved(
       continue;
     }
     // Orca and bb are not asked for checkouts in a dry run: their descriptions are judged able to name the checkout.
-    const stood = await stoodOf(ls, realm, String(row.repository ?? "").trim(), canon);
+    const stood = await stoodOf(ls, realm, String(row.repository ?? "").trim(), short);
     const resolved = resolveInvite(
       row,
       ls,
@@ -200,12 +199,12 @@ async function planResolved(
           own,
           repository,
           dsh
-            ? await stoodCheckouts(own, realm, repository, canon)
+            ? await stoodCheckouts(own, realm, repository, short)
             : () => ({ code: offer.bb ? "bb" : ORCA }),
           home,
         );
     if (typeof got === "string") {
-      const uncovered = await coverRefusal(got, realm, Number(row.karta), canon, !!home);
+      const uncovered = await coverRefusal(got, realm, Number(row.karta), short, !!home);
       if (uncovered) {
         refuse(uncovered);
         continue;

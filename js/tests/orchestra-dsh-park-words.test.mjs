@@ -17,12 +17,12 @@ import { invite, leadingDsh, REALM, ROOM } from "./dsh-kit.mjs";
 import { removeDir } from "./teardown-kit.mjs";
 
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
-const KARTA = "22222222-2222-4222-8222-222222222222";
-const LEAD = "33333333-3333-4333-8333-333333333333";
-const OTHER = "44444444-4444-4444-8444-444444444444";
+const KARTA = "r5#931";
+const LEAD = "r5/s804";
+const OTHER = "r5/s802";
 const NAME = "dsh-park-words";
 /** The initial room entries' seat — replaced by the real standing id once the seat stands. */
-const SEAT_PLACEHOLDER = "11111111-1111-4111-8111-111111111111";
+const SEAT_PLACEHOLDER = "r5/s801";
 
 const entry = (id, kind, extra = {}) => ({
   id,

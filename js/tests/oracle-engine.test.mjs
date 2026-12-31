@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { BUILT_CHANNEL } from "./built.mjs";
+import { sessionId, versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
 // graph @nks/nks-dev #13357 v10 — producer declaration artifact v0.73.
@@ -84,6 +85,7 @@ test("local dev engine uses createModelPort + createOracleEngine, callerStanding
   const cancelledUpstream = [];
   let upstreamId;
   const server = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     res.setHeader("content-type", "application/json");
@@ -172,7 +174,7 @@ test("local dev engine uses createModelPort + createOracleEngine, callerStanding
       upstreamStarted();
       await new Promise((resolve) => (releaseUpstream = resolve));
     }
-    if (msg.method === "initialize") res.setHeader("mcp-session-id", "probe");
+    if (msg.method === "initialize") res.setHeader("mcp-session-id", sessionId("probe"));
     if (msg.method === "tools/call")
       calls.push({ name: msg.params.name, raw: req.headers["x-iskron-raw-data"] });
     const lookCompanion =
@@ -999,6 +1001,7 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
     },
   ];
   const server = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");
@@ -1209,7 +1212,7 @@ test("real built oracle-engine.mjs bundle executes end-to-end through the bridge
       );
     }
     const msg = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    if (msg.method === "initialize") res.setHeader("mcp-session-id", "real-probe");
+    if (msg.method === "initialize") res.setHeader("mcp-session-id", sessionId("real-probe"));
     if (msg.method === "tools/call")
       mcpCalls.push({
         name: msg.params?.name,

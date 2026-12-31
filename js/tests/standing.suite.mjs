@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import { quiet } from "../shared/quietframe.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
 import { clockNotice } from "./clock-notices.mjs";
+import { nameOf, seenKey, wordSeq } from "./fake-addresses.mjs";
 import { startFakeCodex } from "./fake-codex.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { FIVE, snapshot } from "./open-cards-fixture.mjs";
@@ -46,6 +47,7 @@ import {
   addressedBody,
   addressedInFlight,
   addressedLeft,
+  again,
   answer,
   ask,
   askWithdrawn,
@@ -64,6 +66,7 @@ import {
   legacyRoom,
   ME,
   ME_ID,
+  ME_SEAT,
   MY_KARTA,
   myAnswer,
   nodeBound,
@@ -215,7 +218,8 @@ const waitSeen = (standings, id) =>
     () =>
       readdirSync(standings).some(
         (f) =>
-          f.endsWith(".seen") && readFileSync(join(standings, f), "utf8").split("\n").includes(id),
+          f.endsWith(".seen") &&
+          readFileSync(join(standings, f), "utf8").split("\n").includes(seenKey(id)),
       ),
     `the watchdog to mark ${id} delivered`,
   );
@@ -2325,7 +2329,7 @@ test("hello with pending and a platform wake each open a backlog window: the fra
   const frames = () =>
     bridge.notifications
       .filter((n) => n.params?.data?.kind === "frame")
-      .map((n) => n.params.data.frame?.id);
+      .map((n) => nameOf(n.params.data.frame?.id));
   await fake.control({ ws_send: JSON.stringify({ type: "hello", pending: 2 }) });
   await fake.control({
     ws_send: JSON.stringify({
@@ -2346,7 +2350,7 @@ test("hello with pending and a platform wake each open a backlog window: the fra
   await waitFor(() => backlogs().length === 1, "the backlog notification");
   const burst = backlogs()[0].params.data;
   assert.deepEqual(
-    burst.frames.map((f) => f.id),
+    burst.frames.map((f) => nameOf(f.id)),
     ["q1", "q2"],
     "the queue is handed over in the order it was received, not the order it came",
   );
@@ -2387,7 +2391,7 @@ test("hello with pending and a platform wake each open a backlog window: the fra
   });
   await waitFor(() => backlogs().length === 2, "the wake's backlog");
   assert.deepEqual(
-    backlogs()[1].params.data.frames.map((f) => f.id),
+    backlogs()[1].params.data.frames.map((f) => nameOf(f.id)),
     ["wake"],
   );
   assert.ok(frames().includes("peer"), "the neighbour's word as its own notification");
@@ -2411,24 +2415,25 @@ test("for a client that hears by notification a delivered frame is remembered in
   const sent = JSON.stringify({ id: "r-1", type: "message", body: "раз" });
   await fake.control({ ws_send: sent });
   await waitFor(
-    () => bridge.notifications.some((n) => n.params?.data?.frame?.id === "r-1"),
+    () => bridge.notifications.some((n) => nameOf(n.params?.data?.frame?.id) === "r-1"),
     "the frame",
   );
   await waitFor(
     () =>
       readdirSync(standings).some(
-        (f) => f.endsWith(".seen") && readFileSync(join(standings, f), "utf8").includes("r-1"),
+        (f) =>
+          f.endsWith(".seen") && readFileSync(join(standings, f), "utf8").includes(seenKey("r-1")),
       ),
     "the id to be remembered without a local client",
   );
   await fake.control({ ws_send: sent });
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(
-    bridge.notifications.filter((n) => n.params?.data?.frame?.id === "r-1").length,
+    bridge.notifications.filter((n) => nameOf(n.params?.data?.frame?.id) === "r-1").length,
     1,
     "the same frame must not wake the agent twice",
   );
-  assert.match(bridge.stderr, /frame r-1 came again/);
+  assert.ok(bridge.stderr.includes(`frame ${seenKey("r-1")} came again`), bridge.stderr);
 });
 
 // Case #1046: the life check (provenance.wake="life_check", api 0.130.0, not observed on the
@@ -2451,9 +2456,10 @@ test("a life check goes alone to a notified client — beside a wake window and 
   });
   await waitFor(() => fake.state.ws.size === 1, "the socket");
   const data = () => bridge.notifications.map((n) => n.params?.data).filter(Boolean);
-  const alone = (id) => data().filter((d) => d.kind === "frame" && d.frame?.id === id).length;
+  const alone = (id) =>
+    data().filter((d) => d.kind === "frame" && nameOf(d.frame?.id) === id).length;
   const batched = (id) =>
-    data().some((d) => /backlog|stale/.test(d.kind) && d.frames?.some((f) => f?.id === id));
+    data().some((d) => /backlog|stale/.test(d.kind) && d.frames?.some((f) => nameOf(f?.id) === id));
   await fake.control({ ws_send: JSON.stringify({ type: "hello", pending: 2 }) });
   await fake.control({ ws_send: lifeFrame("life-1") });
   await fake.control({
@@ -2497,9 +2503,9 @@ const OPENCODE_INIT = { ...INIT, clientInfo: { name: "opencode-iskron", version:
 const handedIds = (bridge, from = 0) =>
   bridge.notifications.slice(from).flatMap((n) => {
     const d = n.params?.data;
-    return [d?.frame?.id, ...(d?.frames ?? []).map((f) => f?.id)].filter(
-      (x) => typeof x === "string",
-    );
+    return [d?.frame?.id, ...(d?.frames ?? []).map((f) => f?.id)]
+      .filter((x) => typeof x === "string")
+      .map(nameOf);
   });
 /** Drop the socket and wait for the bridge to open another. */
 async function reconnect(fake) {
@@ -3546,11 +3552,14 @@ test("for a notified client .seen is written at the flush, not at arrival, and r
   await new Promise((r) => setTimeout(r, 400));
   assert.equal(backlogs().length, 0, "the window is still open");
   assert.ok(
-    !seen().includes("w1") && !seen().includes("w2"),
+    !seen().includes(seenKey("w1")) && !seen().includes(seenKey("w2")),
     "a frame in the window is not yet delivered — not in .seen",
   );
   await waitFor(() => backlogs().length === 1, "the flush");
-  assert.ok(seen().includes("w1") && seen().includes("w2"), "flushed frames are remembered");
+  assert.ok(
+    seen().includes(seenKey("w1")) && seen().includes(seenKey("w2")),
+    "flushed frames are remembered",
+  );
   // A second window, cut short by a release: the frames go out now, not never.
   await fake.control({ ws_send: JSON.stringify({ type: "hello", pending: 1 }) });
   await fake.control({ ws_send: JSON.stringify({ id: "w3", type: "message", body: "три" }) });
@@ -3562,7 +3571,7 @@ test("for a notified client .seen is written at the flush, not at arrival, and r
   await waitFor(() => backlogs().length === 2, "the window flushed by the release", 3000);
   assert.ok(Date.now() - t0 < 1000, "flushed at the release, not at the window's end");
   assert.deepEqual(
-    backlogs()[1].params.data.frames.map((f) => f.id),
+    backlogs()[1].params.data.frames.map((f) => nameOf(f.id)),
     ["w3"],
   );
 });
@@ -3614,15 +3623,21 @@ test("iskron/check finds its own place with karta «#931», and a neighbour x.pr
 // bare connect/mint/register alike — unless the move is deliberate (take=true);
 // the same place with take=true works as before, and a revoke of another place
 // never touches the one the bridge holds.
-test("revoking another seat by channel id preserves the parent's binding and socket", async (t) => {
-  const { fake, bridge, standings, dir, key } = await connected(t, {
-    fakeOpts: { futureArgs: { iskron_channel: ["channel"] } },
-  });
+// A seat's exact address in the tool is `standing: "sN"` in the named graph (#15404, #2363):
+// `channel` names a channel, and only a close.
+test("revoking another seat by its number preserves the parent's binding and socket", async (t) => {
+  const { fake, bridge, standings, dir, key } = await connected(t);
   await waitFor(() => fake.state.ws.size === 1, "the parent's socket");
+  const numberOf = (id) => `s${fake.state.addresses.seat(id, "r5").standing_seq}`;
   await fake.control({ places: [{ karta: 931, name: "child", standing_id: "other-seat-id" }] });
   const reply = await bridge.call("tools/call", 5, {
     name: "iskron_channel",
-    arguments: { realm: "r5", action: "revoke", karta: "931", channel: "other-seat-id" },
+    arguments: {
+      realm: "r5",
+      action: "revoke",
+      karta: "931",
+      standing: numberOf("other-seat-id"),
+    },
   });
   assert.ok(!reply.result?.isError, JSON.stringify(reply));
   assert.ok(
@@ -3631,12 +3646,12 @@ test("revoking another seat by channel id preserves the parent's binding and soc
   );
   const missing = await bridge.call("tools/call", 7, {
     name: "iskron_channel",
-    arguments: { realm: "r5", action: "revoke", karta: "931", channel: "unknown-seat-id" },
+    arguments: { realm: "r5", action: "revoke", karta: "931", standing: "s777" },
   });
-  assert.ok(missing.result?.isError, "an unknown id is refused");
+  assert.ok(missing.result?.isError, "an unknown number is refused");
   assert.ok(
     readdirSync(standings).some((f) => f.endsWith(".hold")),
-    "unknown id keeps parent hold",
+    "unknown number keeps parent hold",
   );
   await fake.control({ places: [{ karta: 931, name: "child2", standing_id: "second-child-id" }] });
   const explicit = await bridge.call("tools/call", 8, {
@@ -3645,14 +3660,13 @@ test("revoking another seat by channel id preserves the parent's binding and soc
       realm: "r5",
       action: "revoke",
       karta: "931",
-      channel: "second-child-id",
       standing: "@tester:child2",
     },
   });
   assert.ok(!explicit.result?.isError, JSON.stringify(explicit));
   assert.ok(
     readdirSync(standings).some((f) => f.endsWith(".hold")),
-    "id with name keeps parent hold",
+    "a full name keeps parent hold",
   );
   const status = await bridge.call("tools/call", 6, {
     name: "iskron_channel",
@@ -3670,10 +3684,8 @@ test("revoking another seat by channel id preserves the parent's binding and soc
   await waitFor(() => wd.out.includes("PARENT-AFTER-CHILD-REVOKE"), "the parent's incoming word");
 });
 
-test("revoking the held seat by channel id releases its binding quietly", async (t) => {
-  const { fake, bridge, standings } = await connected(t, {
-    fakeOpts: { futureArgs: { iskron_channel: ["channel"] } },
-  });
+test("revoking the held seat by its number releases its binding quietly", async (t) => {
+  const { fake, bridge, standings } = await connected(t);
   await waitFor(() => fake.state.ws.size === 1, "the held socket");
   const own = [...fake.state.channels.values()]
     .flatMap((c) => [...c.places.values()])
@@ -3681,7 +3693,12 @@ test("revoking the held seat by channel id releases its binding quietly", async 
   assert.ok(own?.standing_id, "the service named the held seat id");
   const reply = await bridge.call("tools/call", 5, {
     name: "iskron_channel",
-    arguments: { realm: "nks-dev", action: "revoke", karta: "931", channel: own.standing_id },
+    arguments: {
+      realm: "nks-dev",
+      action: "revoke",
+      karta: "931",
+      standing: `s${fake.state.addresses.seat(own.standing_id).standing_seq}`,
+    },
   });
   assert.ok(!reply.result?.isError, JSON.stringify(reply));
   await waitFor(() => fake.state.ws.size === 0, "the revoked socket to close");
@@ -4069,7 +4086,7 @@ test("five cards of the snapshot reach the seat socket as sent and the turn name
   const turn = wd.out.replace(/\s+/g, "");
   for (const c of FIVE)
     for (const fact of [
-      `№${c.room.number}(realm="${c.room.realm}")[${c.entry_id}]`,
+      `№${c.room.seq}(realm="${c.room.realm}")[${c.entry_id}]`,
       c.key,
       c.asked_at,
     ])
@@ -4098,7 +4115,7 @@ test("the built bridge renders a person's answer with one author, reference and 
 });
 
 // #9654: дело названо раз — в строке счёта; записи месту стоят под ней номером [N].
-const LABEL = '№7 (realm="nks-dev") «Стенд»';
+const LABEL = '№7 (realm="r5") «Стенд»';
 const onceIn = (text, ...values) => {
   for (const v of values) assert.equal(text.split(v).length - 1, 1, `«${v}» once in:\n${text}`);
 };
@@ -4122,15 +4139,11 @@ test("the watchdog prints a word and an ask to the seat at once and an ack in th
   assert.equal(wd.out.split(LABEL).length - 1, 3, wd.out);
   assert.match(
     wd.out,
-    /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; [^\n]*\n\[82\] [^\n]*\nТЕЛО-82\n/,
+    /№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; [^\n]*\n\[82\] [^\n]*\nТЕЛО-82\n/,
     wd.out,
   );
-  assert.match(wd.out, /\n№7 \(realm="nks-dev"\) «Стенд» \[83\] /, wd.out);
-  assert.match(
-    wd.out,
-    /№7 \(realm="nks-dev"\) «Стенд»: записей 1, тебе 1; [^\n]*\n\[84\] /,
-    wd.out,
-  );
+  assert.match(wd.out, /\n№7 \(realm="r5"\) «Стенд» \[83\] /, wd.out);
+  assert.match(wd.out, /№7 \(realm="r5"\) «Стенд»: записей 1, тебе 1; [^\n]*\n\[84\] /, wd.out);
 });
 
 test("the watchdog names an invited seat by one address", async (t) => {
@@ -4142,13 +4155,13 @@ test("the watchdog names an invited seat by one address", async (t) => {
     await wd.done;
   });
   await waitFor(() => wd.out.includes("слушаю стояние"), "the watchdog to attach");
-  const fields = { standing: { id: ME_ID, standing: ME, name: "proba" } };
+  const fields = { standing: { ...ME_SEAT, standing: ME, name: "proba" } };
   const invitation = roomFrame("invite", { entry_id: 85, key: `invite:${ME_ID}`, fields });
   delete invitation.room.realm;
   await sendRoom(fake, invitation);
   await waitFor(() => wd.out.includes("[85]"), "the invite");
   const line = wd.out.split("\n").find((l) => l.includes("[85]"));
-  assert.match(line, /№7 \(realm="@nks\/nks-dev"\)/);
+  assert.match(line, /№7 \(realm="r5"\)/);
   onceIn(line, ME);
   assert.doesNotMatch(line, /proba \(/, line);
 });
@@ -4166,11 +4179,7 @@ test("the watchdog prints a held count and a lone word to the seat with the case
   await quietThenNudge(fake, wd, 1000, 86);
   await new Promise((r) => setTimeout(r, 500));
   onceIn(wd.out, LABEL, "[86]", "записей");
-  assert.match(
-    wd.out,
-    /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; [^\n]*\n\[86\] /,
-    wd.out,
-  );
+  assert.match(wd.out, /№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; [^\n]*\n\[86\] /, wd.out);
 });
 
 test("the watchdog prints a held count in a stale batch of its case: the case once, one output", async (t) => {
@@ -4189,11 +4198,7 @@ test("the watchdog prints a held count in a stale batch of its case: the case on
   await waitFor(() => wd.out.includes("[82]"), "the stale batch", 6000);
   await new Promise((r) => setTimeout(r, 500));
   onceIn(wd.out, LABEL, "[82]", "записей");
-  assert.match(
-    wd.out,
-    /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; [^\n]*\n+\[82\] /,
-    wd.out,
-  );
+  assert.match(wd.out, /№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; [^\n]*\n+\[82\] /, wd.out);
 });
 
 test("the watchdog prints nothing for a stale batch already in the turn: its held count waits for the next word", async (t) => {
@@ -4226,7 +4231,7 @@ test("the watchdog prints nothing for a stale batch already in the turn: its hel
   await waitFor(() => wd.out.includes("[91]"), "the word to me", 10_000);
   const after = wd.out.slice(before + quiet.length);
   onceIn(after, LABEL, "записей");
-  assert.match(after, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; [^\n]*\n+\[91\] /, after);
+  assert.match(after, /№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; [^\n]*\n+\[91\] /, after);
 });
 
 // A guard: a held count that is a copy of the event the stale batch brings as text is not counted again.
@@ -4250,7 +4255,7 @@ test("the watchdog does not count again a held copy of the event a stale batch b
   await waitFor(() => wd.out.includes("[82]"), "the stale batch", 6000);
   await new Promise((r) => setTimeout(r, 500));
   onceIn(wd.out, LABEL, "[82]", "записей");
-  assert.match(wd.out, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; /, wd.out);
+  assert.match(wd.out, /№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; /, wd.out);
 });
 
 for (const [name, held, stale] of [
@@ -4297,7 +4302,7 @@ for (const [name, held, stale] of [
     await new Promise((r) => setTimeout(r, 500));
     const all = turns().join("\n\n");
     onceIn(all, LABEL, "[82]", "записей");
-    assert.match(all, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; [^\n]*\n+\[82\] /, all);
+    assert.match(all, /№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; [^\n]*\n+\[82\] /, all);
   });
 
 for (const kind of ["stale", "backlog"])
@@ -4352,7 +4357,7 @@ test("room kinds under the Monitor watchdog: progress and said defer wait; closi
   assert.ok(!wd.out.includes("стопкой defer"), `said defer text leaked:\n${wd.out}`);
   assert.match(
     wd.out,
-    /целиком — iskron_case\(realm="nks-dev", action="history", room="7", since="43"\)/,
+    /целиком — iskron_case\(realm="r5", action="history", room="7", since="43"\)/,
   );
   wd.proc.kill("SIGKILL");
   await wd.done;
@@ -4399,7 +4404,7 @@ test("an auto record about a child case batches in words and leaves no unknown-k
   assert.ok(Date.now() - sent >= 1800, "auto waited for the batch window, not interrupting");
   // #6574: auto — запись дела не месту, текст не доставляется; счёт и указатель.
   assert.ok(!wd.out.includes("дочернее дело №12 закрыто"), `auto words leaked:\n${wd.out}`);
-  assert.match(wd.out, /iskron_case\(realm="nks-dev", action="history", room="7", since="79"\)/);
+  assert.match(wd.out, /iskron_case\(realm="r5", action="history", room="7", since="79"\)/);
   assert.ok(!wd.out.includes("неизвестен"), `auto printed as unknown:\n${wd.out}`);
   assert.ok(
     !bridge.stderr.includes("неизвестен"),
@@ -4429,7 +4434,7 @@ async function batchOf(t, frames) {
 // #6574: записи не месте — числом; слова записей текстом в ход не идут.
 test("left and joined ride in the batch by count, their words do not arrive as text", async (t) => {
   const out = await batchOf(t, [leftExpired(84), joinedMember(85)]);
-  assert.match(out, /№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1/);
+  assert.match(out, /№7 \(realm="r5"\) «Стенд»: записей 3, тебе 1/);
   assert.ok(!out.includes("вышел"), `left words leaked:\n${out}`);
   assert.ok(!out.includes("вошёл"), `joined words leaked:\n${out}`);
 });
@@ -4442,14 +4447,14 @@ test("node records of every op ride in the batch by count, without their words",
     nodeOp("deleted", 89),
     nodeOp("undeleted", 90),
   ]);
-  assert.match(out, /№7 \(realm="nks-dev"\) «Стенд»: записей 5, тебе 1/);
+  assert.match(out, /№7 \(realm="r5"\) «Стенд»: записей 5, тебе 1/);
   assert.ok(!out.includes("узел #4057"), `node words leaked:\n${out}`);
   assert.ok(!out.includes("js-bundle"), `node names leaked:\n${out}`);
 });
 
 test("a bound node rides in the batch by count as well", async (t) => {
   const out = await batchOf(t, [nodeBound(86)]);
-  assert.match(out, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1/);
+  assert.match(out, /№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1/);
   assert.ok(!out.includes("в деле узел"), `node words leaked:\n${out}`);
 });
 
@@ -4503,7 +4508,7 @@ test("an inbox frame past the shown part of a wake-up window leaves its case cop
   assert.match(text, /записей 1/, `the case copy of a counted-only inbox frame vanished:\n${text}`);
   await sendRoom(fake, { ...nodeOp("updated", 92), event_id: 78 });
   await waitFor(
-    () => bridge.notifications.some((n) => n.params?.data?.frame?.id === "room-msg-92"),
+    () => bridge.notifications.some((n) => nameOf(n.params?.data?.frame?.id) === "room-msg-92"),
     "the later case copy offered",
   );
 });
@@ -4540,7 +4545,8 @@ test("a stale inbox frame past the shown part of its burst neither swallows a li
     init: { ...INIT, clientInfo: { name: "opencode-iskron", version: "1" } },
   });
   await waitFor(() => fake.state.ws.size === 1, "the socket");
-  const offered = (id) => bridge.notifications.some((n) => n.params?.data?.frame?.id === id);
+  const offered = (id) =>
+    bridge.notifications.some((n) => nameOf(n.params?.data?.frame?.id) === id);
   await fake.control({
     ws_send_many: [
       ...others(20, 3001, { stale: true }),
@@ -4718,7 +4724,8 @@ test("a human case record delivered as text marks its event: the inbox copy of i
     init: { ...INIT, clientInfo: { name: "opencode-iskron", version: "1" } },
   });
   await waitFor(() => fake.state.ws.size === 1, "the socket");
-  const offered = (id) => bridge.notifications.some((n) => n.params?.data?.frame?.id === id);
+  const offered = (id) =>
+    bridge.notifications.some((n) => nameOf(n.params?.data?.frame?.id) === id);
   const rec = nodeOp("updated", 120);
   await sendRoom(fake, {
     ...rec,
@@ -5142,15 +5149,19 @@ test("a stale case copy whose event went into the Codex thread while the door wa
 // (его StaleBurst, 22 лежалых кадра инбокса) — old-bridge-stale.json.
 test("a stale burst of the old bridge's form keeps its left-out count and marks the unshown as named by number, not as text", async (t) => {
   const { socketPathOf } = await import("../shared/standings.ts");
+  // The form is the old bridge's as recorded; the addresses in it are today's (#15406): the
+  // probe is about the form, and marks without a graph name no event of this seat any more.
   const old = JSON.parse(readFileSync(join(HERE, "old-bridge-stale.json"), "utf8"));
   assert.ok(old.unshown.includes("evs:300"), "the fixture is the old bridge's form");
+  old.unshown = old.unshown.map((mark) => seenKey(mark));
+  old.frames = old.frames.map((f) => again(f, f.id));
   const dir = mkdtempSync(join(tmpdir(), "iskron-oldstale-"));
   const key = "old--931--nks-dev";
   const path = socketPathOf(dir, key);
   const seenPath = join(dir, "old.seen");
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const copy = { ...nodeOp("updated", 120), event_id: 300 };
-  const live = { id: "live-o", type: "message", body: "живое-о" };
+  const live = again({ type: "message", body: "живое-о" }, "live-o");
   const put = (sock, ev) => sock.write(JSON.stringify(ev) + "\n");
   const door = createServer((sock) => {
     put(sock, { kind: "attached", key, buffered: 0, seen: seenPath });
@@ -5170,11 +5181,11 @@ test("a stale burst of the old bridge's form keeps its left-out count and marks 
     `the case copy of an event named only by number vanished:\n${wd.out}`,
   );
   await waitFor(
-    () => existsSync(seenPath) && readFileSync(seenPath, "utf8").includes("s-21"),
+    () => existsSync(seenPath) && readFileSync(seenPath, "utf8").includes(seenKey("s-21")),
     "the unshown marked",
   );
   const seen = readFileSync(seenPath, "utf8").split("\n");
-  assert.ok(seen.includes("cevs:300") && !seen.includes("evs:300"), seen.join(" "));
+  assert.ok(seen.includes("cevs:r5|300") && !seen.includes("evs:r5|300"), seen.join(" "));
   wd.proc.kill("SIGKILL");
   await wd.done;
 });
@@ -5292,7 +5303,7 @@ test("progress lines of one key fold into the last in a watchdog batch: the coun
   await waitFor(() => wd.out.includes("[48]"), "the batch with the word to me");
   assert.match(
     wd.out,
-    /№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1, сменённых строк ключа 2/,
+    /№7 \(realm="r5"\) «Стенд»: записей 3, тебе 1, сменённых строк ключа 2/,
     wd.out,
   );
   for (const id of [44, 45, 46, 47, 48]) await waitSeen(standings, `room-msg-${id}`);
@@ -5315,7 +5326,10 @@ test("a case record carrying the event_id of a delivered inbox frame is dropped;
   await waitFor(() => wd.out.includes("событие семьдесят семь"), "the inbox frame");
   await waitSeen(standings, "ev:77");
   await sendRoom(fake, { ...nodeOp("updated", 91), event_id: 77 });
-  await waitFor(() => bridge.stderr.includes("carries ev:77 already offered"), "the copy dropped");
+  await waitFor(
+    () => bridge.stderr.includes("carries ev:r5|77 already offered"),
+    "the copy dropped",
+  );
   await quietThenNudge(fake, wd, 1500, 990);
   assert.ok(
     !wd.out.includes("записей"),
@@ -5508,7 +5522,7 @@ test("an invite to my role reaches the Monitor watchdog at once; an invite to an
   assert.match(wd.out, /@aleksei:probe зовёт 🚚 Поставщик плитки в дело/);
   // #6574: отзыв приглашения мне — адресованная запись, строкой в пачке;
   // приглашение чужой роли — числом в шапке, без строки.
-  assert.match(wd.out, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1/);
+  assert.match(wd.out, /№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1/);
   assert.match(wd.out, /\[71\] приглашение отозвано, отзывает @aleksei:probe/);
   assert.ok(!wd.out.includes("[69] "), `another role's invite got a line:\n${wd.out}`);
   const flat = wd.out.replace(/\n/g, " ");
@@ -5539,7 +5553,7 @@ test("the exit watchdog does not leave on a batch of counts alone: the count hea
   assert.equal(r.exit, 0, `the word to me must wake: ${wd.err}`);
   // #6574: числа приходят шапкой перед словом; строки кадров не доставляются.
   // #9654: слово мне — под той же шапкой, дело названо раз.
-  assert.match(wd.out, /^№7 \(realm="nks-dev"\) «Стенд»: записей 3, тебе 1[^\n]*\n\[49\] /);
+  assert.match(wd.out, /^№7 \(realm="r5"\) «Стенд»: записей 3, тебе 1[^\n]*\n\[49\] /);
   assert.ok(
     !wd.out.includes("[46] ") && !wd.out.includes("[48] "),
     `frame lines handed over:\n${wd.out}`,
@@ -5559,8 +5573,8 @@ test("the exit watchdog: closing flushes the batch of counts, the watchdog leave
   await sendRoom(fake, closing());
   const r1 = await first.done;
   assert.equal(r1.exit, 0);
-  assert.match(first.out, /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1/);
-  assert.match(first.out, /iskron_case\(realm="nks-dev", action="history", room="7", since="48"\)/);
+  assert.match(first.out, /^№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1/);
+  assert.match(first.out, /iskron_case\(realm="r5", action="history", room="7", since="48"\)/);
   assert.ok(!first.out.includes("[49] "), `progress words handed over:\n${first.out}`);
   assert.match(first.out, /\n\[50\] ведущий [^\n]*предлагает закрыть дело/);
   const second = runClient("watchdog-exit", dir, key, 3000);
@@ -5804,8 +5818,8 @@ part("words");
 const ASIDE = "@aleksei:probe → @boris:probe";
 /** Строка счёта дела проб без адресованных месту (#6574). */
 const countOf = (n, since) =>
-  `№7 (realm="nks-dev") «Стенд»: записей ${n}, тебе 0; ` +
-  `целиком — iskron_case(realm="nks-dev", action="history", room="7", since="${since}").`;
+  `№7 (realm="r5") «Стенд»: записей ${n}, тебе 0; ` +
+  `целиком — iskron_case(realm="r5", action="history", room="7", since="${since}").`;
 /** The same count with the word to me under it, counted in it (#9654). */
 const countMine = (n, since) => countOf(n + 1, since).replace("тебе 0", "тебе 1");
 
@@ -6025,7 +6039,7 @@ test("a human word right after a case batch goes out alone under Monitor: a paus
   assert.match(
     wd.out,
     // At once, under the waiting count of its case, which names the case once (#9654).
-    /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1[^\n]*\n\[321\] слово от @dmitry:bridge \(человек\)/m,
+    /^№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1[^\n]*\n\[321\] слово от @dmitry:bridge \(человек\)/m,
     `printed at once, a human's:\n${wd.out}`,
   );
   wd.proc.kill("SIGKILL");
@@ -6394,7 +6408,9 @@ test("the Monitor watchdog: the head of a batch of frames already handed does no
   await sendRoom(fake, ack(70, 150, ME));
   await sendRoom(fake, progress(71));
   for (const f of readdirSync(standings).filter((x) => x.endsWith(".seen")))
-    writeFileSync(join(standings, f), "room-msg-70\nroom-msg-71\n", { flag: "a" });
+    writeFileSync(join(standings, f), `${seenKey("room-msg-70")}\n${seenKey("room-msg-71")}\n`, {
+      flag: "a",
+    });
   const wd = runClient("watchdog", dir, key, 15_000);
   await waitFor(() => wd.out.includes("слушаю стояние"), "the watchdog to attach");
   await new Promise((r) => setTimeout(r, 3000));
@@ -6430,7 +6446,7 @@ test("a case batch under Monitor has one count head and full addressed words, no
   // How to read it whole stands in the head: a cut takes the tail, not the head.
   assert.match(
     lines[head],
-    /^№7 \(realm="nks-dev"\) «Стенд»: записей 6, тебе 2; целиком — iskron_case\(realm="nks-dev", action="history", room="7", since="399"\)\.$/,
+    /^№7 \(realm="r5"\) «Стенд»: записей 6, тебе 2; целиком — iskron_case\(realm="r5", action="history", room="7", since="399"\)\.$/,
   );
   // No hint about an «older tool without since»: the delivery ships the tool with since.
   assert.doesNotMatch(wd.out, /старый тул|older tool/);
@@ -6458,9 +6474,9 @@ test("a lone interrupting said to me under Monitor prints whole and short: case,
   });
   await waitFor(() => wd.out.includes("КОНЕЦ-ЦЕЛ"), "the said printed", 3000);
   assert.ok(wd.out.includes(text), `the text whole:\n${wd.out}`);
-  assert.match(wd.out, /^№7 \(realm="nks-dev"\) «Стенд» \[500\] слово от @aleksei:probe/m);
+  assert.match(wd.out, /^№7 \(realm="r5"\) «Стенд» \[500\] слово от @aleksei:probe/m);
   assert.equal(wd.out.split("КОНЕЦ-ЦЕЛ").length - 1, 1, `the text once:\n${wd.out}`);
-  const own = wd.out.slice(wd.out.indexOf('№7 (realm="nks-dev") «Стенд» [500]')); // hello выше печатается как есть
+  const own = wd.out.slice(wd.out.indexOf('№7 (realm="r5") «Стенд» [500]')); // hello выше печатается как есть
   assert.ok(!own.includes('{"'), `no raw JSON:\n${own}`);
   assert.doesNotMatch(wd.out, /ответ: iskron_case/, "delivery asks no answer (#6574)");
   assert.ok(!wd.out.includes("записей"), `no batch:\n${wd.out}`);
@@ -6501,13 +6517,13 @@ for (const name of ["opencode-iskron", "pi-iskron"]) {
       ["wk-22", WAKE_HUMAN],
       ["wk-24", WAKE_DOER],
     ]) {
-      const got = alone.find((d) => d.frame.id === id);
+      const got = alone.find((d) => nameOf(d.frame.id) === id);
       assert.ok(got, `${id} comes as its own notification`);
       assert.equal(got.frame.body, text, `${id} whole`);
     }
     const burst = data().find((d) => d.kind === "backlog");
     assert.ok(
-      !burst.frames.some((f) => ["wk-22", "wk-24"].includes(f.id)),
+      !burst.frames.some((f) => ["wk-22", "wk-24"].includes(nameOf(f.id))),
       "no direct word in the batch",
     );
     assert.match(
@@ -6541,7 +6557,7 @@ test("a wake with a record to the seat and one not, of one case: one count «з�
   });
   await waitFor(() => data().some((d) => d.kind === "backlog"), "the wake batch", 5000);
   const burst = data().find((d) => d.kind === "backlog");
-  assert.match(burst.text, /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1; /, burst.text);
+  assert.match(burst.text, /^№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1; /, burst.text);
   assert.doesNotMatch(burst.text, /тебе 0/, burst.text);
   assert.match(burst.text, /\[45\] слово от @aleksei:probe[^\n]*\nслово со стопкой defer/);
   assert.doesNotMatch(burst.text, /пробы зелёные/, burst.text);
@@ -6600,7 +6616,7 @@ test("watchdog-codex: progress starts no turn; closing carries the batch count i
   // #6574: a ledger line not to the seat rides into the thread as a count, no words.
   assert.ok(
     second.startsWith(
-      '№7 (realm="nks-dev") «Стенд»: записей 2, тебе 1; целиком — iskron_case(realm="nks-dev", action="history", room="7", since="46").\n',
+      '№7 (realm="r5") «Стенд»: записей 2, тебе 1; целиком — iskron_case(realm="r5", action="history", room="7", since="46").\n',
     ),
     second,
   );
@@ -6632,7 +6648,7 @@ test("the exit watchdog re-armed after a batch of counts alone does not wake on 
   await nudge(fake, 49);
   const r = await wd.done;
   assert.equal(r.exit, 0, `the word to me must wake: ${wd.err}`);
-  assert.match(wd.out, /^№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1[^\n]*\n\[49\] /);
+  assert.match(wd.out, /^№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1[^\n]*\n\[49\] /);
   assert.ok(!wd.out.includes("[46] "), `the replayed record's line:\n${wd.out}`);
 });
 
@@ -6654,7 +6670,7 @@ test("the Monitor watchdog re-armed after a batch of counts alone prints nothing
   assert.ok(!after.includes("[46]") && !after.includes("записей"), `a count woke:\n${after}`);
   await nudge(fake, 49);
   await waitFor(() => wd.out.includes("[49]"), "the word to me", 3000);
-  assert.match(wd.out, /№7 \(realm="nks-dev"\) «Стенд»: записей 2, тебе 1[^\n]*\n\[49\] /);
+  assert.match(wd.out, /№7 \(realm="r5"\) «Стенд»: записей 2, тебе 1[^\n]*\n\[49\] /);
   wd.proc.kill("SIGKILL");
   await wd.done;
 });
@@ -6914,7 +6930,7 @@ for (const delivered of [false, true]) {
         readdirSync(standings).some(
           (f) =>
             f.endsWith(".graph-retirements.json") &&
-            readFileSync(join(standings, f), "utf8").includes('"eventKey":"ev:10"'),
+            readFileSync(join(standings, f), "utf8").includes('"eventKey":"ev:r5|10"'),
         ),
       "persisted latest relation",
     );
@@ -7001,7 +7017,7 @@ for (const fault of ["corrupt", "unknown", "atomic", "limit"]) {
       .filter((f) => f.endsWith(".seen"))
       .map((f) => readFileSync(join(standings, f), "utf8"))
       .join("\n");
-    assert.doesNotMatch(marks, /(?:^|\n)ev:(9|10)(?:\n|$)/);
+    assert.doesNotMatch(marks, /(?:^|\n)ev:r5\|(9|10)(?:\n|$)/);
     assert.equal(
       bridge.notifications.filter((n) =>
         n.params?.data?.text?.includes("graph retirement unavailable"),
@@ -7044,7 +7060,7 @@ test("graph inbox contract: a refused transfer leaves retirement keys pending fo
     .filter((f) => f.endsWith(".seen"))
     .map((f) => readFileSync(join(standings, f), "utf8"))
     .join("\n");
-  assert.doesNotMatch(before, /(?:^|\n)ev:(?:9|10)(?:\n|$)/, "refusal is not a receipt");
+  assert.doesNotMatch(before, /(?:^|\n)ev:r5\|(?:9|10)(?:\n|$)/, "refusal is not a receipt");
   refused.proc.kill("SIGKILL");
   await refused.done;
   const next = runClient("watchdog-exit", dir, key, 10000);
@@ -7089,7 +7105,7 @@ test("graph inbox contract: owner stop drops the bridge's pending soft batch", a
     .filter((f) => f.endsWith(".seen"))
     .map((f) => readFileSync(join(standings, f), "utf8"))
     .join("\n");
-  assert.doesNotMatch(marks, /(?:^|\n)ev:(?:9|10)(?:\n|$)/, "stop is not a delivery");
+  assert.doesNotMatch(marks, /(?:^|\n)ev:r5\|(?:9|10)(?:\n|$)/, "stop is not a delivery");
 });
 
 const LEGACY_AT_ONCE = () => [
@@ -7128,7 +7144,7 @@ test("the exit watchdog prints a doer's direct word with its id and reply line",
   assert.equal(r.exit, 0, wd.err);
   assert.ok(
     wd.out.includes(
-      'ответ: iskron_channel(action="send", realm=@nks/nks-dev, karta=48, standing=@alari:sosed, in_reply_to=agent-word-1, text=…)',
+      `ответ: iskron_channel(action="send", realm=r5, karta=48, standing=@alari:sosed, in_reply_to=${wordSeq("agent-word-1")}, text=…)`,
     ),
     wd.out,
   );
@@ -7311,7 +7327,7 @@ test("B control: a question to my role alone with me the api's choice comes to m
   await waitFor(() => fake.state.ws.size === 1, "the socket");
   const wd = runClient("watchdog", dir, key, 15_000);
   await waitFor(() => wd.out.includes("слушаю стояние"), "the watchdog to attach");
-  await sendRoom(fake, roleOnlyAsk(74, { id: ME_ID, standing: ME, name: "proba" }));
+  await sendRoom(fake, roleOnlyAsk(74, { ...ME_SEAT, standing: ME, name: "proba" }));
   await waitFor(() => wd.out.includes("ВОПРОС-РОЛИ-74"), "the question chosen for me", 1000);
   assert.ok(!wd.out.includes("записей"), `not in a batch (#11421):\n${wd.out}`);
   wd.proc.kill("SIGKILL");

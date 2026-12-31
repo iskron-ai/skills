@@ -11,16 +11,16 @@ import { FRAME_MARK } from "../delivery/index.ts";
 import { quiet } from "../shared/quietframe.ts";
 import { marked } from "../shared/turnend.ts";
 import { delay, plugin, SANDBOX, until } from "./opencode-kit.mjs";
-import { ME, ME_ID, PLATFORM, progress, roomFrame } from "./room-frames.mjs";
+import { ME, ME_SEAT, PLATFORM, progress, roomFrame } from "./room-frames.mjs";
 
 const FAKE_BRIDGE = join(dirname(fileURLToPath(import.meta.url)), "fake-bridge.mjs");
-const seat = { realm: "@nks/nks-dev", karta_seq: 931 };
+const seat = { karta_seq: 931 };
 const cards = { my_open_cards: { count: 0, oldest_at: null, items: [] } };
 const word = (entry_id) => ({
   ...roomFrame("said", {
     entry_id,
     stack: "defer",
-    fields: { to: { id: ME_ID, standing: ME } },
+    fields: { to: { ...ME_SEAT, standing: ME } },
     envelope: { addressee: ME },
     body: `слово ${entry_id}`,
   }),
@@ -29,7 +29,7 @@ const word = (entry_id) => ({
 });
 const taken = {
   ...roomFrame("taken", { entry_id: 20, author: PLATFORM, envelope: { in_reply_to: 9 } }),
-  in_reply_to_from: { id: ME_ID, standing: ME },
+  in_reply_to_from: { ...ME_SEAT, standing: ME },
   ...seat,
   ...cards,
 };
@@ -63,7 +63,7 @@ test("in a BB thread: a taken call prompts nothing, the words after it come as o
   lay(word(21), progress(22), word(23));
   await until(() => rec.prompts.length > 0, "the wake");
   const { text } = rec.prompts[0];
-  assert.ok(text.startsWith(`[iskron · @nks/nks-dev · ${ME} (#931)]\n\n📬 Тебе в делах\n`), text);
+  assert.ok(text.startsWith(`[iskron · r5 · ${ME} (#931)]\n\n📬 Тебе в делах\n`), text);
   assert.match(text, /№7 «Стенд» \[20\.\.23\]\n\[21\][^]*\n\[23\]/, text);
   assert.match(text, /🔇 фоном \(тебе 0\): №7 \+2 \(since 19\)/, text);
   assert.ok(!text.includes("карточек"), text);

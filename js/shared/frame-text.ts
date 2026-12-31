@@ -50,11 +50,12 @@ function casesOf(frames: Frame[]): Frame[][] {
   return [...by.values()];
 }
 
-/** Case of the frame: number (seq, else id), opening, graph; null — not a case frame. */
+import { caseAddress, positiveSeq } from "./public-address.ts";
+/** Case of the frame: number, opening, graph. */
 export function caseOf(frame: Frame): { room: string; zachin: string; realm: string } | null {
   const f = frame as Rec;
   const room = rec(f.room);
-  const n = idOf(room.seq) || idOf(room.id);
+  const n = caseAddress(room) && idOf(room.seq);
   if (!n) return null;
   const z = typeof room.zachin === "string" ? [...room.zachin.trim()] : [];
   const zachin = z.length > ZACHIN ? z.slice(0, ZACHIN).join("") + "…" : z.join("");
@@ -81,6 +82,8 @@ function userTag(user: unknown): string {
 /** Who speaks — one word from provenance: human, role with seat, sibling, platform. */
 function whoOf(frame: Frame, withPlace: boolean): string {
   const p = frame.provenance ?? {};
+  if (p.from_seat_kind === "service")
+    return T().secretary(positiveSeq(frame.karta_seq) ? frame.karta_seq : undefined);
   const origin = frame.origin ?? classifyOrigin(frame);
   if (origin === "platform") return W().whoPlatform();
   const sign = signOf(frame);
@@ -419,7 +422,7 @@ function cursorOf(frames: Frame[]): { realm: string; room: string; since: number
   if (entries.some((e) => !e || !Number.isSafeInteger(Number(e)) || Number(e) < 1)) return null;
   return {
     realm: c.realm,
-    room: JSON.stringify(String(room.seq ?? room.id)), // a string, as the tool takes it (#335)
+    room: JSON.stringify(String(room.seq)),
     since: Math.min(...entries.map(Number)) - 1,
   };
 }

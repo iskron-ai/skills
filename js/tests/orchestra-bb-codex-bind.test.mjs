@@ -22,9 +22,11 @@ import { ORCHESTRA, serverProtocol } from "../delivery/index.ts";
 import { newScope, runIn } from "../shared/scope.ts";
 import { bb, CALL } from "./bb-raise-kit.mjs";
 import { invite } from "./dsh-kit.mjs";
+import { caseAsked, casePage, caseStatus } from "./fake-cases.mjs";
 import { removeDir } from "./teardown-kit.mjs";
 
-const ROOM = "11111111-1111-4111-8111-111111111111";
+const ROOM = "1317";
+const PAIR = (invite) => ({ realm: "r5", invite, room: Number(ROOM) });
 
 test("#14982: non-OpenCode BB spawn prompt passes explicit cwd and spawned_for", async (t) => {
   const o = await bb(t, { mapped: true });
@@ -38,11 +40,11 @@ test("#14982: non-OpenCode BB spawn prompt passes explicit cwd and spawned_for",
   assert.ok(spawned, "expected bb thread spawn");
   assert.ok(spawned.prompt.includes(JSON.stringify(spawned.environment)), spawned.prompt);
   assert.ok(
-    spawned.prompt.includes(JSON.stringify({ invite: 7, room: o.run(7).room })),
+    spawned.prompt.includes(JSON.stringify({ room: Number(o.run(7).room), invite: 7 })),
     spawned.prompt,
   );
   assert.match(
-    ORCHESTRA.en.bbStandBrief("/wt", JSON.stringify({ invite: 7, room: ROOM })),
+    ORCHESTRA.en.bbStandBrief("/wt", JSON.stringify({ room: Number(ROOM), invite: 7 })),
     /spawned_for=.*"invite":7/,
   );
 });
@@ -54,12 +56,7 @@ test("#14982: global Codex MCP from non-git cache dir resolves unique unseated c
   const cacheDir = join(box, ".codex", "plugins", "cache", "iskron", "8.43.0");
   const homeDir = join(box, "home");
   const repoDir = join(box, "human-repo");
-  const worktree = join(
-    box,
-    "nks-ui",
-    ".worktrees",
-    "orchestra-9e24ce74-9c29-4f81-9ce0-259d77b778a0",
-  );
+  const worktree = join(box, "nks-ui", ".worktrees", "orchestra-op_nCTOdJwpT4Gc4CWdd7d4oA");
   mkdirSync(authDir, { recursive: true });
   mkdirSync(cacheDir, { recursive: true });
   mkdirSync(homeDir, { recursive: true });
@@ -67,7 +64,7 @@ test("#14982: global Codex MCP from non-git cache dir resolves unique unseated c
   mkdirSync(worktree, { recursive: true });
 
   const makeRun = (inviteN, room) => ({
-    realm: "@nks/nks-dev",
+    realm: "r5",
     room,
     invite: inviteN,
     karta: 2816,
@@ -103,42 +100,42 @@ test("#14982: global Codex MCP from non-git cache dir resolves unique unseated c
   // Without proven pair/thread/worktree, plugin cache dir, ordinary non-git dir, and human repo
   // must NEVER steal an unseated codex BB run by (realm, karta) alone (#14982).
   inScope(cacheDir, {}, () => {
-    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
+    assert.equal(launchBasis({ realm: "r5", karta: "#2816" }), undefined);
   });
 
   inScope(homeDir, { CODEX_THREAD_ID: "ordinary", CODEX_SANDBOX: "yes" }, () => {
-    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
+    assert.equal(launchBasis({ realm: "r5", karta: "#2816" }), undefined);
   });
 
   inScope(repoDir, {}, () => {
-    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
+    assert.equal(launchBasis({ realm: "r5", karta: "#2816" }), undefined);
   });
 
   // Proven thread or worktree cwd -> matches & resolves worktree.
   inScope(cacheDir, { BB_THREAD_ID: "thr_9" }, () => {
-    const basis = launchBasis({ realm: "@nks/nks-dev", karta: "#2816" });
-    assert.deepEqual(basis, { invite: 9, room: ROOM });
+    const basis = launchBasis({ realm: "r5", karta: "#2816" });
+    assert.deepEqual(basis, PAIR(9));
     assert.equal(runWorktreeForBasis(basis), worktree);
   });
 
   // Explicit spawned_for without cwd -> still resolves worktree.
   inScope(cacheDir, {}, () => {
     const basis = launchBasis({
-      realm: "@nks/nks-dev",
+      realm: "r5",
       karta: "#2816",
-      spawned_for: { invite: 9, room: ROOM },
+      spawned_for: { invite: 9, room: Number(ROOM) },
     });
-    assert.deepEqual(basis, { invite: 9, room: ROOM });
+    assert.deepEqual(basis, PAIR(9));
     assert.equal(runWorktreeForBasis(basis), worktree);
   });
 
   // Two unseated codex BB runs for the same (realm, karta) -> ambiguous, returns undefined.
   writeRuns(authDir, {
     k1: makeRun(9, ROOM),
-    k2: makeRun(10, "22222222-2222-4222-8222-222222222222"),
+    k2: makeRun(10, "1318"),
   });
   inScope(cacheDir, {}, () => {
-    assert.equal(launchBasis({ realm: "@nks/nks-dev", karta: "#2816" }), undefined);
+    assert.equal(launchBasis({ realm: "r5", karta: "#2816" }), undefined);
   });
 });
 
@@ -146,47 +143,25 @@ test("#14982: unseated BB clean exit with active joined seat in open case keeps 
   const box = mkdtempSync(join(tmpdir(), "iskron-bb-guard-"));
   t.after(() => removeDir(box));
   const authDir = join(box, "auth");
-  const worktree = join(
-    box,
-    "repo",
-    ".worktrees",
-    "orchestra-9e24ce74-9c29-4f81-9ce0-259d77b778a0",
-  );
+  const worktree = join(box, "repo", ".worktrees", "orchestra-op_nCTOdJwpT4Gc4CWdd7d4oA");
   mkdirSync(authDir, { recursive: true });
   mkdirSync(worktree, { recursive: true });
 
   const server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
     if (req.url?.includes("/history")) {
-      const since = Number(new URL(req.url, "http://127.0.0.1").searchParams.get("since") ?? "0");
-      if (since >= 9) {
-        res.end(JSON.stringify({ items: [], cursor: 9 }));
-        return;
-      }
-      res.end(
-        JSON.stringify({
-          items: [
-            { id: 5, kind: "invite", to_karta_node_id: "k_ui" },
-            {
-              id: 8,
-              kind: "joined",
-              author_standing_id: "seat_unlinked",
-              author_karta_node_id: "k_ui",
-            },
-            {
-              id: 9,
-              kind: "answer",
-              author_standing_id: "seat_unlinked",
-              author_karta_node_id: "k_ui",
-            },
-          ],
-          cursor: 9,
-        }),
-      );
+      const at = caseAsked(req);
+      const seen = { author_standing_id: "r5/s802", author_karta_node_id: "r5#2816" };
+      const entries = [
+        { id: 5, kind: "invite", to_karta_node_id: "r5#2816" },
+        { id: 8, kind: "joined", ...seen },
+        { id: 9, kind: "answer", ...seen },
+      ];
+      res.end(JSON.stringify(casePage(entries, at)));
       return;
     }
     if (req.url?.includes("/cases/v1/rooms/")) {
-      res.end(JSON.stringify({ status: "open" }));
+      res.end(JSON.stringify(caseStatus(caseAsked(req))));
       return;
     }
     res.end(JSON.stringify({ items: [], stop_orders: [], signals: [] }));
@@ -199,7 +174,7 @@ test("#14982: unseated BB clean exit with active joined seat in open case keeps 
   const key = "run_codex_1";
   writeRuns(authDir, {
     [key]: {
-      realm: "@nks/nks-dev",
+      realm: "r5",
       room: ROOM,
       invite: 5,
       karta: 2816,
@@ -212,12 +187,12 @@ test("#14982: unseated BB clean exit with active joined seat in open case keeps 
       at: new Date().toISOString(),
       tree: {
         state: "ready",
-        operation: "9e24ce74-9c29-4f81-9ce0-259d77b778a0",
+        operation: "op_nCTOdJwpT4Gc4CWdd7d4oA",
         source: join(box, "repo"),
         path: worktree,
         baseOID: "a".repeat(40),
         commonDir: join(box, "repo", ".git"),
-        realm: "@nks/nks-dev",
+        realm: "r5",
         room: ROOM,
         invite: 5,
         exit: new Date().toISOString(),
@@ -255,7 +230,7 @@ test("#14982: unseated BB clean exit with active joined seat in open case keeps 
         setConfig(readArgs(["--auth-dir", authDir]));
         if (standCwd) noteStandCwd(standCwd);
         claimResult(
-          { action: "register", realm: "@nks/nks-dev", spawned_for: { invite: 5, room: ROOM } },
+          { action: "register", realm: "r5", spawned_for: { invite: 5, room: Number(ROOM) } },
           {
             result: {
               isError: true,

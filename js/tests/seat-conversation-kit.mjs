@@ -81,15 +81,15 @@ child.on("exit", (c) => process.exit(c ?? 0));
 }
 
 /** A live run row in the daemon's registry, as the orchestrator writes it, naming a bb thread. */
-export function writeRunRow(dir, { thread, invite = 5, room = "r1", state = "raised" }) {
+export function writeRunRow(dir, { thread, invite = 5, room = "1317", state = "raised" }) {
   const run = join(dir, "run");
   mkdirSync(run, { recursive: true });
   writeFileSync(
     join(run, "orchestra-runs.json"),
     JSON.stringify({
       runs: {
-        [`nks-dev|${room}|${invite}`]: {
-          realm: "nks-dev",
+        [`r5|${room}|${invite}`]: {
+          realm: "r5",
           karta: 931,
           room,
           invite,

@@ -5,31 +5,40 @@ import { test } from "node:test";
 
 import { createSpawnStarts } from "../opencode/spawned-for.ts";
 
-const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+const pair = { invite: 7, room: 42 };
+const launch = { realm: "r5", spawned_for: pair };
 const receipt = {
   structuredContent: {
     action: "register",
-    seats: [{ seat_id: "seat-1", standing: "@alari:proba", spawned_for: pair }],
+    seats: [
+      {
+        realm: "r5",
+        standing_seq: 1,
+        holder_gen: 2,
+        channel_seq: 3,
+        standing: "@alari:proba",
+        spawned_for: pair,
+      },
+    ],
   },
 };
 
 async function claimed(args) {
   const starts = createSpawnStarts(async () => []);
-  await starts.prompt("s", `iskron/spawned_for: ${JSON.stringify(pair)}\nhello`, "m1");
+  await starts.prompt("s", `iskron/spawned_for: ${JSON.stringify(launch)}\nhello`, "m1");
   starts.verify("s", { action: "register", name: "proba", spawned_for: pair, ...args }, receipt);
   return starts;
 }
 
 test("a claim without a realm string: no taken word, never «undefined»", async () => {
   for (const realm of [undefined, 5, ""]) {
-    const word = (await claimed(realm === undefined ? {} : { realm })).taken("s");
-    assert.equal(word, null, `realm ${JSON.stringify(realm)}: ${word}`);
+    await assert.rejects(claimed({ realm }), /spawned_for/);
   }
 });
 
 // №4050 [55]: a failed re-registration after the confirmed claim refuses that call only.
 test("after the confirmed claim a failed register again does not shut the session", async () => {
-  const starts = await claimed({ realm: "@nks/nks-dev" });
+  const starts = await claimed({ realm: "r5" });
   assert.throws(() =>
     starts.verify("s", { action: "register", name: "other", spawned_for: pair }, { isError: true }),
   );
@@ -39,16 +48,16 @@ test("after the confirmed claim a failed register again does not shut the sessio
 
 // The same pair asked again by the session that holds it: answered without the wire.
 test("a stand again with the held pair is answered by the session's own seat", async () => {
-  const starts = await claimed({ realm: "@nks/nks-dev", karta: "931" });
-  const args = { realm: "@nks/nks-dev", karta: "931", spawned_for: pair };
+  const starts = await claimed({ realm: "r5", karta: "931" });
+  const args = { realm: "r5", karta: "931", spawned_for: pair };
   const word = starts.apply("s", "iskron_stand", args);
   assert.ok(typeof word === "string" && word.includes("@alari:proba"), String(word));
   assert.ok(word.includes(pair.room), word);
-  const inherited = starts.apply("s", "iskron_stand", { realm: "@nks/nks-dev", karta: "931" });
+  const inherited = starts.apply("s", "iskron_stand", { realm: "r5", karta: "931" });
   assert.equal(inherited, word);
   const other = { invite: 8, room: pair.room };
   assert.throws(() =>
-    starts.apply("s", "iskron_stand", { realm: "@nks/nks-dev", karta: "931", spawned_for: other }),
+    starts.apply("s", "iskron_stand", { realm: "r5", karta: "931", spawned_for: other }),
   );
 });
 
@@ -64,16 +73,16 @@ test("a stand carrying an act beyond registration reaches the bridge", async () 
     { repeat_knock: true },
   ];
   for (const act of acts) {
-    const starts = await claimed({ realm: "@nks/nks-dev", karta: "931" });
-    const args = { realm: "@nks/nks-dev", karta: "931", ...act };
+    const starts = await claimed({ realm: "r5", karta: "931" });
+    const args = { realm: "r5", karta: "931", ...act };
     assert.equal(starts.apply("s", "iskron_stand", args), undefined, JSON.stringify(act));
     assert.ok(!Object.hasOwn(args, "spawned_for"), `${JSON.stringify(act)}: pair re-attached`);
   }
 });
 
 test("a claim with its realm names that graph", async () => {
-  const word = (await claimed({ realm: "@nks/nks-dev" })).taken("s");
-  assert.ok(word?.includes("@nks/nks-dev") && word.includes(pair.room), word ?? "(none)");
+  const word = (await claimed({ realm: "r5" })).taken("s");
+  assert.ok(word?.includes("r5") && word.includes(pair.room), word ?? "(none)");
 });
 
 // #9959 v16, #9969 v12: the orchestrator submits the pair and the brief on one line — a
@@ -83,14 +92,14 @@ test("the one-line form seats the pair and hands the session the same-line remai
   const starts = createSpawnStarts(async () => []);
   const one = await starts.prompt(
     "s1",
-    `iskron/spawned_for: ${JSON.stringify(pair)} brief after the pair`,
+    `iskron/spawned_for: ${JSON.stringify(launch)} brief after the pair`,
     "m1",
   );
   assert.equal(one, "brief after the pair");
   // Another pair: a second session with the same one waits its admission pause (#10782).
   const two = await starts.prompt(
     "s2",
-    `iskron/spawned_for: ${JSON.stringify({ ...pair, invite: 8 })}\nbrief line`,
+    `iskron/spawned_for: ${JSON.stringify({ realm: "r5", spawned_for: { ...pair, invite: 8 } })}\nbrief line`,
     "m2",
   );
   assert.equal(two, "brief line");
@@ -101,14 +110,14 @@ test("the one-line form seats the pair and hands the session the same-line remai
 // seats it, not its cover's role; the register still takes the bare pair.
 test("the line's role is the session's, and the pair stays bare", async () => {
   const starts = createSpawnStarts(async () => []);
-  const line = `iskron/spawned_for: ${JSON.stringify({ ...pair, karta: 3478 })} brief`;
+  const line = `iskron/spawned_for: ${JSON.stringify({ ...launch, karta: 3478 })} brief`;
   assert.equal(await starts.prompt("s", line, "m1"), "brief");
   assert.equal(starts.karta("s"), "3478");
-  const args = { realm: "@nks/nks-dev", karta: "3478" };
+  const args = { realm: "r5", karta: "3478" };
   starts.apply("s", "iskron_stand", args);
   assert.deepEqual(args.spawned_for, pair);
   const plain = createSpawnStarts(async () => []);
-  await plain.prompt("s", `iskron/spawned_for: ${JSON.stringify(pair)} brief`, "m1");
+  await plain.prompt("s", `iskron/spawned_for: ${JSON.stringify(launch)} brief`, "m1");
   assert.equal(plain.karta("s"), undefined);
 });
 
@@ -119,7 +128,7 @@ for (const [why, karta] of [
 ])
   test(`the line's role must be a role number: ${why}`, async () => {
     const starts = createSpawnStarts(async () => []);
-    const line = `iskron/spawned_for: ${JSON.stringify({ ...pair, karta })} brief`;
+    const line = `iskron/spawned_for: ${JSON.stringify({ ...launch, karta })} brief`;
     await assert.rejects(starts.prompt("s", line, "m"), /spawned_for/);
     assert.ok(!starts.has("s"));
   });
@@ -139,8 +148,8 @@ test("a pair line without this delivery's mark is ordinary text: no seat, no ref
 });
 
 for (const [why, text] of [
-  ["no space after the object", `iskron/spawned_for: ${JSON.stringify(pair)}x`],
-  ["space and no remainder", `iskron/spawned_for: ${JSON.stringify(pair)} `],
+  ["no space after the object", `iskron/spawned_for: ${JSON.stringify(launch)}x`],
+  ["space and no remainder", `iskron/spawned_for: ${JSON.stringify(launch)} `],
 ])
   test(`the one-line form refuses a broken remainder: ${why}`, async () => {
     const starts = createSpawnStarts(async () => []);
@@ -152,7 +161,7 @@ for (const [why, text] of [
 // `status: ""`, `take: false`, `repeat_knock: false`, `mute_siblings: false`) on every stand call.
 test("OpenAI strict-schema stand envelope claims once, answers held on repeat, and forwards busy status", async () => {
   const strictEnvelope = () => ({
-    realm: "@nks/nks-dev",
+    realm: "r5",
     karta: "#931",
     name: "",
     model: "gpt-5.4",
@@ -180,7 +189,7 @@ test("OpenAI strict-schema stand envelope claims once, answers held on repeat, a
 
   // Spawned session: primary apply replaces placeholder with launch pair, verify confirms receipt.
   const starts = createSpawnStarts(async () => []);
-  await starts.prompt("s", `iskron/spawned_for: ${JSON.stringify(pair)}\nhello`, "m1");
+  await starts.prompt("s", `iskron/spawned_for: ${JSON.stringify(launch)}\nhello`, "m1");
   const firstArgs = { ...strictEnvelope(), name: "proba" };
   assert.equal(starts.apply("s", "iskron_stand", firstArgs), undefined);
   assert.deepEqual(firstArgs.spawned_for, pair);
@@ -207,7 +216,7 @@ test("OpenAI strict-schema stand envelope claims once, answers held on repeat, a
 
   // #13942: the same pair named explicitly with a busy line and a model goes without it — no
   // second register, no receipt asked of the busy line's answer.
-  const samePair = { realm: "nks-dev", status: "работаю", model: "m", spawned_for: { ...pair } };
+  const samePair = { realm: "r5", status: "работаю", model: "m", spawned_for: { ...pair } };
   assert.equal(starts.apply("s", "iskron_stand", samePair), undefined);
   assert.equal(Object.hasOwn(samePair, "spawned_for"), false);
   assert.doesNotThrow(() => starts.verify("s", samePair, { content: [] }));

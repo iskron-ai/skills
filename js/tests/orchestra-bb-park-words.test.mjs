@@ -12,8 +12,8 @@ import { BUILT_BRIDGE } from "./built.mjs";
 import { invite, REALM, ROOM } from "./dsh-kit.mjs";
 
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
-const KARTA = "22222222-2222-4222-8222-222222222222";
-const LEAD = "33333333-3333-4333-8333-333333333333";
+const KARTA = "r5#931";
+const LEAD = "r5/s804";
 const pause = (ms) => new Promise((d) => setTimeout(d, ms));
 
 const entry = (id, kind, extra = {}) => ({

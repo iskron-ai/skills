@@ -86,7 +86,11 @@ async function seated(t, name, realm = "nks-dev", before = () => {}) {
       env,
       encoding: "utf8",
     });
-    if (JSON.parse(s.stdout).sessions?.[0]?.places?.[0]?.standing_id === id) break;
+    if (
+      JSON.parse(s.stdout).sessions?.[0]?.places?.[0]?.standing_id ===
+      fake.state.addresses.seatKey(id)
+    )
+      break;
     await new Promise((r) => setTimeout(r, 100));
   }
   return { dir, fake, id, session: link.welcome.session };
@@ -124,26 +128,25 @@ test("stop <seat> issues a stop order to the seat by its id, under the bridge's 
   assert.equal(asked[0].method, "POST");
   assert.equal(asked[0].id, id);
   assert.equal(asked[0].body.reason_code, "person_request");
-  assert.ok(asked[0].body.client_id, "the order carries a client_id");
+  assert.match(asked[0].body.client_key, /^k_/, "the order carries its key (#15410)");
+  assert.equal(asked[0].body.holder_gen, fake.state.addresses.holder(id).gen, "for this holder");
   assert.equal([...fake.state.orders.list.values()][0]?.standing_id, id, "the order is put");
 });
 
-// After the resolver's release the api reads no rN in a direct call, and a bare slug reaches
-// only the caller's own graph (case №1571 [82]–[89], #8677): a seat the bridge holds as r5 or
-// as a bare slug — the graph list did not answer when it stood — goes to the stop and the
-// revoke as @owner/slug from the api's own graph list; that list silent, rN goes by number.
+// A seat's address carries its graph rN (#15404): a seat the bridge holds as r5 or as a bare slug
+// — the graph list did not answer when it stood — goes to the stop and the revoke under r5,
+// whether the api's own graph list answers or is silent.
 for (const [held, sent, missing, listDown] of [
-  ["r5", "@nks/nks-dev", false, false],
-  ["r5", "@nks/nks-dev", true, false],
-  ["nks-dev", "@nks/nks-dev", false, false],
-  ["r5", "5", false, true],
+  ["r5", "r5", false, false],
+  ["r5", "r5", true, false],
+  ["nks-dev", "r5", false, false],
+  ["r5", "r5", false, true],
 ])
   test(`stop of a seat held as ${held} names its graph to the api as ${sent}${missing ? " — the revoke too" : ""}${listDown ? " (the api's graph list silent)" : ""}`, async (t) => {
     const { dir, fake, id, session } = await seated(t, "short-r", held, (f) => {
       f.state.realmResult = { isError: true, content: [{ type: "text", text: "list refused" }] };
     });
     await fake.control({
-      resolverRefs: true,
       apiRealmsDown: listDown,
       ...(missing ? { orders_route_missing: true } : {}),
     });
@@ -154,7 +157,6 @@ for (const [held, sent, missing, listDown] of [
       missing ? new RegExp(`место short-r \\(${held}\\) снято`) : /выдан месту short-r/,
       r.stdout,
     );
-    assert.deepEqual(fake.state.apiShortRefused, [], "no rN reached the api");
     assert.deepEqual(
       fake.state.orders.human.map((h) => [h.method, h.id, h.realm]),
       missing
@@ -166,12 +168,13 @@ for (const [held, sent, missing, listDown] of [
     );
   });
 
-// A bare slug the api's list does not resolve would reach the caller's own graph: refused aloud.
+// A bare slug no list resolved when the seat stood is matched with no rN of the server's (#15404):
+// the seat's number is not known, and no address is guessed — refused aloud.
 test("stop of a seat held as a bare slug, the api's graph list silent, sends nothing and says why", async (t) => {
   const { dir, fake } = await seated(t, "bare-s", "nks-dev", (f) => {
     f.state.realmResult = { isError: true, content: [{ type: "text", text: "list refused" }] };
+    f.state.apiRealmsDown = true;
   });
-  await fake.control({ resolverRefs: true, apiRealmsDown: true });
   const r = await stop(dir, ["bare-s"], patOf(fake));
   assert.notEqual(r.status, 0, r.stdout);
   assert.match(`${r.stdout}${r.stderr}`, /граф «nks-dev» без владельца/, `${r.stdout}${r.stderr}`);
@@ -195,6 +198,21 @@ test("stop <session id> on an api without the stop route revokes the seat instea
       ["POST", id],
       ["DELETE", id],
     ],
+  );
+});
+
+// A 404 with a rule is the api's word on the seat, not a missing route: no revoke goes after it.
+test("stop refused 404 by a rule of the api revokes nothing", async (t) => {
+  const { dir, fake, session } = await seated(t, "ruled");
+  fake.state.channels.clear(); // the api knows the seat's number, but no channel holds it
+  const body = { errors: [{ rule: "standing_not_found" }] };
+  await fake.control({ orders_stop_answer: { status: 404, body } });
+  const r = await stop(dir, [session], patOf(fake));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /stop отказан \(404\)/, r.stderr);
+  assert.deepEqual(
+    fake.state.orders.human.map((h) => h.method),
+    ["POST"],
   );
 });
 
@@ -317,7 +335,9 @@ test("stop <satellite session> orders the subagent's seat: no hold record needed
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   // The satellite's own register clears a model the harness did not name (PATCH, #7591) — not the stop.
   assert.deepEqual(
-    fake.state.orders.human.filter((h) => h.method !== "PATCH").map((h) => [h.method, h.id]),
+    fake.state.orders.human
+      .filter((h) => h.method !== "PATCH")
+      .map((h) => [h.method, fake.state.addresses.seatKey(h.id)]),
     [["POST", id]],
   );
 });

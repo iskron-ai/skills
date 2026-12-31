@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { MIND_FENCE } from "../delivery/words/mindfence.ts";
+import { launchEnv, sessionId, versionDoor } from "./fake-addresses.mjs";
 import { startBridge, textOf } from "./ownseat-kit.mjs";
 
 const CORPUS_PATH = fileURLToPath(new URL("../../fixtures/oracle-golden/v1.json", import.meta.url));
@@ -26,7 +27,7 @@ const STRIP_ENV = [
   "ISKRON_BRIDGE_CAPABILITIES",
   "ISKRON_DEV_ORACLE",
 ];
-const SPAWNED_JSON = JSON.stringify({ room: "00000000-0000-4000-8000-000000000001", invite: 1 });
+const SPAWNED_JSON = launchEnv({ room: 1, invite: 1 });
 const INIT = { protocolVersion: "2025-06-18", capabilities: {} };
 
 function renderLookCard(node) {
@@ -42,13 +43,14 @@ async function startFakeServer(t, fixture) {
   const byId = new Map(fixture.input.graph_before.map((n) => [String(n.id), n]));
   const forwarded = [];
   const server = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");
     const msg = JSON.parse(Buffer.concat(chunks).toString() || "{}");
     let result = { content: [{ type: "text", text: "ok" }] };
     if (msg.method === "initialize") {
-      res.setHeader("mcp-session-id", `og-${fixture.id}`);
+      res.setHeader("mcp-session-id", sessionId(`og-${fixture.id}`));
       result = { ...INIT, serverInfo: { name: "og", version: "1" } };
     } else if (msg.method === "tools/list") {
       const names = ["iskron_batch", "iskron_look", "iskron_realm"];

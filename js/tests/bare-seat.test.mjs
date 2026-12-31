@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { nameOf, parseBoard, readBoard } from "../bridge/board.ts";
+import { listens, nameOf, parseBoard, readBoard } from "../bridge/board.ts";
+import { revokeTarget } from "../bridge/leftseats.ts";
 import { frameToText } from "../shared/frame-text.ts";
 import { parseLaunch } from "../shared/launch.ts";
 import { addresseeOf, seatIs } from "../shared/room-fields.ts";
@@ -53,8 +54,10 @@ test("a seat line without an address is an entry with address null; 📥 and id 
 });
 
 test("board fields: a seat without the standing key (or with an empty one) is an entry with address null", () => {
+  let n = 0;
   const seat = (over) => ({
-    seat_id: "s",
+    realm: "r5",
+    standing_seq: ++n,
     karta_seq: 1,
     listening: true,
     state: "active",
@@ -75,23 +78,54 @@ test("board fields: a seat without the standing key (or with an empty one) is an
   assert.equal(nameOf(null), null);
 });
 
+// The receiver row as LAB gave it (MCP 0.184.2, api 0.254.0): it hears by no socket and names no
+// `listening`; the seats beside it on the board keep their fields and numbers.
+test("board fields: a person's receiver without `listening` does not turn the board to prose", () => {
+  const row = { realm: "r2663", pending: 0, state: "active", satellite_of: null };
+  const receiver = { ...row, standing_seq: 3867, karta_seq: 2, delivery: "receiver" };
+  const socket = { ...row, standing_seq: 3869, karta_seq: 4, delivery: "socket", listening: true };
+  const read = (...seats) => readBoard({ text: "", structured: { action: "list", seats } });
+  const board = read({ ...receiver, standing: "@a" }, { ...socket, standing: "@a:probe" });
+  assert.deepEqual(
+    board.entries.map((e) => [e.id, listens(e)]),
+    [
+      ["r2663/s3867", false],
+      ["r2663/s3869", true],
+    ],
+  );
+  const { listening: _, ...mute } = socket;
+  assert.deepEqual(read(mute).entries, [], "a socket seat must say whether it listens");
+});
+
 test("the launch line's «from» tail takes a bare seat as well as @handle:name", () => {
   assert.equal(parseLaunch(`start @nks/nks-dev #931 дело №5 от ${BARE}`)?.of, BARE);
   assert.equal(parseLaunch("start @nks/nks-dev #931 case #5 from @alari:x")?.of, "@alari:x");
 });
 
 test("a seat object without a handle is addressed by its bare name", () => {
-  assert.deepEqual(addresseeOf({ id: "s-1", name: BARE }), { addr: [BARE, "s-1"], label: BARE });
-  assert.equal(addresseeOf({ id: "b-1", handle: "boris", name: "probe" }).label, "@boris:probe");
+  const at = (standing_seq) => ({ realm: "r5", standing_seq });
+  assert.deepEqual(addresseeOf({ ...at(1), name: BARE }), { addr: [BARE, "r5/s1"], label: BARE });
+  assert.equal(addresseeOf({ ...at(2), handle: "boris", name: "probe" }).label, "@boris:probe");
 });
 
+test("a revoke names the seat by its number in its graph; no number known — by its name", () => {
+  const s = { realm: "@nks/nks-dev", karta: "931", name: `${BARE}.sub-1` };
+  assert.deepEqual(revokeTarget(s, new Map([[s, "r5/s12"]])), { realm: "r5", standing: "s12" });
+  assert.deepEqual(revokeTarget(s, new Map([[s, null]])), { standing: `${BARE}.sub-1` });
+});
+
+// A frame names the seat it is for by its number (`to`, #15404): a seat object with a number is
+// compared by it alone, a bare name — with the address.
 test("seatIs compares a bare address with mine; only the object's id is not an address", () => {
-  const frame = { to_standing: BARE };
+  const at = (standing_seq) => ({ realm: "r5", standing_seq });
+  const frame = { to: at(9), to_standing: BARE };
   assert.equal(seatIs(frame, BARE), true);
   assert.equal(seatIs(frame, "other"), false);
-  assert.equal(seatIs(frame, { id: "s-9", name: BARE }), true);
-  assert.equal(seatIs(frame, { id: "s-9", name: "other" }), false);
-  assert.equal(seatIs({ to_standing: "@a:x" }, { id: "s-9" }), false);
+  assert.equal(seatIs(frame, { name: BARE }), true);
+  assert.equal(seatIs(frame, { name: "other" }), false);
+  assert.equal(seatIs(frame, { ...at(9), name: BARE }), true);
+  assert.equal(seatIs(frame, { ...at(8), name: BARE }), false, "a namesake under another number");
+  assert.equal(seatIs({ to: at(1), to_standing: "@a:x" }, at(9)), false);
 });
 
 test("a human's account: «@» only before a handle", () => {

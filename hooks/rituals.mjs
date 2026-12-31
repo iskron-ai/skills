@@ -408,7 +408,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2].map(mediated);
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.49.0";
+var VERSION = "8.50.2";
 
 // js/delivery/words/frame-text.ts
 function openCard(lang2, c) {
@@ -440,9 +440,9 @@ function clockNotice(lang2, kind, f) {
   const unknown = ru ? "неизвестно" : "unknown";
   const flag = (v) => v === null ? unknown : v ? ru ? "да" : "yes" : ru ? "нет" : "no";
   const head2 = kind === "card_unanswered" ? ru ? "карточка без ответа" : "unanswered card" : ru ? "срок строки" : "line due";
-  const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (id: ${f.roomId ?? unknown}, ${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
+  const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
   if (kind === "card_unanswered" && f.person) return personCard(lang2, f, `${head2}: ${ref}`);
-  const who = `${kind === "card_unanswered" ? ru ? "адресат" : "recipient" : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (id: ${f.standingId ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
+  const who = `${kind === "card_unanswered" ? ru ? "адресат" : "recipient" : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (${f.standingAddress ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
   const facts = kind === "card_unanswered" ? [
     f.listening === null ? "" : `${ru ? "слушает" : "listening"}: ${flag(f.listening)}`,
     f.lastAct === null ? "" : `${ru ? "последний ход" : "last action"}: ${f.lastAct}`,
@@ -455,6 +455,9 @@ function clockNotice(lang2, kind, f) {
 }
 var FRAME_TEXT = {
   ru: {
+    secretary: (role2) => `Секретарь (служба)${role2 ? ` для роли #${role2}` : ""}`,
+    sourceEntry: (realm, room, entry) => `ответ: в графе ${realm} в деле №${room} на запись [${entry}]`,
+    sourceWord: (realm, author, message) => `ответ: в графе ${realm} месту ${author} на слово №${message}`,
     clockNotice: (kind, facts) => clockNotice("ru", kind, facts),
     cardRepeat: (n) => `повтор карточки: ${n ?? "номер неизвестен"}`,
     openCards: (count, oldest, malformed = false, legacy = false) => `карточек ${legacy ? "" : "к тебе "}без ответа: ${count ?? "неизвестно"}${oldest ? `; старшая с ${oldest}` : ""}${malformed ? " (неверное my_open_cards)" : ""}`,
@@ -482,6 +485,9 @@ var FRAME_TEXT = {
     ].filter(Boolean).join(", ")}`
   },
   en: {
+    secretary: (role2) => `Secretary (service)${role2 ? ` for role #${role2}` : ""}`,
+    sourceEntry: (realm, room, entry) => `reply: in ${realm}, case №${room}, to entry [${entry}]`,
+    sourceWord: (realm, author, message) => `reply: in ${realm} to ${author} on message #${message}`,
     clockNotice: (kind, facts) => clockNotice("en", kind, facts),
     cardRepeat: (n) => `card repeat: ${n ?? "number unknown"}`,
     openCards: (count, oldest, malformed = false, legacy = false) => `${legacy ? "unanswered cards" : "cards to you unanswered"}: ${count ?? "unknown"}${oldest ? `; oldest since ${oldest}` : ""}${malformed ? " (invalid my_open_cards)" : ""}`,
@@ -695,6 +701,7 @@ var ORACLE_WORDS = {
     noRealm: () => `Отказано (${tool("oracle")}): граф не определён ни параметром realm, ни файлом .${PRODUCT}.yaml рабочей папки, ни занятым местом.`,
     emptyIntention: () => `Отказано (${tool("oracle")}): цель обращения не названа — заполните intention: чего вы хотите добиться сейчас (прежнее имя поля — why). Ничего не отправлено.`,
     partialPair: (given) => `Отказано (${tool("oracle")}): неполная пара — пришли только ${given}. Нужна одна полная пара: intention и text (прежние имена — why и what). Ничего не отправлено.`,
+    badKey: (name) => `Отказано (${name}): idempotency_key не той формы — нужны k_ и 22 знака base64url (16 случайных байт). Поле можно не передавать вовсе: мост поставит свой ключ. Ничего не отправлено.`,
     conflictingPairs: () => `Отказано (${tool("oracle")}): пришли поля обеих пар — intention/text и why/what, — и пары не совпадают. Оставьте одну полную пару. Ничего не отправлено.`,
     noServer: () => `Отказано (${tool("oracle")}): сервер не предлагает Оракула, а на этой машине он не работает. Обращение не отправлено, ничего не записано; повтор не поможет — скажи об этом своему человеку.`,
     modelOriginLabel: (provider, trippedLimit) => provider ? trippedLimit ? `личный провайдер BYOK ${provider}, сработал лимит` : `личный провайдер BYOK ${provider}` : trippedLimit ? "платформа, сработал лимит" : "платформа",
@@ -750,6 +757,7 @@ var ORACLE_WORDS = {
     noRealm: () => `Refused (${tool("oracle")}): graph is not named by realm, .${PRODUCT}.yaml, or held seat.`,
     emptyIntention: () => `Refused (${tool("oracle")}): the purpose of the request is not named — fill in intention: what you want to achieve now (the field's former name is why). Nothing was sent.`,
     partialPair: (given) => `Refused (${tool("oracle")}): incomplete pair — only ${given} came. One full pair is needed: intention and text (the former names are why and what). Nothing was sent.`,
+    badKey: (name) => `Refused (${name}): idempotency_key has a wrong form — k_ and 22 base64url characters (16 random bytes) are needed. The field may be left out: the bridge sets its own key. Nothing was sent.`,
     conflictingPairs: () => `Refused (${tool("oracle")}): fields of both pairs came — intention/text and why/what — and the pairs do not match. Keep one full pair. Nothing was sent.`,
     noServer: () => `Refused (${tool("oracle")}): the server does not offer the Oracle, and it does not run on this machine. Nothing was sent or written; a retry will not help — tell your human.`,
     modelOriginLabel: (provider, trippedLimit) => provider ? trippedLimit ? `BYOK provider ${provider}, limit tripped` : `BYOK provider ${provider}` : trippedLimit ? "platform, limit tripped" : "platform",

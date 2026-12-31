@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { wordSeq } from "./fake-addresses.mjs";
 import { attachMux } from "./fake-mux.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import {
@@ -62,64 +63,73 @@ test("fake self-check: the dispatcher answers by the contract on its own", async
   const url = `${fake.base.replace(/^http:/, "ws:")}/api/places/v1/channel/mux`;
   const c = await rawClient(url);
   try {
-    c.send({ type: "subscribe", secret: "sec-a", ref: "r-a" });
-    c.send({ type: "subscribe", secret: "sec-b", ref: "r-b" });
+    // Прежний формат отвергнут до всякого эффекта (#15413): без версии и с внутренним номером.
+    c.send({ type: "subscribe", secret: "sec-a", ref: "r-old" });
+    const old = await c.next((f) => f.type === "error" && f.ref === "r-old");
+    assert.equal(old.code, "public_addresses_required");
+    const legacy = "11111111-1111-4111-8111-111111111111";
+    c.send({ type: "tick", entries: [{ channel_id: legacy, status: "x" }] });
+    await waitFor("the legacy row refused", () => st.legacyRefused.length === 1, 2000);
+    assert.equal(mux.ticks.length, 0, "a legacy tick has no effect");
+    assert.equal(mux.live()[0].subs.size, 0, "a refused subscribe takes no channel");
+    c.subscribe("sec-a", "r-a");
+    c.subscribe("sec-b", "r-b");
     const ha = await c.next((f) => f.type === "hello" && f.ref === "r-a");
-    await c.next((f) => f.type === "hello" && f.ref === "r-b");
-    assert.equal(ha.channel_id, "ch-a");
-    assert.match(ha.sub, /^[0-9a-f-]{36}$/);
+    const hb = await c.next((f) => f.type === "hello" && f.ref === "r-b");
+    const [A, B] = [ha.channel_seq, hb.channel_seq];
+    assert.ok(A > 0 && B > 0 && A !== B, "each channel has its number");
+    assert.ok(Number.isSafeInteger(ha.sub) && ha.sub > 0, "the subscription is numbered");
     for (const k of ["standings", "pending", "ttl_seconds", "ping_interval_seconds", "credit"])
       assert.ok(k in ha, `hello carries ${k}`);
-    assert.equal(ha.standings[0].standing_id, "id-self-a");
+    const seatA = { realm: "r5", standing_seq: ha.standings[0].standing_seq };
+    assert.equal(st.addresses.seatIn("r5", seatA.standing_seq), "id-self-a");
     // Неверный секрет — отказ по ref, соседние подписки живут.
-    c.send({ type: "subscribe", secret: "nope", ref: "r-x" });
-    const err = await c.next((f) => f.type === "error");
-    assert.deepEqual([err.ref, err.code], ["r-x", "secret_invalid"]);
+    c.subscribe("nope", "r-x");
+    const err = await c.next((f) => f.type === "error" && f.ref === "r-x");
+    assert.equal(err.code, "secret_invalid");
+    const word = (id) => (f) => f.type === "message" && f.message_seq === wordSeq(id);
     mux.say("self-b", "to b", "m-b1");
-    const mb = await c.next((f) => f.type === "message" && f.id === "m-b1");
-    assert.deepEqual([mb.channel_id, mb.seq], ["ch-b", 1]);
+    const mb = await c.next(word("m-b1"));
+    assert.deepEqual([mb.channel_seq, mb.seq], [B, 1]);
     // Кадр месту A: sub и seq подписки; ack старым sub игнорируется.
     mux.say("self-a", "to a", "m-a1");
-    const ma = await c.next((f) => f.type === "message" && f.id === "m-a1");
-    assert.deepEqual([ma.channel_id, ma.sub, ma.seq], ["ch-a", ha.sub, 1]);
-    c.send({ type: "ack", channel_id: "ch-a", sub: "stale-sub", seq: 1 });
+    const ma = await c.next(word("m-a1"));
+    assert.deepEqual([ma.channel_seq, ma.sub, ma.seq], [A, ha.sub, 1]);
+    assert.deepEqual(ma.to, seatA, "the frame names its seat");
+    c.send({ type: "ack", channel_seq: A, sub: ha.sub + 100, seq: 1 });
     await waitFor("the stale ack seen", () => mux.ignoredAcks.length === 1, 2000);
     assert.equal(mux.queues.get("ch-a").length, 1, "a stale ack confirms nothing");
-    // Переподписка: неподтверждённое приходит заново, с тем же id, в новой подписке.
-    c.send({ type: "subscribe", secret: "sec-a", ref: "r-a2" });
+    // Переподписка: неподтверждённое приходит заново, с тем же номером, в новой подписке.
+    c.subscribe("sec-a", "r-a2");
     const h2 = await c.next((f) => f.type === "hello" && f.ref === "r-a2");
-    const again = await c.next((f) => f.type === "message" && f.id === "m-a1" && f.sub === h2.sub);
-    assert.equal(again.seq, 1);
-    c.send({ type: "ack", channel_id: "ch-a", sub: h2.sub, seq: 1 });
+    assert.ok(h2.sub > ha.sub, "a subscription's number is never reused");
+    const again = await c.next((f) => word("m-a1")(f) && f.sub === h2.sub);
+    assert.deepEqual([again.seq, again.frame_seq], [1, ma.frame_seq]);
+    c.send({ type: "ack", channel_seq: A, sub: h2.sub, seq: 1 });
     await waitFor("the ack applied", () => mux.queues.get("ch-a").length === 0, 2000);
     // Пачка такта кладёт занятость места на доску без адреса статуса.
-    c.send({
-      type: "tick",
-      entries: [{ channel_id: "ch-a", standing_id: "id-self-a", status: "s" }],
-    });
+    c.send({ type: "tick", entries: [{ channel_seq: A, ...seatA, status: "s" }] });
     await waitFor("the tick", () => st.placeStatus.get("id-self-a") === "s", 2000);
     assert.equal(st.counts.status_requests, 0);
-    // Канал с двумя местами: строка без standing_id — отказ standing_required, прочие идут.
+    // Канал с двумя местами: строка без места — отказ standing_required, прочие идут.
     const two = { karta: "931", name: "self-a2", standing_id: "id-self-a2" };
     st.channels.get("ch-a").places.set("@nks/other", two);
+    const seat2 = st.addresses.seat("id-self-a2");
     c.send({
       type: "tick",
       entries: [
-        { channel_id: "ch-a", status: "без места" },
-        { channel_id: "ch-a", standing_id: "id-self-a2", status: "z" },
+        { channel_seq: A, status: "без места" },
+        { channel_seq: A, ...seat2, status: "z" },
       ],
     });
     const refused = await c.next((f) => f.type === "error" && f.code === "standing_required");
-    assert.equal(refused.channel_id, "ch-a");
+    assert.equal(refused.channel_seq, A);
     await waitFor("the row with its seat", () => st.placeStatus.get("id-self-a2") === "z", 2000);
     assert.equal(st.placeStatus.get("id-self-a"), "s", "the row without a seat landed nowhere");
     st.channels.get("ch-a").places.delete("@nks/other");
-    c.send({ type: "unsubscribe", channel_id: "ch-a" });
+    c.send({ type: "unsubscribe", channel_seq: A, sub: h2.sub });
     const closed = await c.next((f) => f.type === "channel_closed");
-    assert.deepEqual(
-      [closed.channel_id, closed.code, closed.reason],
-      ["ch-a", 1000, "unsubscribed"],
-    );
+    assert.deepEqual([closed.channel_seq, closed.code, closed.reason], [A, 1000, "unsubscribed"]);
     assert.equal(mux.live().length, 1, "one connection all along");
     // Сервер без диспетчера: апгрейд — 404.
     mux.mode = "old";

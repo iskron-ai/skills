@@ -14,6 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { sessionId, versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT, textOf } from "./ownseat-kit.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -95,6 +96,7 @@ async function startUpstreamServer(t) {
   let upstreamOracleCalls = 0;
   let rawLookCalls = 0;
   const server = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const c of req) chunks.push(c);
     res.setHeader("content-type", "application/json");
@@ -113,7 +115,7 @@ async function startUpstreamServer(t) {
     }
     const msg = JSON.parse(raw);
     if (msg.method === "initialize") {
-      res.setHeader("mcp-session-id", "sid-release-probe");
+      res.setHeader("mcp-session-id", sessionId("sid-release-probe"));
       return res.end(
         JSON.stringify({
           jsonrpc: "2.0",

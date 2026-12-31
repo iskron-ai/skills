@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { birthOf, exits } from "../bridge/orchestra-dsh-proc.ts";
 import { applyRegistered, proveRegistered } from "../bridge/orchestra-register-bind.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
-import { REALM, ROOM } from "./dsh-kit.mjs";
+import { RN, ROOM } from "./dsh-kit.mjs";
 import { harness as spawnHarness } from "./headless-proc-kit.mjs";
 import { removeDir } from "./teardown-kit.mjs";
 
@@ -22,10 +22,10 @@ test("agy: a bridge outside the run's tree binds by its unique pair while agy -p
   const ours = await spawnHarness(t, ["--log-file", mark, "-p", "brief"]);
   const born = await birthOf(ours.root);
   exits.clear();
-  const key = `${REALM}|${ROOM}|23`;
+  const key = `${RN}|${ROOM}|23`;
   writeRuns(dir, {
     [key]: {
-      realm: REALM,
+      realm: RN,
       room: ROOM,
       invite: 23,
       karta: 48,
@@ -39,14 +39,15 @@ test("agy: a bridge outside the run's tree binds by its unique pair while agy -p
     },
   });
   const reg = (invite, seat) => ({
-    realm: REALM,
+    realm: RN,
     seat,
-    pair: { invite, room: ROOM },
+    holder_gen: 1,
+    pair: { realm: RN, invite, room: Number(ROOM) },
     pid: 888_888,
     session: `s-${seat}`,
   });
-  assert.equal(await proveRegistered(dir, reg(24, randomUUID()), "x"), null, "foreign pair");
-  const seat = randomUUID();
+  assert.equal(await proveRegistered(dir, reg(24, "r5/s802"), "x"), null, "foreign pair");
+  const seat = "r5/s801";
   const proof = await proveRegistered(dir, reg(23, seat), "Mon Jan  1 00:00:00 2001");
   assert.ok(proof && "seat" in proof && proof.seat === seat, "own pair proves the seat");
   assert.equal(applyRegistered(dir, proof), true);

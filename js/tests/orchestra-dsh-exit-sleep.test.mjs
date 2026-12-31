@@ -12,11 +12,12 @@ import { observeExec } from "../bridge/exec-exit.ts";
 import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
 import * as revoked from "../bridge/orchestra-seat-revoked.ts";
 import { prepareTree } from "../bridge/orchestra-tree.ts";
+import { caseAsked, casePage, caseStatus, seatOf, stopOrder } from "./fake-cases.mjs";
 import { fixture } from "./tree-fixture.mjs";
 
-const SEAT = "11111111-1111-4111-8111-111111111111";
-const LEAD = "33333333-3333-4333-8333-333333333333";
-const KARTA = "22222222-2222-4222-8222-222222222222";
+const SEAT = "r5/s801";
+const LEAD = "r5/s804";
+const KARTA = "r5#931";
 const entry = (id, kind, fields = {}) => ({
   id,
   kind,
@@ -43,18 +44,23 @@ async function api(t, { entries, seat = null }) {
     // Only the area addresses are served (the address table, #12640).
     if (req.url.startsWith("/cases/v1/realms/") && req.url.includes("/raised?"))
       out = { cursor: "c", items: [] };
+    else if (req.url.startsWith("/graph/v1/realms?"))
+      out = { items: [{ short_id: 5, owner_handle: "probe", slug: "own" }] };
     else if (req.url.startsWith("/places/v1/me/orders")) out = { items: [], next_since: 0 };
     else if (req.url.startsWith("/places/v1/me/standings"))
-      out = seat ? [{ id: SEAT, ...seat }] : [];
+      out = seat ? [{ ...seatOf(SEAT), ...seat }] : [];
     else if (/^\/places\/v1\/standings\/[^/]+\/stop$/.test(req.url)) {
       stops.push(JSON.parse(body || "{}"));
-      [status, out] = [201, { id: `order-${stops.length}` }];
+      [status, out] = [201, stopOrder(SEAT, stops.at(-1), stops.length)];
     } else if (req.url.startsWith("/cases/v1/rooms/") && req.url.includes("/history")) {
-      const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
-      const items = entries.filter((e) => e.id > since);
-      out = { items, cursor: items.length ? items[items.length - 1].id : since, numbering: "case" };
-    } else if (req.url.startsWith("/cases/v1/rooms/")) out = { status: "open" };
-    else status = 404;
+      const at = caseAsked(req);
+      if (at) out = casePage(entries, at);
+      else status = 400;
+    } else if (req.url.startsWith("/cases/v1/rooms/")) {
+      const at = caseAsked(req);
+      if (at) out = caseStatus(at);
+      else status = 400;
+    } else status = 404;
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(out));
   });
@@ -71,6 +77,7 @@ async function exited(t, fields = {}) {
     state: "raised",
     harness: "dsh",
     standing_id: SEAT,
+    holder_gen: 1,
     sat: true,
     closed: "client_exited",
     process_end: { kind: "exited", code: 0, at: "t", session: "ses" },
@@ -107,15 +114,15 @@ test("dsh clean exit without a share: no exit stop, the row sleeps (#12863, #129
 const ownStop = {
   state: "stopping",
   stopping_at: "2026-01-01T00:00:00.000Z", // past the window
-  order_id: "order-0",
-  orders: ["order-0"],
+  order_id: "r5-o90",
+  orders: ["r5-o90"],
 };
 
 test("own client_exited stop expired, share open: the row ends and sleeps, no restop (#12863)", async (t) => {
   const f = await exited(t, {
     ...ownStop,
     stop_outcome: "expired",
-    sent: [{ order: "order-0", seat: SEAT, reason: "client_exited" }],
+    sent: [{ order: "r5-o90", seat: SEAT, reason: "client_exited" }],
   });
   const a = await api(t, { entries: [invite, partial] });
   await observeExec(f.auth, a.url, "synthetic");

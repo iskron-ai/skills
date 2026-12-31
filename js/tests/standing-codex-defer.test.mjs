@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { ask, ME, ME_ID, roomFrame } from "./room-frames.mjs";
+import { ask, ME, ME_SEAT, roomFrame } from "./room-frames.mjs";
 
 process.env.ISKRON_STANDING_PART = "codex-defer"; // свод регистрирует свои пробы только в своих частях
 const { codexDoor, connected, runClient, sendRoom, waitFor } = await import("./standing.suite.mjs");
@@ -15,7 +15,7 @@ const { codexDoor, connected, runClient, sendRoom, waitFor } = await import("./s
 const WINDOW_MS = 3000;
 const SOON_MS = 1000;
 const WINDOW = { ISKRON_BRIDGE_ROOM_BATCH_MS: String(WINDOW_MS) };
-const MY_SEAT = { id: ME_ID, standing: ME, name: "proba" };
+const MY_SEAT = { ...ME_SEAT, standing: ME, name: "proba" };
 
 const word = (entry_id, stack) => {
   const f = roomFrame("said", { entry_id, key: "said", stack, body: `СЛОВО-${entry_id}` });

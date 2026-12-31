@@ -8,16 +8,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { ROOM } from "./dsh-kit.mjs";
+import { innerSeat } from "./fake-seat.mjs";
 import { headlessInvite, leadingHeadless } from "./headless-kit.mjs";
 
-const KARTA = "22222222-2222-4222-8222-222222222222";
+const KARTA = "r5#931";
 const entry = (id, kind, extra = {}) => ({
   id,
   kind,
   to_standing_id: null,
   to_karta_node_id: null,
   in_reply_to: null,
-  author_standing_id: "33333333-3333-4333-8333-333333333333",
+  author_standing_id: "r5/s804",
   author: "@tester:lead",
   payload: {},
   ...extra,
@@ -57,7 +58,7 @@ test("a LIVE headless run's empty composition still gets its stop order (#12941:
   await o.step();
   const stops = o.fake.state.orders.human.filter((h) => h.method === "POST");
   assert.equal(stops.length, 1, JSON.stringify(o.fake.state.orders.human));
-  assert.equal(stops[0].id, seat);
+  assert.equal(stops[0].id, innerSeat(o.fake, seat));
   assert.equal(stops[0].body.reason_code, "composition_empty");
   assert.equal(o.fake.state.orders.human.filter((h) => h.method === "DELETE").length, 0);
 });

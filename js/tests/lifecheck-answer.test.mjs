@@ -36,19 +36,31 @@ test("on the seat's socket: present for its own seat, unknown for another, the r
     );
     const [r1, r2] = [randomUUID(), randomUUID()];
     const before = a.notifications.length;
-    await fake.control({ ws_send: JSON.stringify(check(id, 7)) }); // not a string: the server's to reject
+    // The check is numbered (#15406): one without a positive number is the server's to reject.
+    await fake.control({ ws_send: JSON.stringify(check(id, undefined, { life_seq: "7" })) });
     await fake.control({ ws_send: JSON.stringify(check(id, r1)) });
     await fake.control({ ws_send: JSON.stringify(check("someone-else", r2)) });
     await waitFor("both answered", () => fake.state.lives.length >= 2).catch((e) => {
       throw new Error(`${e.message}\n${journalOf(dir)}`);
     });
     await delay(300);
-    assert.equal(fake.state.lives.length, 2, "a number ref is not coerced into an answer");
+    assert.equal(
+      fake.state.lives.length,
+      2,
+      "a check without a number is not coerced into an answer",
+    );
     const [mine, other] = fake.state.lives.map((l) => l.frame);
-    assert.deepEqual(mine, { type: "life", standing_id: id, ref: r1, state: "present" });
+    assert.deepEqual(mine, {
+      type: "life",
+      standing_id: id,
+      holder_gen: 1,
+      ref: r1,
+      state: "present",
+    });
     assert.deepEqual(other, {
       type: "life",
       standing_id: "someone-else",
+      holder_gen: 1,
       ref: r2,
       state: "unknown",
     });

@@ -5,26 +5,29 @@ import { test } from "node:test";
 
 import { parseCasePage } from "../bridge/orchestra-case-read.ts";
 import { revokedForRole } from "../bridge/orchestra-seat-revoked.ts";
-import { GOOD, invite, leading, leftEntry, REALM, ROOM } from "./orchestra-raise-kit.mjs";
+import { casePage } from "./fake-cases.mjs";
+import { GOOD, invite, leading, leftEntry, RN, ROOM } from "./orchestra-raise-kit.mjs";
 
-const role = "11111111-1111-4111-8111-111111111111";
-const other = "22222222-2222-4222-8222-222222222222";
-const seat = "33333333-3333-4333-8333-333333333333";
+const role = "r5#931";
+const other = "r5#932";
+const seat = "r5/s803";
 const entries = (reason, authorRole = role) =>
-  parseCasePage({
-    cursor: 3,
-    items: [
-      { id: 1, kind: "joined", author_standing_id: seat, author_karta_node_id: authorRole },
-      {
-        id: 2,
-        kind: "left",
-        author_standing_id: null,
-        line: { key: `member:${seat}` },
-        payload: { reason },
-      },
-      { id: 3, kind: "invite", to_karta_node_id: role },
-    ],
-  }).entries;
+  parseCasePage(
+    casePage(
+      [
+        { id: 1, kind: "joined", author_standing_id: seat, author_karta_node_id: authorRole },
+        {
+          id: 2,
+          kind: "left",
+          author_standing_id: null,
+          line: { key: `member:${seat}` },
+          payload: { reason },
+        },
+        { id: 3, kind: "invite", to_karta_node_id: role },
+      ],
+      { realm: "r5" },
+    ),
+  ).entries;
 
 test("revoked seat blocks only its role in the same case", () => {
   assert.equal(revokedForRole(entries("revoked"), role).revoked, true);
@@ -42,13 +45,14 @@ test("revoked seat blocks only its role in the same case", () => {
   self[1].author_standing_id = seat;
   assert.equal(revokedForRole(self, role).revoked, false);
   assert.equal(revokedForRole(self, role, new Set(), new Set([seat])).revoked, true);
-  self[1].author_standing_id = other;
+  self[1].author_standing_id = "r5/s802";
   assert.equal(revokedForRole(self, role, new Set([seat])).revoked, true);
 });
 
-const user = "44444444-4444-4444-8444-444444444444";
-const stranger = "55555555-5555-4555-8555-555555555555";
-const page = (items) => parseCasePage({ cursor: items.length, items }).entries;
+const user = "44";
+const stranger = "55";
+const third = "r5/s805";
+const page = (items) => parseCasePage(casePage(items, { realm: "r5" })).entries;
 const joined = { id: 1, kind: "joined", author_standing_id: seat, author_karta_node_id: role };
 
 test("left's own karta names the role without a joined entry", () => {
@@ -73,7 +77,7 @@ test("left's by: own account defers to the registry, another account is foreign"
 });
 
 test("left's by.id: only the seat itself is its own release, any other seat is foreign", () => {
-  const sat = "66666666-6666-4666-8666-666666666666";
+  const sat = "r5/s806";
   const left = (who, by) => page([joined, leftEntry(2, who, "revoked", { karta: role, byId: by })]);
   // The fifth argument is the run-seat groups an earlier rule took as parenthood: ignored now,
   // passed so the probe fails on that rule.
@@ -83,19 +87,19 @@ test("left's by.id: only the seat itself is its own release, any other seat is f
   assert.equal(rev(seat, seat), false);
   assert.equal(rev(seat, seat, new Set([seat])), false);
   // (i) A registered run's seat revoking an unrelated seat: foreign.
-  assert.equal(rev(stranger, seat, new Set(), [[seat]]), true);
+  assert.equal(rev(third, seat, new Set(), [[seat]]), true);
   // (ii) A satellite revoking its parent: foreign.
   assert.equal(rev(seat, sat, new Set([seat]), [[seat, sat]]), true);
   // A parent revoking its satellite, the left without satellite_of: foreign — nothing links the two.
   assert.equal(rev(sat, seat, new Set(), [[seat]]), true);
   // Another seat: foreign, even with an own exit in the registry.
-  assert.equal(rev(seat, stranger, new Set([seat]), [[seat]]), true);
+  assert.equal(rev(seat, third, new Set([seat]), [[seat]]), true);
   // A foreign stop order on the seat still counts it.
   assert.equal(revokedForRole(left(seat, seat), role, new Set(), new Set([seat])).revoked, true);
 });
 
 test("left's satellite_of: the parent revoking its satellite is own, a third seat is not", () => {
-  const sat = "66666666-6666-4666-8666-666666666666";
+  const sat = "r5/s806";
   const left = (who, by, satelliteOf) =>
     page([joined, leftEntry(2, who, "revoked", { karta: role, byId: by, satelliteOf })]);
   const rev = (who, by, satelliteOf) => revokedForRole(left(who, by, satelliteOf), role).revoked;
@@ -103,15 +107,15 @@ test("left's satellite_of: the parent revoking its satellite is own, a third sea
   // The parent named by satellite_of revokes its satellite: own.
   assert.equal(rev(sat, seat, seat), false);
   // satellite_of present, a third seat revokes: foreign.
-  assert.equal(rev(sat, stranger, seat), true);
+  assert.equal(rev(sat, third, seat), true);
   // A satellite revokes its parent; the parent's left has no satellite_of: foreign.
   assert.equal(rev(seat, sat), true);
   // Self with satellite_of: still own; a foreign stop order still counts it.
   assert.equal(rev(sat, sat, seat), false);
   const stopped = revokedForRole(left(sat, seat, seat), role, new Set(), new Set([sat]));
   assert.equal(stopped.revoked, true);
-  // Only a non-empty string is satellite_of; any other shape is absent: the parent is foreign.
-  for (const shape of [{ id: seat }, 42, null, ""]) {
+  // Only a seat's address {realm, standing_seq} is satellite_of; any other shape is absent: the parent is foreign.
+  for (const shape of [{ realm: "r5" }, "@tester:seat", 42, null]) {
     const e = page([joined, leftEntry(2, sat, "revoked", { karta: role, byId: seat })]);
     e[1] = parseLeftWith(sat, seat, shape);
     assert.equal(e[1].satellite_of, null, JSON.stringify(shape));
@@ -138,18 +142,23 @@ const parseLeftWith = (gone, by, satelliteOf) =>
 // The lefts as LAB wrote them with nks-api b1e5fdcd (stand run 2026-12-07, case №6338):
 // satellite_of is the parent seat's id as a plain string.
 test("LAB journal with satellite_of: the parent's revoke is own, a third seat's is foreign", () => {
-  const R = "f7b7ccbe-f855-4ba1-b333-2872eaed28e0";
-  const p = "e749b5be-1d4d-4625-8174-abe676834140";
-  const lead = "d3dee5b8-b106-4a83-b38a-5f791a9a7710";
+  const R = "r5#901";
+  const p = "r5/s902";
+  const lead = "r5/s903";
   const lab = (gone, by) => ({
     id: 6,
     kind: "left",
     author_standing_id: null,
     line: { key: `member:${gone}` },
-    payload: { by: { id: by }, karta: { id: R, seq: 5 }, reason: "revoked", satellite_of: p },
+    payload: {
+      by: { id: by },
+      karta: { id: R, seq: Number(R.slice(3)) },
+      reason: "revoked",
+      satellite_of: p,
+    },
   });
-  const s1 = "0d2f3a61-56bf-4ac6-941c-db898a3af83e";
-  const s2 = "1fadcf40-498d-4398-99bd-f58814db6b4b";
+  const s1 = "r5/s904";
+  const s2 = "r5/s905";
   assert.equal(page([lab(s1, p)])[0].satellite_of, p);
   assert.equal(revokedForRole(page([lab(s1, p)]), R).revoked, false);
   assert.equal(revokedForRole(page([lab(s2, lead)]), R).revoked, true);
@@ -158,12 +167,12 @@ test("LAB journal with satellite_of: the parent's revoke is own, a third seat's 
 // The left as LAB wrote it with nks-api cdffdc29 (stand run 2026-12-07, case №6338): by = {id}
 // of the revoking seat's session — the seat itself, another seat, or a satellite's parent.
 const LAB2 = {
-  role: "14d6d380-adc5-40b3-82db-5dc28262bdb6",
-  lead: "a42e53c8-4445-47e3-9ab7-3276aec4c8a5",
-  a1: "fa1dcf5d-82d0-42df-aa6d-17f8a62dfb28",
-  a2: "9e67db98-020e-41b9-9c89-3535d46c467b",
-  p4: "5e35944c-876b-4f45-ad2f-88a8731e6975",
-  s4: "80b99ef2-7bf8-4a7a-bf98-de04137239ab",
+  role: "r5#906",
+  lead: "r5/s907",
+  a1: "r5/s908",
+  a2: "r5/s909",
+  p4: "r5/s910",
+  s4: "r5/s911",
 };
 const labLeftById = (gone, by) => ({
   id: 6,
@@ -174,7 +183,11 @@ const labLeftById = (gone, by) => ({
   author_karta_node_id: null,
   to_standing_id: gone,
   line: { key: `member:${gone}`, verdict: "bad" },
-  payload: { by: { id: by }, karta: { id: LAB2.role, seq: 8 }, reason: "revoked" },
+  payload: {
+    by: { id: by },
+    karta: { id: LAB2.role, seq: Number(LAB2.role.slice(3)) },
+    reason: "revoked",
+  },
 });
 
 test("LAB journal with by.id: self is own, another seat and a satellite's parent are foreign", () => {
@@ -190,9 +203,9 @@ test("LAB journal with by.id: self is own, another seat and a satellite's parent
 // The journal as LAB wrote it (stand run, 2026-12-06, case №6338; one account holds every seat):
 // a2 was revoked by the person's seat — the left is the platform's, `by` names the account.
 const LAB = {
-  account: "1a5fd3d0-9db7-40e4-b27d-99e050335f42",
-  role: "841e8256-f131-4420-9b6b-da560f991e3a",
-  a2: "a4f9d0c7-f5e5-48c6-b75c-08370fb38dca",
+  account: "912",
+  role: "r5#913",
+  a2: "r5/s914",
 };
 const labJoined = {
   id: 8,
@@ -218,7 +231,7 @@ const labLeft = (user = LAB.account) => ({
   line: { key: `member:${LAB.a2}`, verdict: "bad" },
   payload: {
     by: { handle: "@stand-run-7061a0379dcd", name: "stand-run-7061a0379dcd", user },
-    karta: { id: LAB.role, seq: 5 },
+    karta: { id: LAB.role, seq: Number(LAB.role.slice(3)) },
     reason: "revoked",
   },
 });
@@ -282,15 +295,14 @@ for (const [reason, authorRole, blocked] of [
 
 // At the step boundary, a fresh invite of the role after its satellite's revoke, the left in
 // LAB's shape (nks-api b1e5fdcd: by = {id}, satellite_of a string id).
-const parent = "77777777-7777-4777-8777-777777777777";
-const third = "88888888-8888-4888-8888-888888888888";
+const parent = "r5/s807";
 for (const [what, by, satelliteOf, blocked] of [
-  ["the parent revokes its satellite, satellite_of a string: launched", parent, parent, false],
+  ["the parent revokes its satellite, satellite_of its address: launched", parent, parent, false],
   ["a third seat revokes, satellite_of the parent: seat_revoked", third, parent, true],
   [
-    "satellite_of as {id}: absent, the parent is foreign: seat_revoked",
+    "satellite_of without the seat's number: absent, the parent is foreign: seat_revoked",
     parent,
-    { id: parent },
+    { realm: "r5" },
     true,
   ],
 ]) {
@@ -309,7 +321,7 @@ for (const [what, by, satelliteOf, blocked] of [
           line: { key: `member:${seat}` },
           payload: {
             by: { id: by },
-            karta: { id: role, seq: 5 },
+            karta: { id: role, seq: 931 },
             reason: "revoked",
             satellite_of: satelliteOf,
           },
@@ -328,7 +340,7 @@ for (const [what, by, satelliteOf, blocked] of [
 // journal as a person's (#10052) — it is our end, the role is raised again; a person's stop
 // recorded on the row, or a seat we never ordered, still blocks.
 const earlier = (fields) => ({
-  realm: REALM,
+  realm: RN,
   room: ROOM,
   invite: 2,
   karta: 931,
@@ -340,18 +352,18 @@ const earlier = (fields) => ({
 for (const [what, row, blocked] of [
   [
     "our own stop order recorded sent on the seat: launched",
-    earlier({ sent: [{ order: "o1", seat, reason: "client_exited" }] }),
+    earlier({ sent: [{ order: "r5-o1", seat, reason: "client_exited" }] }),
     false,
   ],
   [
     "our own order of an earlier build (order_id among orders): launched",
-    earlier({ order_id: "o1", orders: ["o1"] }),
+    earlier({ order_id: "r5-o1", orders: ["r5-o1"] }),
     false,
   ],
   [
     "a person's stop recorded on the row beside our order: seat_revoked",
     earlier({
-      sent: [{ order: "o1", seat, reason: "client_exited" }],
+      sent: [{ order: "r5-o1", seat, reason: "client_exited" }],
       foreign_stop: { id: "p1", state: "done", at: "t" },
     }),
     true,
@@ -362,7 +374,7 @@ for (const [what, row, blocked] of [
     const o = await leading(t);
     writeFileSync(
       join(o.dir, "run", "orchestra-runs.json"),
-      JSON.stringify({ runs: { [`${REALM}|${ROOM}|2`]: row } }) + "\n",
+      JSON.stringify({ runs: { [`${RN}|${ROOM}|2`]: row } }) + "\n",
     );
     await o.queue([invite(3, GOOD)]);
     o.fake.state.caseRooms[ROOM] = {
@@ -375,7 +387,7 @@ for (const [what, row, blocked] of [
           author_kind: "platform",
           author_standing_id: null,
           line: { key: `member:${seat}` },
-          payload: { karta: { id: role, seq: 5 }, reason: "revoked", ended_by: "person" },
+          payload: { karta: { id: role, seq: 931 }, reason: "revoked", ended_by: "person" },
         },
         { id: 3, kind: "invite", to_karta_node_id: role },
       ],
@@ -422,7 +434,7 @@ for (const [what, fields, blocked] of ENDS)
           author_kind: "platform",
           author_standing_id: null,
           line: { key: `member:${seat}` },
-          payload: { karta: { id: role, seq: 5 }, reason: "revoked", ...fields },
+          payload: { karta: { id: role, seq: 931 }, reason: "revoked", ...fields },
         },
         { id: 3, kind: "invite", to_karta_node_id: role },
       ],

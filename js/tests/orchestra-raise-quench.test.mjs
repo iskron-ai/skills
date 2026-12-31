@@ -3,11 +3,17 @@
 // #7513, #5042, #7517, #7518, #8203; decisions of case №4050): a real daemon against the fake NKS
 // and a substitute `orca` on the daemon's PATH (orchestra-raise-kit.mjs).
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { bindExecRaised } from "../bridge/exec-raised.ts";
+import { foldTape, quench } from "../bridge/orchestra-quench.ts";
+import { readRuns, writeRuns } from "../bridge/orchestra-runs.ts";
+import { isClientKey } from "../shared/client-key.ts";
+import { ackOrder } from "./fake-orders.mjs";
 import {
   cli,
   describe,
@@ -18,6 +24,7 @@ import {
   leading,
   REALM,
   REPO,
+  RN,
   ROOM,
   runUntil,
   signal,
@@ -46,7 +53,7 @@ test("quench: an empty composition alone and idle_warned stop nothing — the mo
   const warned = await o.step();
   assert.equal(warned.code, 0, warned.err);
   assert.equal(o.fake.state.orders.human.length, 0, "idle_warned is no end");
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "raised");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "raised");
 });
 
 test("quench: our seat's idle_due after it sat gets one composition_empty stop order", async (t) => {
@@ -57,7 +64,7 @@ test("quench: our seat's idle_due after it sat gets one composition_empty stop o
   await o.queue([], [signal(1, 9, [ROOM])]);
   const sat = await o.step();
   assert.equal(sat.code, 0, sat.err);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "raised");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "raised");
   assert.equal(o.fake.state.orders.human.length, 0, "a seat in a case is not stopped");
   // Its case closed and the platform found it idle: the stop order goes out with the reason.
   await o.queue([], [signal(1, 9, [ROOM]), signal(2, 9, []), idleSignal(3, 9, "idle_due")]);
@@ -66,16 +73,16 @@ test("quench: our seat's idle_due after it sat gets one composition_empty stop o
   const stops = o.fake.state.orders.human.filter((h) => h.method === "POST");
   assert.equal(stops.length, 1, JSON.stringify(o.fake.state.orders.human));
   assert.equal(stops[0].id, "seat-raised");
-  assert.equal(stops[0].realm, REALM);
+  assert.equal(stops[0].realm, RN);
   assert.equal(stops[0].body.reason_code, "composition_empty");
-  assert.match(stops[0].body.client_id, /^orchestra-[0-9a-f]{32}$/);
+  assert.ok(isClientKey(stops[0].body.client_key), "the order carries its key (#15410)");
   // The order carries the idle_due's n: the server lays it only if no newer signal came (#7518).
   assert.equal(stops[0].body.if_signal_n, 3);
   // The fake knows no such live seat (410): reap the exact client, not the slot by assumption.
   assert.match(empty.out, /invite 9: seat_gone/, empty.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "raised");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "raised");
   assert.deepEqual(o.closes(), [["terminal", "close", "--terminal", "term_fake", "--json"]]);
-  assert.ok(o.runs()[`${REALM}|${ROOM}|9`].tree.exit, "the exact client's exit was observed");
+  assert.ok(o.runs()[`${RN}|${ROOM}|9`].tree.exit, "the exact client's exit was observed");
   await o.step();
   assert.equal(o.closes().length, 1, "the observed client is not closed twice");
 });
@@ -101,7 +108,7 @@ test("quench: a membership landing after the read cancels the end — the re-che
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /invite 9: composition_changed/, r.out);
   assert.equal(o.fake.state.orders.human.length, 0, "no stop order on a fresh membership");
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "raised");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "raised");
 });
 
 test("quench: a joined after idle_due cancels it even when the composition empties again", async (t) => {
@@ -127,7 +134,7 @@ test("quench: a joined after idle_due cancels it even when the composition empti
   assert.match(r.out, /invite 9: composition_changed/, r.out);
   await o.step();
   assert.equal(o.fake.state.orders.human.length, 0, "the idle_due before the joined is spent");
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "raised");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "raised");
 });
 
 test("quench: a composition_changed refusal of the order leaves the agent alive, unrepeated", async (t) => {
@@ -146,7 +153,7 @@ test("quench: a composition_changed refusal of the order leaves the agent alive,
   await o.step();
   const stops = o.fake.state.orders.human.filter((h) => h.method === "POST");
   assert.equal(stops.length, 1, "one order, not repeated after the refusal");
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "raised");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "raised");
 });
 
 test("quench: a composition_changed refusal of a never-sat seat past the window is not re-sent unfenced", async (t) => {
@@ -170,8 +177,77 @@ test("quench: a composition_changed refusal of a never-sat seat past the window 
   assert.equal(stops[0].body.if_signal_n, 2);
 });
 
+// The exit observer reads the same tape from a cursor of its own (exec-raised.ts), so a signal the
+// tact has acted on comes to the row once more: heard again, the spent idle_due sent the refused
+// stop anew. The readers are called in the order seen on a loaded machine, with no clock between.
+test("quench: a refused stop is not sent again when the observer reads the spent idle_due", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iskron-twice-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const seat = { realm: RN, standing_seq: 801, channel_seq: 3, holder_gen: 1, standing: "@t:a" };
+  const heard = (n, cause) => ({
+    standing: seat,
+    room: { realm: RN, seq: Number(ROOM) },
+    spawned_for: { room: Number(ROOM), invite: 9 },
+    n,
+    cause,
+    rooms: [],
+  });
+  let tape = [heard(1, "left"), heard(2, "idle_due")];
+  const stops = [];
+  const keys = [];
+  const reads = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    const say = (status, out) =>
+      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(out));
+    if (req.method === "POST") {
+      const order = JSON.parse(body);
+      stops.push(order.if_signal_n);
+      keys.push(order.client_key);
+      return say(409, { errors: [{ rule: "composition_changed" }] });
+    }
+    const since = Number(new URL(req.url, "http://x").searchParams.get("since"));
+    const items = tape.filter((s) => s.n > since);
+    reads.push(items.length);
+    say(200, { items, cursor: String(tape.at(-1).n) });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const key = `${RN}|${ROOM}|9`;
+  writeRuns(dir, {
+    [key]: {
+      ...{ realm: RN, room: ROOM, invite: 9, karta: 931, harness: "opencode", state: "launched" },
+      ...{ at: new Date().toISOString(), tree: { state: "ready" } },
+    },
+  });
+  /** A tact over what its own cursor has not passed: the fold, then the end. */
+  const tact = async (signals) => {
+    const runs = readRuns(dir);
+    foldTape(RN, signals, runs);
+    await quench(dir, base, "synthetic", runs, async () => []);
+    writeRuns(dir, runs);
+  };
+  const observer = () => bindExecRaised(dir, base, "synthetic", [RN]);
+
+  await tact(tape);
+  assert.deepEqual(stops, [2], "the idle_due is acted on once");
+  await observer();
+  assert.deepEqual(reads, [2], "the observer read both signals anew");
+  await tact([]);
+  assert.deepEqual(stops, [2], "the refused stop does not go again");
+  // The next idle_due is a new word, whoever reads it first.
+  tape = [...tape, heard(3, "idle_due")];
+  await observer();
+  await tact([heard(3, "idle_due")]);
+  assert.deepEqual(stops, [2, 3]);
+  assert.notEqual(keys[1], keys[0], "the api knows an order by its key: a new word is a new one");
+});
+
 test("quench: the caller gone during the re-check — no stop order after it (#8202)", async (t) => {
-  const o = await leading(t);
+  // The client lives: an exit seen by the observer would rightly order its own stop.
+  const o = await leading(t, { env: { FAKE_ORCA_WAIT_EXIT: "0" } });
   await o.queue([invite(9, GOOD)]);
   await o.step();
   await o.queue([], [signal(1, 9, [ROOM])]);
@@ -182,8 +258,9 @@ test("quench: the caller gone during the re-check — no stop order after it (#8
         [REALM]: {
           invites: [],
           signals: [signal(1, 9, [ROOM]), signal(2, 9, []), idleSignal(3, 9, "idle_due")],
-          // The tact's read answers; the re-check is held until released — past the client's ceiling.
-          raised_holds: [false, true],
+          // The tact's read answers; the re-check — from the tape's end — is held until released,
+          // past the client's ceiling.
+          raised_hold_from: "c3",
         },
       },
     },
@@ -199,7 +276,7 @@ test("quench: the caller gone during the re-check — no stop order after it (#8
   await o.fake.control({ orchestra: { realms: { [REALM]: { refuse: 503 } } } });
   await o.step();
   assert.equal(o.fake.state.orders.human.length, 0, "no stop order after the caller left");
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "raised");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "raised");
 });
 
 test("quench: a raised seat that never joined within the window is a failed launch — stopped (#9970)", async (t) => {
@@ -210,7 +287,7 @@ test("quench: a raised seat that never joined within the window is a failed laun
   await o.step();
   // Cross the independent client's exit-observer tick as well as the join window.
   await new Promise((done) => setTimeout(done, 6_000));
-  const run = o.runs()[`${REALM}|${ROOM}|9`];
+  const run = o.runs()[`${RN}|${ROOM}|9`];
   assert.equal(run.tree?.exit, undefined, `no_join needs a live client: ${JSON.stringify(run)}`);
   await o.queue([], [signal(1, 9, [])]);
   const r = await o.step();
@@ -224,7 +301,7 @@ test("quench: a raised seat that never joined within the window is a failed laun
     o.terminals().some((a) => a[1] === "wait"),
     "the independent exit observer ran",
   );
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].tree?.exit, undefined, "no fabricated client exit");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].tree?.exit, undefined, "no fabricated client exit");
 });
 
 /** Our seat sat and went idle (idle_due); the stop answers `answer`, an open order lies. */
@@ -238,7 +315,7 @@ async function stopping(t, answer, order, env = {}) {
   await o.queue([], [signal(1, 9, [ROOM]), signal(2, 9, []), idleSignal(3, 9, "idle_due")]);
   const r = await o.step();
   assert.match(r.out, /invite 9: stop_ordered(?!_elsewhere)/, r.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping");
   // The order our stop put, as the account's orders read it from now on.
   await o.fake.control({
     stop_order: { id: order, standing_id: "seat-raised", realm: REALM, frame: false },
@@ -249,33 +326,15 @@ async function stopping(t, answer, order, env = {}) {
 test("quench: a stop answered without an id ends when no open order is left for the seat", async (t) => {
   const o = await stopping(t, { status: 201, body: {} }, "ord-x");
   await o.step();
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping", "its order is still open");
-  const closed = await fetch(`${o.fake.base}/api/places/v1/me/orders/ord-x/ack`, {
-    method: "POST",
-    headers: {
-      authorization: "Bearer probe-pat",
-      "content-type": "application/json",
-      "user-agent": "iskron-bridge/0.0.0",
-    },
-    body: JSON.stringify({ state: "stopped" }),
-  });
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping", "its order is still open");
+  const closed = await ackOrder(o.fake, "ord-x", "stopped");
   assert.equal(closed.status, 200);
   await o.step();
   await waitEnded(o);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "ended");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "ended");
 });
 
-/** The agent's bridge answers the order with `state`, as it closes it. */
-const ack = (o, order, state) =>
-  fetch(`${o.fake.base}/api/places/v1/me/orders/${order}/ack`, {
-    method: "POST",
-    headers: {
-      authorization: "Bearer probe-pat",
-      "content-type": "application/json",
-      "user-agent": "iskron-bridge/0.0.0",
-    },
-    body: JSON.stringify({ state }),
-  });
+const ack = (o, order, state) => ackOrder(o.fake, order, state);
 
 // A closed order that did not carry the stop out (#7522, #11099): the agent's bridge will not
 // close it, so the daemon closes its own tab by the exact proof; a close whose exit is not seen
@@ -289,7 +348,7 @@ test("quench: a failed stop's tab is closed by the daemon; an exit never seen is
   assert.equal((await ack(o, "ord-f", "failed")).status, 200);
   const r = await o.step();
   assert.equal(r.code, 0, r.err + r.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping", r.out);
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping", r.out);
   assert.match(r.out, /invite 9: stop_failed, client_exit_unconfirmed/, r.out);
   assert.equal(o.closes().length, 1, "the daemon closed its own tab");
   await o.step();
@@ -297,8 +356,8 @@ test("quench: a failed stop's tab is closed by the daemon; an exit never seen is
   assert.match(third.out, /stop_failed, reap_exhausted \(client_exit_unconfirmed\)/, third.out);
   await o.step();
   assert.equal(o.closes().length, 3, "tried three tacts, not more");
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping");
-  assert.notEqual(o.runs()[`${REALM}|${ROOM}|9`].tree.state, "removed");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping");
+  assert.notEqual(o.runs()[`${RN}|${ROOM}|9`].tree.state, "removed");
 });
 
 const exitStops = (o) =>
@@ -322,7 +381,7 @@ test("reap: an expired stop's terminal closed by the daemon ends the run only wi
   // The stop for the exit goes out unconfirmed: the run stays observed, its tree intact.
   await runUntil(o, () => exitStops(o).length === 1, "the exit stop");
   await o.step();
-  const run = o.runs()[`${REALM}|${ROOM}|9`];
+  const run = o.runs()[`${RN}|${ROOM}|9`];
   assert.equal(run.closed, "client_exited");
   assert.notEqual(run.state, "ended", "a closed client without a confirmed stop is no end");
   assert.equal(run.tree.state, "ready");
@@ -341,7 +400,7 @@ test("reap: status names a retained tree with its path once its client exited", 
   const o = await stopping(t, { status: 201, body: { id: "ord-d" } }, "ord-d", {
     FAKE_ORCA_WAIT_AFTER_CLOSE: "1",
   });
-  const path = o.runs()[`${REALM}|${ROOM}|9`].worktree;
+  const path = o.runs()[`${RN}|${ROOM}|9`].worktree;
   writeFileSync(join(path, "unsaved.txt"), "work\n");
   // The seat is over at the stop for the exit (410): the run ends, its dirty tree stays.
   await o.fake.control({ orders_stop_answer: { status: 410, body: {} } });
@@ -394,7 +453,7 @@ test("reap: a lasting Orca refusal is tried a bounded number of times, then name
   rmSync(down);
   assert.doesNotMatch((await o.step()).out, /stop_expired/);
   assert.equal(o.closes().length, 0);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].reaped, "reap_exhausted");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].reaped, "reap_exhausted");
 });
 
 // #11099 (б): the tab now holds another client — the proof of ours fails, nothing is touched.
@@ -412,7 +471,7 @@ test("reap: a terminal whose client is not ours is left untouched, the refusal s
   assert.match(r.out, /invite 9: stop_expired, terminal_binding_changed/, r.out);
   await o.step();
   assert.equal(o.closes().length, 0, "another client's terminal is never closed");
-  const run = o.runs()[`${REALM}|${ROOM}|9`];
+  const run = o.runs()[`${RN}|${ROOM}|9`];
   assert.equal(run.state, "stopping");
   assert.equal(run.tree.state, "ready");
 });
@@ -436,7 +495,7 @@ test("reap: a terminal whose client holds a live seat through the daemon is not 
     else assert.doesNotMatch(r.out, /client_holds_seat/, r.out);
   }
   assert.equal(o.closes().length, 0, "a live agent's terminal is never closed");
-  let run = o.runs()[`${REALM}|${ROOM}|9`];
+  let run = o.runs()[`${RN}|${ROOM}|9`];
   assert.equal(run.state, "stopping");
   assert.equal(run.reaped, undefined, "no reap_exhausted");
   assert.equal(run.reap_tries, undefined, "no try counted");
@@ -447,7 +506,7 @@ test("reap: a terminal whose client holds a live seat through the daemon is not 
     await new Promise((done) => setTimeout(done, 100));
   }
   assert.deepEqual(o.closes(), [["terminal", "close", "--terminal", "term_fake", "--json"]]);
-  run = o.runs()[`${REALM}|${ROOM}|9`];
+  run = o.runs()[`${RN}|${ROOM}|9`];
   assert.equal(run.closed, "client_exited");
 });
 
@@ -486,7 +545,7 @@ test(
       else assert.doesNotMatch(r.out, /client_hold_unknown/, r.out);
     }
     assert.equal(o.closes().length, 0, "a terminal whose holder is unknown is never closed");
-    const run = o.runs()[`${REALM}|${ROOM}|9`];
+    const run = o.runs()[`${RN}|${ROOM}|9`];
     assert.equal(run.reaped, undefined, "no reap_exhausted");
     assert.equal(run.reap_tries, undefined, "no try counted");
     rmSync(down);
@@ -505,7 +564,7 @@ test(
 // nor exec, its window passed or its row ended — a client standing a seat through the daemon
 // keeps its terminal and the row as it was; standing nowhere, it is closed as before.
 const legacyRow = (o, state) => ({
-  realm: REALM,
+  realm: RN,
   room: ROOM,
   invite: 9,
   karta: 931,
@@ -528,12 +587,12 @@ for (const [state, line] of [
       const o = await leading(t);
       writeFileSync(
         join(o.dir, "run", "orchestra-runs.json"),
-        JSON.stringify({ runs: { [`${REALM}|${ROOM}|9`]: legacyRow(o, state) } }),
+        JSON.stringify({ runs: { [`${RN}|${ROOM}|9`]: legacyRow(o, state) } }),
       );
       await terminalBridge(o, "term_fake", seat);
       const r = await o.step();
       assert.equal(r.code, 0, r.err + r.out);
-      const run = o.runs()[`${REALM}|${ROOM}|9`];
+      const run = o.runs()[`${RN}|${ROOM}|9`];
       if (seat) {
         assert.match(r.out, new RegExp(`invite 9: [a-z_]+, client_holds_seat ${seat}`), r.out);
         assert.equal(o.closes().length, 0, "a live agent's terminal is never closed");
@@ -558,13 +617,13 @@ for (const [state, line] of [
         const o = await leading(t);
         writeFileSync(
           join(o.dir, "run", "orchestra-runs.json"),
-          JSON.stringify({ runs: { [`${REALM}|${ROOM}|9`]: legacyRow(o, state) } }),
+          JSON.stringify({ runs: { [`${RN}|${ROOM}|9`]: legacyRow(o, state) } }),
         );
         await terminalBridge(o, "term_fake", seat);
         psRefusing(o);
         const r = await o.step();
         assert.equal(r.code, 0, r.err + r.out);
-        const run = o.runs()[`${REALM}|${ROOM}|9`];
+        const run = o.runs()[`${RN}|${ROOM}|9`];
         if (seat) {
           assert.match(r.out, /invite 9: [a-z_]+, client_hold_unknown \(ps_exit_1\)/, r.out);
           assert.equal(o.closes().length, 0, "an unknown holder's terminal is never closed");
@@ -603,12 +662,12 @@ test("quench: an open stop past the window keeps its runtime, tree and held curs
     JSON.parse(readFileSync(join(o.dir, "run", "orchestra-orders.json"), "utf8")).since;
   const r = await o.step();
   assert.equal(r.code, 0, r.err + r.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping", r.out);
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping", r.out);
   assert.equal(cursor(), 0, "within the window the open order is read again");
   await new Promise((done) => setTimeout(done, Math.max(0, window + 500 - (Date.now() - since))));
   const late = await o.step();
   assert.equal(late.code, 0, late.err + late.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping", late.out);
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping", late.out);
   assert.equal(o.closes().length, 0, "the tab of an agent that may live is never closed");
   assert.equal(cursor(), 0, "an unknown stop still holds its cursor");
 });
@@ -625,7 +684,7 @@ test("quench: a stop without an id is not matched by an older closed order of it
   old.issued_at = new Date(Date.now() - 3_600_000).toISOString();
   const r = await o.step();
   assert.equal(r.code, 0, r.err + r.out);
-  const run = () => o.runs()[`${REALM}|${ROOM}|9`];
+  const run = () => o.runs()[`${RN}|${ROOM}|9`];
   assert.equal(run().state, "stopping", r.out);
   assert.equal(run().order_id, undefined, "the old order is not the run's");
   assert.equal(run().stop_outcome, undefined, "nor its outcome");
@@ -649,13 +708,13 @@ test("quench: someone else's stop closed refused does not end our run nor close 
   const r = await o.step();
   assert.equal(r.code, 0, r.err + r.out);
   assert.match(r.out, /invite 9: stop_refused_elsewhere/, r.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping");
   assert.equal(o.closes().length, 0);
 });
 
 test("quench: a stopping run whose graph left the boundary ends when its order closes, not before", async (t) => {
   const o = await stopping(t, { status: 201, body: { id: "ord-b" } }, "ord-b");
-  const other = "@probe/other";
+  const other = "@nks/drugoy";
   writeFileSync(
     join(o.dir, "run", "orchestra.json"),
     JSON.stringify({ on: true, realms: [other] }),
@@ -664,23 +723,15 @@ test("quench: a stopping run whose graph left the boundary ends when its order c
   writeFileSync(hold, JSON.stringify({ ...JSON.parse(readFileSync(hold, "utf8")), realm: other }));
   const r = await o.step();
   assert.equal(r.code, 0, r.err + r.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping", "its order is still open");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping", "its order is still open");
   // The account's open orders are read whole, whatever the boundary: the closed order frees
   // the run — and its limit slot (№4050 [32] п.3).
-  const closed = await fetch(`${o.fake.base}/api/places/v1/me/orders/ord-b/ack`, {
-    method: "POST",
-    headers: {
-      authorization: "Bearer probe-pat",
-      "content-type": "application/json",
-      "user-agent": "iskron-bridge/0.0.0",
-    },
-    body: JSON.stringify({ state: "stopped" }),
-  });
+  const closed = await ackOrder(o.fake, "ord-b", "stopped");
   assert.equal(closed.status, 200);
   const after = await o.step();
   assert.equal(after.code, 0, after.err + after.out);
   await waitEnded(o);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "ended");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "ended");
 });
 
 test("quench: a stop on demand of our seat by someone else ends the run, closes its tab and frees its slot", async (t) => {
@@ -697,23 +748,15 @@ test("quench: a stop on demand of our seat by someone else ends the run, closes 
   const open = await o.step();
   assert.equal(open.code, 0, open.err + open.out);
   assert.match(open.out, /invite 9: stop_ordered_elsewhere/, open.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping");
   assert.equal(o.closes().length, 0, "the seat still holds its order: the tab stays");
   // The agent's bridge carried the order out.
-  const acked = await fetch(`${o.fake.base}/api/places/v1/me/orders/ord-h/ack`, {
-    method: "POST",
-    headers: {
-      authorization: "Bearer probe-pat",
-      "content-type": "application/json",
-      "user-agent": "iskron-bridge/0.0.0",
-    },
-    body: JSON.stringify({ state: "stopped" }),
-  });
+  const acked = await ackOrder(o.fake, "ord-h", "stopped");
   assert.equal(acked.status, 200);
   const after = await o.step();
   assert.equal(after.code, 0, after.err + after.out);
   await waitEnded(o);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "ended");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "ended");
   assert.deepEqual(o.closes(), [], "observed natural exit needs no extra close");
   const next = await o.step();
   assert.match(next.out, /invite 10: launched/, next.out);
@@ -736,7 +779,7 @@ test("quench: a stop on demand already carried out before the tact ends the run 
   assert.equal(r.code, 0, r.err + r.out);
   assert.match(r.out, /invite 9: stop_stopped_elsewhere/, r.out);
   await waitEnded(o);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "ended");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "ended");
 });
 
 // Review of №4050 [105] п.2: the order lands between the open-orders read of demands and the
@@ -753,11 +796,11 @@ test("quench: a stop on demand put inside the tact keeps the run stopping and it
   const r = await o.step();
   assert.equal(r.code, 0, r.err + r.out);
   assert.match(r.out, /invite 9: stop_ordered_elsewhere/, r.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping");
   assert.equal(o.closes().length, 0, "the agent's bridge has not carried the order out yet");
   // The next tact sees the order open among the account's orders: still stopping.
   await o.step();
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping");
   assert.equal(o.closes().length, 0);
 });
 
@@ -772,11 +815,11 @@ test("quench: a stop on demand of a seat not yet in the registry is read again o
   const early = await o.step();
   assert.equal(early.code, 0, early.err + early.out);
   assert.doesNotMatch(early.out, /elsewhere/, early.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "launched");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "launched");
   await o.queue([], [signal(1, 9, [ROOM])]);
   const known = await o.step();
   assert.match(known.out, /invite 9: stop_ordered_elsewhere/, known.out);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "stopping");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "stopping");
   const cursor = () =>
     JSON.parse(readFileSync(join(o.dir, "run", "orchestra-orders.json"), "utf8")).since;
   // No unseated run is left, but the order is still open: it is read again for its outcome.
@@ -784,7 +827,7 @@ test("quench: a stop on demand of a seat not yet in the registry is read again o
   assert.equal((await ack(o, "ord-e", "stopped")).status, 200);
   await o.step();
   await waitEnded(o);
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].state, "ended");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].state, "ended");
   assert.equal(cursor(), 1, "the order closed: the cursor passes it");
 });
 
@@ -793,7 +836,7 @@ test("quench: a stop on demand of a seat not yet in the registry is read again o
 test("close: an ended run with no Orca runtime kept — a registry from before — is never closed", async (t) => {
   const o = await leading(t);
   const old = {
-    realm: REALM,
+    realm: RN,
     room: ROOM,
     invite: 7,
     karta: 931,
@@ -808,7 +851,7 @@ test("close: an ended run with no Orca runtime kept — a registry from before �
   };
   writeFileSync(
     join(o.dir, "run", "orchestra-runs.json"),
-    JSON.stringify({ runs: { [`${REALM}|${ROOM}|7`]: old } }),
+    JSON.stringify({ runs: { [`${RN}|${ROOM}|7`]: old } }),
   );
   const r = await o.step();
   assert.equal(r.code, 0, r.err + r.out);
@@ -820,21 +863,21 @@ test("close: after Orca restarted, the old runtime's handle is not closed — sa
   const o = await leading(t);
   await o.queue([invite(9, GOOD)]);
   await o.step();
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].runtime, "rt_fake");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].runtime, "rt_fake");
   await o.queue([], [signal(1, 9, [ROOM])]);
   await o.step();
   o.restartOrca("rt_new");
   await o.queue([], [signal(1, 9, [ROOM]), signal(2, 9, []), idleSignal(3, 9, "idle_due")]);
   const r = await o.step();
   assert.match(r.out, /invite 9: seat_gone/, r.out);
-  assert.notEqual(o.runs()[`${REALM}|${ROOM}|9`].state, "ended");
+  assert.notEqual(o.runs()[`${RN}|${ROOM}|9`].state, "ended");
   assert.equal(o.closes().length, 0);
   const shows = o.terminals().length;
   const again = await o.step();
   assert.doesNotMatch(again.out, /invite 9: ended/, again.out);
   assert.ok(o.terminals().length > shows, "unconfirmed binding is retried");
   assert.equal(o.closes().length, 0, "another runtime is never closed");
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].tree.exit, undefined, "slot remains held");
+  assert.equal(o.runs()[`${RN}|${ROOM}|9`].tree.exit, undefined, "slot remains held");
 });
 
 test("quench: a seat the orchestrator did not launch is never stopped", async (t) => {
@@ -864,5 +907,8 @@ test("quench: idle_due of a seat without our spawned_for orders nothing, ours sa
   const r = await o.step();
   assert.equal(r.code, 0, r.err);
   assert.equal(o.fake.state.orders.human.length, 0, "neither the hand seat nor ours is stopped");
-  assert.equal(o.runs()[`${REALM}|${ROOM}|9`].standing_id, "seat-raised");
+  assert.equal(
+    o.runs()[`${RN}|${ROOM}|9`].standing_id,
+    o.fake.state.addresses.seatKey("seat-raised"),
+  );
 });

@@ -10,12 +10,13 @@
 // The zero-write refusals: nks-agents 0.64.0 (#13250) and 0.79.4 (#14808).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { frameToText } from "../shared/frame-text.ts";
+import { nameOf, PUBLIC, versionDoor, wordSeq } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT, setup, stand, textOf, until } from "./ownseat-kit.mjs";
 
 const REALM = "@nks/nks-dev";
@@ -42,6 +43,7 @@ async function launch(t, opts = {}) {
   if (opts.tools) fake.state.tools = opts.tools;
   const requests = [];
   const proxy = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     res.setHeader("content-type", "application/json");
@@ -143,13 +145,13 @@ async function launch(t, opts = {}) {
     wd.stdout.on("data", (chunk) => (printed += chunk));
     return () => printed;
   };
-  return { fake, bridge, requests, seated, collab, watchdog };
+  return { fake, bridge, requests, seated, collab, watchdog, dir };
 }
 
 const send = (fake, frame) => fake.control({ ws_send: JSON.stringify(frame) });
 const delivered = (bridge, id) =>
   bridge.notifications.filter(
-    (n) => n.params?.data?.kind === "frame" && n.params.data.frame?.id === id,
+    (n) => n.params?.data?.kind === "frame" && nameOf(n.params.data.frame?.id) === id,
   );
 const PEER = { via: "room", from_standing: "@peer:api", from_karta_seq: 48 };
 const answer = (id, body) => ({
@@ -163,8 +165,8 @@ const answer = (id, body) => ({
   room: { seq: 6459 },
   line: {
     kind: "answer",
-    entry_id: "15",
-    refers_to: "14",
+    entry_id: 15,
+    refers_to: 14,
     author: { standing: "@peer:api" },
     done: body,
     fields: { choice: "differs", to: { standing: "@tester:seat" } },
@@ -210,13 +212,17 @@ for (const [session, raw, hint, hidden] of [
   [
     "a narrow session is told to answer through the Secretary",
     false,
-    /iskron_collab\(realm="@nks\/nks-dev", what="[^"]*@peer:api[^"]*#48[^"]*word-1/,
+    new RegExp(
+      `iskron_collab\\(realm="r5", what="[^"]*@peer:api[^"]*#48[^"]*${wordSeq("word-1")}(?!\\d)`,
+    ),
     /iskron_(case|channel)/,
   ],
   [
     "an ordinary session is told to answer over the channel",
     true,
-    /iskron_channel\(action="send", realm=@nks\/nks-dev, karta=48, standing=@peer:api, in_reply_to=word-1/,
+    new RegExp(
+      `iskron_channel\\(action="send", realm=r5, karta=48, standing=@peer:api, in_reply_to=${wordSeq("word-1")}(?!\\d)`,
+    ),
     /iskron_collab/,
   ],
 ])
@@ -245,17 +251,110 @@ for (const [session, raw, hint, hidden] of [
     }
   });
 
+// Service envelope and both about variants: nks-api contract #15715 v3, case №7366 [11].
+test("Secretary notices point only to the source, including stale words (#15718)", async (t) => {
+  const { fake, bridge, seated } = await launch(t);
+  await seated();
+  const [channel] = fake.state.channels.keys();
+  const [seat] = fake.state.addresses.rows(channel);
+  const secretary = { realm: seat.realm, standing_seq: 999 };
+  await send(fake, {
+    type: "hello",
+    public_addresses: PUBLIC,
+    standings: [{ ...seat, secretary }],
+  });
+  const author = { realm: seat.realm, standing_seq: 998 };
+  const legacy = { from_standing: "@peer:secretary", from_karta_seq: 48 };
+  const notice = async (id, from, provenance) => {
+    await send(fake, {
+      type: "message",
+      id,
+      realm: seat.realm,
+      to_standing: seat.standing,
+      from,
+      provenance,
+      stale: true,
+      body: "notice",
+    });
+    await until(() => delivered(bridge, id).length, id);
+    const { frame, raw } = delivered(bridge, id)[0].params.data;
+    return frameToText(frame, raw);
+  };
+  const service = { from_seat_kind: "service", from_standing: legacy.from_standing };
+  const about = { realm: seat.realm, message_seq: 71, from: author, from_standing: "@peer:api" };
+  const old = await notice("old", secretary, legacy);
+  const word = await notice("word", { ...author, standing_seq: 997 }, { ...service, about });
+  const entry = await notice("entry", secretary, {
+    ...service,
+    about: { realm: "r6", room: 12, entry: 3 },
+  });
+  const broken = await notice("broken", secretary, {
+    ...service,
+    about: { ...about, message_seq: 0 },
+  });
+  for (const text of [old, word, entry, broken]) {
+    assert.match(text, /Секретарь.*служб.*#931.*лежалый\nnotice/);
+    assert.doesNotMatch(
+      text,
+      /#48|@peer:secretary|iskron_channel|iskron_collab|адреса для ответа нет/,
+    );
+  }
+  assert.match(word, /r5.*@peer:api.*71/);
+  assert.match(entry, /r6.*№12.*\[3\]/);
+  for (const text of [old, broken]) assert.doesNotMatch(text, /ответ:|@peer:api/);
+  assert.match(await notice("peer", author, legacy), /ответ: .*@peer:secretary/);
+});
+
+test("a legacy notice in the handover spool uses the recipient's hello (#15718)", async (t) => {
+  const { fake, bridge, seated, dir } = await launch(t, { raw: true });
+  await seated();
+  const [channel] = fake.state.channels.keys();
+  const [seat] = fake.state.addresses.rows(channel);
+  const secretary = { realm: seat.realm, standing_seq: 999 };
+  const standings = join(dir, "standings");
+  const hold = readdirSync(standings).find((file) => file.endsWith(".hold"));
+  const at = Date.now() - 3600_000;
+  const frame = {
+    type: "message",
+    realm: seat.realm,
+    channel_seq: seat.channel_seq,
+    frame_seq: 999,
+    id: `${seat.realm}/c${seat.channel_seq}/f999`,
+    message_seq: 71,
+    to: { realm: seat.realm, standing_seq: seat.standing_seq },
+    to_standing_id: `${seat.realm}/s${seat.standing_seq}`,
+    from: secretary,
+    provenance: { from_standing: "@peer:old", from_karta_seq: 48 },
+    body: "old spool",
+  };
+  writeFileSync(
+    join(standings, hold.replace(/\.hold$/, ".spool")),
+    [{ open: at }, { frame: JSON.stringify(frame), at }, { done: at }]
+      .map((row) => JSON.stringify(row) + "\n")
+      .join(""),
+  );
+  await send(fake, {
+    type: "hello",
+    public_addresses: PUBLIC,
+    standings: [{ ...seat, secretary }],
+  });
+  const replay = () => bridge.notifications.find((n) => n.params?.data?.frame?.body === frame.body);
+  await until(replay, "old spool");
+  const { frame: received, raw } = replay().params.data;
+  const text = frameToText(received, raw);
+  assert.match(text, /Секретарь.*#931.*лежалый\nold spool/);
+  assert.doesNotMatch(text, /@peer:old|#48|ответ:|iskron_channel/);
+});
+
 test("a screened seat and one the Secretary left get their frames alike", async (t) => {
   const { fake, bridge, requests, seated } = await launch(t);
   await seated();
-  const seat = {
-    realm: REALM,
-    karta_seq: 931,
-    standing: "@tester:seat",
-    standing_id: "seat-1",
-  };
-  const secretary = "00000000-0000-4000-8000-000000000999";
-  await send(fake, { type: "hello", standings: [{ ...seat, secretary }] });
+  // A hello said again names the held seat whole, by its public address (#15404).
+  const [channel] = fake.state.channels.keys();
+  const [seat] = fake.state.addresses.rows(channel);
+  const hello = (row) => ({ type: "hello", public_addresses: PUBLIC, standings: [row] });
+  const secretary = { realm: seat.realm, standing_seq: 999 };
+  await send(fake, hello({ ...seat, secretary }));
   await send(fake, {
     type: "message",
     id: "personal",
@@ -266,7 +365,7 @@ test("a screened seat and one the Secretary left get their frames alike", async 
     provenance: { from_standing: "@test:secretary" },
   });
   await until(() => delivered(bridge, "personal").length, "personal push");
-  await send(fake, { type: "hello", standings: [seat] });
+  await send(fake, hello(seat));
   await send(fake, answer("answer-raw", "unscreened"));
   await until(() => delivered(bridge, "answer-raw").length, "a raw frame after the Secretary left");
   assert.equal(requests.length, 0);

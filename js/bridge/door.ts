@@ -1,6 +1,5 @@
-// A seat's local door: the grant-dir socket its watchdog attaches to, its frame ring
-// and delivered memory (graph @nks/nks-dev, nodes #4230, #5838). One service socket
-// per channel (hold.ts), one door per seat: a frame goes to its own seat's door.
+// A seat's local door: its watchdog's grant-dir socket, frame ring and delivered memory (graph
+// @nks/nks-dev, nodes #4230, #5838). One service socket per channel (hold.ts), one door per seat.
 import { chmodSync, mkdirSync, unlinkSync, utimesSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
@@ -166,6 +165,7 @@ export class Door {
   readonly roomBatch = new RoomBatch(this.marks);
   /** Platform seat id (hello standings[].standing_id): a frame finds its door by it. */
   standingId: string | null = null;
+  holderGen?: number;
   /** Seat address @handle:name — from hello, or derived from the main seat's handle for a seat beside. */
   address: string | null = null;
   /** address derived by the bridge, not named by hello. */

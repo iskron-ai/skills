@@ -5,12 +5,11 @@ import { tool } from "../protocol.ts";
 
 export interface ClockNoticeFacts {
   room: number | null;
-  roomId: string | null;
   realm: string | null;
   entry: number | null;
   key: string | null;
   standing: string | null;
-  standingId: string | null;
+  standingAddress: string | null;
   karta: number | null;
   listening: boolean | null;
   lastAct: string | null;
@@ -90,9 +89,9 @@ function clockNotice(
       : ru
         ? "срок строки"
         : "line due";
-  const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (id: ${f.roomId ?? unknown}, ${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
+  const ref = `${ru ? "дело" : "case"} №${f.room ?? unknown} (${ru ? "граф" : "realm"}: ${f.realm ?? unknown}) [${f.entry ?? unknown}], ${ru ? "ключ" : "key"}: ${f.key ?? unknown}`;
   if (kind === "card_unanswered" && f.person) return personCard(lang, f, `${head}: ${ref}`);
-  const who = `${kind === "card_unanswered" ? (ru ? "адресат" : "recipient") : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (id: ${f.standingId ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
+  const who = `${kind === "card_unanswered" ? (ru ? "адресат" : "recipient") : ru ? "держатель" : "holder"}: ${f.standing ?? unknown} (${f.standingAddress ?? unknown}, ${ru ? "роль" : "role"}: ${f.karta ?? unknown})`;
   // A card's listening facts are printed only as they arrived (#252): an absent one is no «no».
   const facts =
     kind === "card_unanswered"
@@ -111,6 +110,9 @@ function clockNotice(
 }
 
 export interface FrameTextWords {
+  secretary: (role?: number) => string;
+  sourceEntry: (realm: string, room: number, entry: number) => string;
+  sourceWord: (realm: string, author: string, message: number) => string;
   clockNotice: (kind: "card_unanswered" | "line_due", facts: ClockNoticeFacts) => string;
   cardRepeat: (n: number | null) => string;
   openCards: (
@@ -173,6 +175,11 @@ export interface FrameTextWords {
 
 export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
   ru: {
+    secretary: (role) => `Секретарь (служба)${role ? ` для роли #${role}` : ""}`,
+    sourceEntry: (realm, room, entry) =>
+      `ответ: в графе ${realm} в деле №${room} на запись [${entry}]`,
+    sourceWord: (realm, author, message) =>
+      `ответ: в графе ${realm} месту ${author} на слово №${message}`,
     clockNotice: (kind, facts) => clockNotice("ru", kind, facts),
     cardRepeat: (n) => `повтор карточки: ${n ?? "номер неизвестен"}`,
     openCards: (count, oldest, malformed = false, legacy = false) =>
@@ -206,6 +213,10 @@ export const FRAME_TEXT: Readonly<Record<Lang, FrameTextWords>> = {
         .join(", ")}`,
   },
   en: {
+    secretary: (role) => `Secretary (service)${role ? ` for role #${role}` : ""}`,
+    sourceEntry: (realm, room, entry) => `reply: in ${realm}, case №${room}, to entry [${entry}]`,
+    sourceWord: (realm, author, message) =>
+      `reply: in ${realm} to ${author} on message #${message}`,
     clockNotice: (kind, facts) => clockNotice("en", kind, facts),
     cardRepeat: (n) => `card repeat: ${n ?? "number unknown"}`,
     openCards: (count, oldest, malformed = false, legacy = false) =>

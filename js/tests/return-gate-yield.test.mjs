@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { versionDoor } from "./fake-addresses.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 
 process.env.ISKRON_BRIDGE_RETURN_STEP_MS = "1";
@@ -199,6 +200,7 @@ async function downServer() {
   const answer = gate();
   const st = { got: 0 };
   const server = createServer(async (req, res) => {
+    if (versionDoor(req, res)) return;
     req.resume();
     st.got++;
     await answer.held;

@@ -15,9 +15,10 @@ import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { GLOBAL_PREFIX, ROOT_SEAT, tool } from "../delivery/index.ts";
+import { GLOBAL_PREFIX, ROOT_SEAT, SPAWNED_FOR, tool } from "../delivery/index.ts";
 import { createHalts } from "../opencode/halts.ts";
 import { OPENCODE_CLIENT } from "../shared/clients.ts";
+import { launchEnv, PUBLIC } from "./fake-addresses.mjs";
 import {
   FILE as BRIDGE_UNDER_TEST,
   holdRecord,
@@ -72,8 +73,8 @@ test(
     const oc = await rootPlugin(s, s.project);
     try {
       oc.create("spawn-root", { emit: false });
-      const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
-      const text = `iskron/spawned_for: ${JSON.stringify(pair)}\nstart @nks/nks-dev #931 дело №3952`;
+      const pair = { invite: 7, room: 1317 };
+      const text = `iskron/spawned_for: ${launchEnv(pair)}\nstart @nks/nks-dev #931 дело №3952`;
       await oc.turn("spawn-root", text);
       assert.deepEqual(oc.contextCalls, ["spawn-root"]);
       const calls = s.fake.state.calls.filter((c) => c.name === "iskron_channel");
@@ -99,10 +100,10 @@ test("spawned_for firstline with a role seats that role, not the cover's", T, as
   const oc = await rootPlugin(s, s.project);
   try {
     oc.create("spawn-root", { emit: false });
-    const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+    const pair = { invite: 7, room: 1317 };
     await oc.turn(
       "spawn-root",
-      `iskron/spawned_for: ${JSON.stringify({ ...pair, karta: 3478 })} hi`,
+      `iskron/spawned_for: ${JSON.stringify({ realm: "r5", spawned_for: pair, karta: 3478 })} hi`,
     );
     const calls = s.fake.state.calls.filter((c) => c.name === "iskron_channel");
     const regs = calls.filter((c) => c.arguments.action === "register");
@@ -132,13 +133,13 @@ test(
     try {
       oc.create("spawn-root", { emit: false });
       oc.create("plain-root", { emit: false });
-      const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
-      const r = await oc.turn("spawn-root", `iskron/spawned_for: ${JSON.stringify(pair)}\nhello`);
-      assert.ok(r.told.includes(pair.room), board(r, oc));
+      const pair = { invite: 7, room: 1317 };
+      const r = await oc.turn("spawn-root", `iskron/spawned_for: ${launchEnv(pair)}\nhello`);
+      assert.ok(r.told.includes(`№${pair.room}`), board(r, oc));
       assert.match(r.told, /invite 7|зову 7/, board(r, oc));
       assert.ok(r.told.includes(`${tool("case")}(action="join"`), board(r, oc));
       const again = await oc.turn("spawn-root", "next");
-      assert.ok(!again.told.includes(pair.room), "told once");
+      assert.ok(!again.told.includes(`№${pair.room}`), "told once");
       const plain = await oc.turn("plain-root", "hello");
       assert.ok(!plain.told.includes(`${tool("case")}(action="join"`), board(plain, oc));
     } finally {
@@ -156,12 +157,12 @@ test("spawned_for: the taken word lost with its request reaches the next one", T
   const oc = await rootPlugin(s, s.project);
   try {
     oc.create("spawn-root", { emit: false });
-    const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
-    await oc.promptLost("spawn-root", `iskron/spawned_for: ${JSON.stringify(pair)}\nhello`);
+    const pair = { invite: 7, room: 1317 };
+    await oc.promptLost("spawn-root", `iskron/spawned_for: ${launchEnv(pair)}\nhello`);
     const r = await oc.turn("spawn-root", "again");
-    assert.ok(r.told.includes(pair.room), board(r, oc));
+    assert.ok(r.told.includes(`№${pair.room}`), board(r, oc));
     const after = await oc.turn("spawn-root", "next");
-    assert.ok(!after.told.includes(pair.room), "told once it went into a request");
+    assert.ok(!after.told.includes(`№${pair.room}`), "told once it went into a request");
   } finally {
     await oc.stop();
   }
@@ -176,10 +177,10 @@ test("spawned_for: two prompts of one request carry the taken word once", T, asy
   const oc = await rootPlugin(s, s.project);
   try {
     oc.create("spawn-root", { emit: false });
-    const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+    const pair = { invite: 7, room: 1317 };
     const first = await oc.promptLost(
       "spawn-root",
-      `iskron/spawned_for: ${JSON.stringify(pair)}\nhello`,
+      `iskron/spawned_for: ${launchEnv(pair)}\nhello`,
     );
     const r = await oc.turn("spawn-root", "again", () => [], [first]);
     const join = `${tool("case")}(action="join"`;
@@ -202,27 +203,23 @@ test(
     const oc = await rootPlugin(s, s.project);
     try {
       oc.create("spawn-root", { emit: false });
-      const pair = { invite: 7, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+      const pair = { invite: 7, room: 1317 };
       const regs = () =>
         s.fake.state.calls.filter(
           (c) => c.name === "iskron_channel" && c.arguments.action === "register",
         ).length;
-      const r = await oc.turn(
-        "spawn-root",
-        `iskron/spawned_for: ${JSON.stringify(pair)}\nhello`,
-        () => [
-          {
-            tool: tool("stand"),
-            input: { realm: "@nks/nks-dev", karta: "931", spawned_for: pair },
-          },
-          { tool: tool("stand"), input: { realm: "@nks/nks-dev", karta: "#931" } },
-        ],
-      );
+      const r = await oc.turn("spawn-root", `iskron/spawned_for: ${launchEnv(pair)}\nhello`, () => [
+        {
+          tool: tool("stand"),
+          input: { realm: "@nks/nks-dev", karta: "931", spawned_for: pair },
+        },
+        { tool: tool("stand"), input: { realm: "@nks/nks-dev", karta: "#931" } },
+      ]);
       const before = regs();
       assert.equal(before, 1, "the root's own claim only");
       for (const c of r.calls) {
         assert.equal(c.error, undefined, `${JSON.stringify(c)}\n${oc.said()}`);
-        assert.ok(String(c.content).includes(pair.room), String(c.content));
+        assert.ok(String(c.content).includes(`№${pair.room}`), String(c.content));
       }
       const next = await oc.turn("spawn-root", "next");
       assert.ok(next.prompt === "next", "the session still works");
@@ -238,8 +235,7 @@ test(
   },
 );
 
-const INITIAL_LINE =
-  'iskron/spawned_for: {"invite":7,"room":"70efab85-1f3b-46a2-a279-c9e806a9b371"}';
+const INITIAL_LINE = 'iskron/spawned_for: {"realm":"r5","spawned_for":{"room":1317,"invite":7}}';
 for (const mode of [
   "fresh",
   "old explicit",
@@ -405,7 +401,7 @@ for (const line of [
   "iskron/spawned_for: 7",
   "iskron/spawned_for: broken",
   "iskron/spawned_for: {}",
-  'iskron/spawned_for: {"invite":7,"invite":7,"room":"70efab85-1f3b-46a2-a279-c9e806a9b371"}',
+  'iskron/spawned_for: {"realm":"r5","spawned_for":{"invite":7,"invite":7,"room":1317}}',
 ])
   test(`spawned_for firstline invalid refuses before any seat: ${line}`, T, async (t) => {
     const s = await stage(t);
@@ -425,6 +421,28 @@ for (const line of [
     }
   });
 
+// The pair's numbers mean nothing in another graph (#15405): the cover's graph, once its rN is
+// known, is compared with the launch's, never swapped for it.
+test("spawned_for firstline in a folder of another graph takes no seat", T, async (t) => {
+  const s = await stage(t, { ...COVER, [GRAPH_KEY]: "@nks/drugoy" });
+  s.fake.state.structured = true;
+  s.fake.state.futureArgs.iskron_channel = ["spawned_for"];
+  const oc = await rootPlugin(s, s.project);
+  try {
+    oc.create("foreign-cover", { emit: false });
+    await assert.rejects(oc.turn("foreign-cover", `${INITIAL_LINE}\nhello`), {
+      message: SPAWNED_FOR.ru.echo(),
+    });
+    const acts = s.fake.state.calls
+      .filter((c) => c.name === "iskron_channel")
+      .map((c) => c.arguments.action);
+    assert.ok(!acts.some((x) => ["connect", "register", "mint"].includes(x)), acts.join());
+    assert.deepEqual(heardSeats(s.fake, null), []);
+  } finally {
+    await oc.stop();
+  }
+});
+
 test("spawned_for firstline claim refusal aborts before model work", T, async (t) => {
   const s = await stage(t);
   s.fake.state.structured = true;
@@ -439,7 +457,7 @@ test("spawned_for firstline claim refusal aborts before model work", T, async (t
     await assert.rejects(
       oc.turn(
         "loser",
-        'iskron/spawned_for: {"invite":7,"room":"70efab85-1f3b-46a2-a279-c9e806a9b371"}\nhello',
+        'iskron/spawned_for: {"realm":"r5","spawned_for":{"room":1317,"invite":7}}\nhello',
         () => {
           worked = true;
           return [];
@@ -480,9 +498,9 @@ test(
       assert.ok(regs.length, board(r, oc));
       assert.deepEqual(regs[0].arguments.spawned_for, {
         invite: 7,
-        room: "70efab85-1f3b-46a2-a279-c9e806a9b371",
+        room: 1317,
       });
-      assert.ok(r.told.includes("70efab85-1f3b-46a2-a279-c9e806a9b371"), board(r, oc));
+      assert.ok(r.told.includes("№1317"), board(r, oc));
       // The remainder stays the session's own words: the pair line never edits them, and the
       // session keeps working after it.
       assert.equal(r.prompt, text);
@@ -528,7 +546,7 @@ test(
       oc.create("one", { emit: false });
       oc.create("two", { emit: false });
       oc.create("kid", { parentID: "one", emit: false });
-      const line = 'iskron/spawned_for: {"invite":7,"room":"70efab85-1f3b-46a2-a279-c9e806a9b371"}';
+      const line = 'iskron/spawned_for: {"realm":"r5","spawned_for":{"room":1317,"invite":7}}';
       await oc.turn("one", `${line}\nhello`);
       const n = s.fake.state.calls.length;
       await oc.turn("two", `hello\n${line}`);
@@ -840,6 +858,7 @@ test("P1-1: поздний provisional-held не снимает стоп, при
 
 // The committed output is the last release's build: a bridge of a mixed install, with no fresh mark.
 const RELEASED_BRIDGE = join(import.meta.dirname, "../../skills/establish-mcp/scripts/iskron.mjs");
+const RELEASE_SPEAKS_PUBLIC = readFileSync(RELEASED_BRIDGE, "utf8").includes(PUBLIC);
 for (const end of [
   "remove",
   "stop",
@@ -964,6 +983,17 @@ for (const bridge of ["мосте выпуска", "мосте ветки", "м�
         oc.create("root", { emit: false });
         oc.priorContext("root", () => []);
         const turn = oc.turn("root", `${INITIAL_LINE}\nпривет`).catch((e) => e);
+        // A release before public addresses cannot name the graph's rN (#15413): the claim is
+        // refused before any seat, so there is nothing to revoke. From the first release that
+        // speaks them on, the scene below runs on it too.
+        if (bridge === "мосте выпуска" && !RELEASE_SPEAKS_PUBLIC) {
+          assert.equal((await turn)?.message, SPAWNED_FOR.ru.echo(), "the turn is refused aloud");
+          const said = s.fake.state.calls.filter((c) => c.name === "iskron_channel");
+          const acts = said.map((c) => c.arguments.action);
+          assert.ok(!acts.some((x) => ["connect", "register", "revoke"].includes(x)), acts.join());
+          assert.deepEqual(heardSeats(s.fake), []);
+          return;
+        }
         await until(() => s.fake.state.counts.connect_asked > 0, "connect ушёл");
         oc.remove("root");
         await turn;

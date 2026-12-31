@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { startBridge } from "./device-harness.mjs";
+import { launchEnv } from "./fake-addresses.mjs";
 import { startFakeNks } from "./fake-nks.mjs";
 import { placeOf, textOf } from "./ownseat-kit.mjs";
 
@@ -22,9 +23,9 @@ const INIT = {
   capabilities: { experimental: { "iskron/structured": {} } },
   clientInfo: { name: "stand-probe", version: "0" },
 };
-const pair = (invite, room) => JSON.stringify({ invite, room });
-const CASE_A = "70efab85-1f3b-46a2-a279-c9e806a9b371";
-const CASE_B = "80efab85-1f3b-46a2-a279-c9e806a9b372";
+const pair = (invite, room) => launchEnv({ invite, room });
+const CASE_A = 1317;
+const CASE_B = 1318;
 const SEAT = { realm: "@nks/nks-dev", karta: "931", model: "opus-4-6" };
 
 test("two runs of one role in two cases stand two seats; a wake returns to its own (#12942)", async (t) => {

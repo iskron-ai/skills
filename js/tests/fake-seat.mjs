@@ -50,6 +50,15 @@ export function toolChild() {
   return tool;
 }
 
+/** The seat as the bridge names it: "r5/s812" (graph @nks/nks-dev, #15405). */
+export const seatName = (s) => (s?.standing_seq ? `${s.realm}/s${s.standing_seq}` : null);
+
+/** The fake's own id of the seat the bridge names "r5/s812": what its state keeps. */
+export const innerSeat = (fake, key) => {
+  const [realm, seq] = key.split("/");
+  return fake.state.addresses.seatRef(realm, seq) ?? key;
+};
+
 /** The stood seat's id (null — none), and the child to end with the stand-in. */
 export async function standSeat(name, env = process.env, entry) {
   const client = await bridgeClient(env, entry);
@@ -77,7 +86,7 @@ export async function standSeat(name, env = process.env, entry) {
     later = l.result && !l.result.isError ? "ok" : JSON.stringify(l).slice(0, 300);
   }
   return {
-    standing: seat?.seat_id ?? null,
+    standing: seatName(seat),
     child,
     ...(why ? { why: why.slice(0, 400) } : {}),
     ...(later !== undefined ? { later } : {}),

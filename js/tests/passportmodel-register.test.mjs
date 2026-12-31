@@ -30,7 +30,7 @@ test("a seat beside with another model: no PATCH to the main seat under the besi
   await sleep(400);
   const besideId = [...fake.state.seatModels.keys()].find((k) => k !== mainId);
   assert.equal(fake.state.seatModels.get(besideId), "c", "the beside seat keeps its own model");
-  const wrong = fake.state.seatPatches.filter((p) => p.id === mainId && p.realm !== "@nks/nks-dev");
+  const wrong = fake.state.seatPatches.filter((p) => p.id === mainId && p.realm !== "r5"); // the graph by its rN (#15404)
   assert.deepEqual(wrong, [], "no PATCH of the main seat under another graph");
   const before = fake.state.seatPatches.length;
   await b.call("iskron/usage", { tokens: 1100, model: "x/b" });
@@ -38,7 +38,9 @@ test("a seat beside with another model: no PATCH to the main seat under the besi
   assert.equal(fake.state.seatPatches.length, before, "the main record still holds b");
   assert.equal(fake.state.seatModels.get(mainId), "b");
   assert.ok(
-    fake.state.seatPatches.every((p) => p.id !== besideId || p.realm === "@nks/drugoy"),
+    fake.state.seatPatches.every(
+      (p) => p.id !== besideId || p.realm === fake.state.addresses.realm("@nks/drugoy"),
+    ),
     "a beside seat's PATCH, if any, goes under its own graph",
   );
 });

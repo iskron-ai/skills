@@ -23,7 +23,10 @@ const NODE = process.env.ISKRON_NODE || process.execPath;
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REALM = "@nks/nks-dev";
-export const ROOM = "725414c2-7078-4dfa-a5b9-140adb3b3422";
+/** The probes' case by its number in the graph (#15405): a string, as the registry keeps it. */
+export const ROOM = "1317";
+/** REALM as the bridge keeps it: a registry row is `${RN}|${ROOM}|${invite}`. */
+export const RN = "r5";
 export const REPO = "github.com/probe/one";
 export const MODEL = "local-probe/mock";
 
@@ -236,7 +239,7 @@ export async function leadingDsh(
     status: () => cli(dir, ["status"]),
     dshCalls: () => lines(dshLog),
     orcaCalls: () => lines(orcaLog),
-    run: (n) => registry()[`${REALM}|${ROOM}|${n}`],
+    run: (n) => registry()[`${RN}|${ROOM}|${n}`],
     queue: (invites, signals = []) => {
       if (!fake.state.caseRooms[ROOM])
         fake.state.caseRooms[ROOM] = {
@@ -279,7 +282,7 @@ export async function leadingDsh(
     },
     async until(n, ok, ms = 20_000) {
       for (const end = Date.now() + ms; Date.now() < end;) {
-        const r = registry()[`${REALM}|${ROOM}|${n}`];
+        const r = registry()[`${RN}|${ROOM}|${n}`];
         if (r && ok(r)) return r;
         await new Promise((d) => setTimeout(d, 100));
       }

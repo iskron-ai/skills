@@ -25,6 +25,7 @@ import {
   ask,
   ME,
   ME_ID,
+  ME_SEAT,
   PLATFORM,
   progress,
   roleOnlyAsk,
@@ -47,15 +48,42 @@ test("consumer text matching allows only complete whitespace-flattened previews"
   ])
     assert.deepEqual(shownTexts(texts, output), []);
 });
-const sib = { standing_id: SIB.id, standing: SIB.standing };
+const sib = { standing_id: `r5/s${SIB.standing_seq}`, standing: SIB.standing };
 const deliver = (seat, frames) =>
-  frames.map((f) => ({ ...f, to_standing_id: seat.standing_id, to_standing: seat.standing }));
+  frames.map((f) => ({
+    ...f,
+    to: { realm: ME_SEAT.realm, standing_seq: Number(seat.standing_id.split("/s")[1]) },
+    to_standing_id: seat.standing_id,
+    to_standing: seat.standing,
+  }));
+/**
+ * The run holds one seat, proba — s1 — whose records it plays, and the bridge gives a frame only
+ * to the seat its `to` names (#15404). So the sibling's run is the same scene with the two seats'
+ * addresses exchanged: the seat played is the held one, and the other is s904.
+ */
+const PAIR = [
+  ["@tester:proba.1", ME],
+  ["proba.1", "proba"],
+  [SIB.standing_seq, ME_SEAT.standing_seq],
+  [`r5/s${SIB.standing_seq}`, ME_ID],
+];
+/** Numbers that are no seat's: the case's, the record's, the delivery's channel. */
+const NOT_SEATS = new Set(["seq", "entry_id", "channel_seq"]);
+const exchanged = (v) => {
+  if (Array.isArray(v)) return v.map(exchanged);
+  if (v && typeof v === "object")
+    return Object.fromEntries(
+      Object.entries(v).map(([k, x]) => [k, NOT_SEATS.has(k) ? x : exchanged(x)]),
+    );
+  const pair = PAIR.find((p) => p.includes(v));
+  return pair ? pair[pair[0] === v ? 1 : 0] : v;
+};
 const BRANCHES = {
   sibling: siblingMatrix().frames,
   "role-only": [
     roleOnlyAsk(72, SIB),
     roleOnlyAsk(73),
-    roleOnlyAsk(74, { id: ME_ID, standing: ME, name: "proba" }),
+    roleOnlyAsk(74, { ...ME_SEAT, standing: ME, name: "proba" }),
   ],
 };
 
@@ -281,7 +309,12 @@ test("the matrix of probes A and B through the built bridge and watchdog: every 
         ["me", me],
         ["sib", sib],
       ]) {
-        const file = { ...seat, branch, messages: deliver(seat, frames) };
+        const scene = { ...seat, branch, messages: deliver(seat, frames) };
+        // The label is the seat judged, whichever address its run is played under.
+        const file = {
+          ...(seat === sib ? exchanged(scene) : scene),
+          seat: { label: seat.standing },
+        };
         writeFileSync(join(dir, `${branch}-${name}.json`), JSON.stringify(file));
       }
     const out = join(tmpdir(), `frames-consumer-${process.pid}.json`);

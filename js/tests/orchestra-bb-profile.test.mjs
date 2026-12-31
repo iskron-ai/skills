@@ -55,7 +55,7 @@ for (const harness of ["pi", "opencode"]) {
     o.fake.state.futureArgs.iskron_channel = ["spawned_for"];
     await o.queue([invite(1, { ...NARROW, harness })]);
     assert.match((await o.step()).out, /invite 1: launched/);
-    const seat = "11111111-1111-4111-8111-111111111111";
+    const seat = "r5/s801";
     const entries = [
       { id: 1, kind: "invite", author: "@tester:lead", to_karta_node_id: "role-931" },
       { id: 2, kind: "joined", author_standing_id: seat },

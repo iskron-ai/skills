@@ -92,7 +92,11 @@ test("a dead agent's seat beside in another graph closes with its main seat", as
       throw new Error(`${e.message}\n${journalOf(dir)}`);
     });
     assert.equal(revokesOf(fake, "die-b"), 0, `no revoke by name:\n${journalOf(dir)}`);
-    assert.deepEqual(fake.state.endEvents, [{ event: "process_died" }], "one end for the channel");
+    // The subscribe named the daemon's run as the session (#6388): the end names the same one.
+    const [end, ...more] = fake.state.endEvents;
+    assert.equal(end?.event, "process_died", journalOf(dir));
+    assert.match(end.session_id, /^s\d+-\d+$/);
+    assert.deepEqual(more, [], "one end for the channel");
   });
 });
 

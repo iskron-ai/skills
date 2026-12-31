@@ -4,9 +4,10 @@ import { test } from "node:test";
 
 import { parseCasePage } from "../bridge/orchestra-case-read.ts";
 import { hasOpenShare } from "../bridge/orchestra-case-share.ts";
+import { casePage } from "./fake-cases.mjs";
 
-const seat = "seat-a";
-const role = "role-a";
+const seat = "r1/s801";
+const role = "r1#931";
 const e = (id, kind, fields = {}) => ({
   id,
   kind,
@@ -23,8 +24,7 @@ const progress = (id, key, verdict) =>
     line: { entry_id: id, kind: "progress", key, verdict },
     payload: { verdict },
   });
-const share = (items) =>
-  hasOpenShare(parseCasePage({ items, cursor: items.at(-1)?.id ?? 0 }).entries, [seat], role);
+const share = (items) => hasOpenShare(parseCasePage(casePage(items)).entries, [seat], role);
 
 const assignment = () => [
   e(1, "ask", {
@@ -87,11 +87,14 @@ test("the last progress by key decides whether a share is open", () => {
 });
 
 test("unanswered questions to and from the call hold the share", () => {
-  assert.equal(share([e(1, "ask", { author_standing_id: "other", to_standing_id: seat })]), true);
-  assert.equal(share([e(1, "ask", { author_standing_id: "other", to_karta_node_id: role })]), true);
+  assert.equal(share([e(1, "ask", { author_standing_id: "r1/s802", to_standing_id: seat })]), true);
+  assert.equal(
+    share([e(1, "ask", { author_standing_id: "r1/s802", to_karta_node_id: role })]),
+    true,
+  );
   assert.equal(share([e(1, "ask")]), true);
   assert.equal(
-    share([e(1, "ask"), e(2, "answer", { author_standing_id: "other", in_reply_to: 1 })]),
+    share([e(1, "ask"), e(2, "answer", { author_standing_id: "r1/s802", in_reply_to: 1 })]),
     false,
   );
 });
@@ -107,7 +110,7 @@ test("only an unanswered invitation to the call's seat holds the share", () => {
 
 test("another seat continues the line, but a platform progress does not (#14725)", () => {
   for (const verdict of ["partial", "ok"]) {
-    const later = { ...progress(2, "k1", verdict), author_standing_id: "other" };
+    const later = { ...progress(2, "k1", verdict), author_standing_id: "r1/s802" };
     assert.equal(share([progress(1, "k1", "partial"), later]), false);
   }
   assert.equal(
@@ -119,8 +122,8 @@ test("another seat continues the line, but a platform progress does not (#14725)
 test("an answer from another seat satisfies a role's ask (#14725)", () => {
   assert.equal(
     share([
-      e(1, "ask", { author_standing_id: "other", to_karta_node_id: role }),
-      e(2, "answer", { author_standing_id: "other", in_reply_to: 1 }),
+      e(1, "ask", { author_standing_id: "r1/s802", to_karta_node_id: role }),
+      e(2, "answer", { author_standing_id: "r1/s802", in_reply_to: 1 }),
     ]),
     false,
   );

@@ -315,23 +315,25 @@ async function paged(t, down) {
   const root = await kit.up();
   const r = await stand(root, { realm: "@nks/nks-dev", karta: 931, name: "paged-root" });
   assert.ok(!r.result?.isError, textOf(r));
+  // The root's stand has read the list for its graph's rN: the graph asked is one that came after.
+  kit.fake.state.realms.push({ short: "r77", canon: "@nks/later", ownerKind: "organization" });
   await kit.fake.control({ realmsPageSize: 1, realmsPageDown: down });
   const sat = await kit.up(undefined, undefined, ["--satellite"]);
-  const ask = (b) => b.call(method("realm"), { realm: "methodology" });
+  const ask = (b) => b.call(method("realm"), { realm: "later" });
   return { ...kit, root, sat, ask };
 }
 
 test("the api's graph list is read to its last page", async (t) => {
   const { sat, ask } = await paged(t, false);
-  assert.equal((await ask(sat)).result?.realm, "@nks/methodology", sat.stderr);
+  assert.equal((await ask(sat)).result?.realm, "@nks/later", sat.stderr);
 });
 
 test("a later page failing leaves the list unread: the root asks the realm tool, the satellite keeps the name", async (t) => {
   const { fake, root, sat, ask } = await paged(t, true);
-  assert.equal((await ask(sat)).result?.realm, "methodology", sat.stderr);
+  assert.equal((await ask(sat)).result?.realm, "later", sat.stderr);
   assert.match(sat.stderr, /graph list unread/);
   const before = fake.state.calls.filter((c) => c.name === "iskron_realm").length;
-  assert.equal((await ask(root)).result?.realm, "@nks/methodology", root.stderr);
+  assert.equal((await ask(root)).result?.realm, "@nks/later", root.stderr);
   assert.ok(fake.state.calls.filter((c) => c.name === "iskron_realm").length > before);
 });
 
@@ -339,11 +341,11 @@ test("the paged list past its one deadline counts as unread: the root asks the r
   process.env.ISKRON_BRIDGE_REALMS_MS = "1000";
   t.after(() => delete process.env.ISKRON_BRIDGE_REALMS_MS);
   const { fake, root, sat, ask } = await paged(t, false);
-  await fake.control({ realmsPageDelayMs: 400 }); // six pages of one: past the deadline
-  assert.equal((await ask(sat)).result?.realm, "methodology", sat.stderr);
+  await fake.control({ realmsPageDelayMs: 400 }); // seven pages of one: past the deadline
+  assert.equal((await ask(sat)).result?.realm, "later", sat.stderr);
   assert.match(sat.stderr, /graph list unread \(api: the list took longer than 1000 ms\)/);
   const before = fake.state.calls.filter((c) => c.name === "iskron_realm").length;
-  assert.equal((await ask(root)).result?.realm, "@nks/methodology", root.stderr);
+  assert.equal((await ask(root)).result?.realm, "@nks/later", root.stderr);
   assert.ok(fake.state.calls.filter((c) => c.name === "iskron_realm").length > before);
 });
 

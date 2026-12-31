@@ -14,6 +14,7 @@ import { children } from "../bridge/orchestra-own-proof.ts";
 import { readBirth } from "../bridge/orchestra-proc-tree.ts";
 import { connectSeam, helloFrame } from "../shared/seam.ts";
 import { seamSocketPath } from "../shared/seam-entrance.ts";
+import { launchEnv } from "./fake-addresses.mjs";
 import { alive, daemonPids } from "./mux-kit.mjs";
 import { FILE, NODE, PAT, setup, textOf } from "./ownseat-kit.mjs";
 import { entrance } from "./status-kit.mjs";
@@ -113,7 +114,7 @@ test("#13212: narrow bridge attaches to daemon, binds headless seat, and isolate
     rmSync(box, { recursive: true, force: true });
   });
 
-  const pair = JSON.stringify({ invite: 8, room: "7747b3a7-681a-411d-a4ad-dd6b958e1281" });
+  const pair = launchEnv({ room: 1317, invite: 8 });
   const narrow = spawnThin(fake.mcpUrl, authDir, wt, { ...baseEnv, ISKRON_SPAWNED_FOR: pair });
   closers.push(narrow.stop);
   const init = (b, name) =>

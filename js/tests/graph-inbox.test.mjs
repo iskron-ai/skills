@@ -4,7 +4,11 @@ import { test } from "node:test";
 import { graphInboxKey } from "../shared/graph-inbox.ts";
 import { carryGraphMarks, deliveryKeys, eventIn, splitBatch } from "../shared/seen.ts";
 import { separateGraphBatch } from "../shared/softbatch.ts";
-import { graphPosed, progress } from "./room-frames.mjs";
+import { graphPosed, MY_REALM, progress } from "./room-frames.mjs";
+
+/** An event's mark: events are numbered in their graph, so the mark names it. */
+const ev = (n) => `ev:${MY_REALM}|${n}`;
+const evs = (n) => `evs:${MY_REALM}|${n}`;
 
 test("graph inbox identity is structural, graph-scoped and rejects prose and unknown events", () => {
   const f = graphPosed();
@@ -58,7 +62,7 @@ test("graph inbox in a legacy batch stays soft, with no counted room copy", () =
     assert.deepEqual(parts.graph, [graph]);
     assert.deepEqual(parts.rest.frames, []);
     assert.equal(parts.rest.text, "");
-    assert.ok(!parts.rest.marks.includes("ev:7"), "graph is not marked before context");
+    assert.ok(!parts.rest.marks.includes(ev(7)), "graph is not marked before context");
   }
   const unknown = { kind: "backlog", frames: [], text: "unknown" };
   assert.equal(separateGraphBatch(unknown).rest, unknown, "unrelated batches are untouched");
@@ -73,8 +77,8 @@ test("graph retirement keys follow the latest carrier transitively and only at d
   const has = (k) => marks.has(k);
   assert.deepEqual(splitBatch([old, other, latest], Infinity, has).kept, [other, latest]);
   assert.equal(eventIn(old, has), false, "folding is not a receipt");
-  assert.ok(deliveryKeys(latest).includes("ev:9"));
-  assert.ok(!deliveryKeys(latest).includes("ev:12"), "another graph is not retired");
+  assert.ok(deliveryKeys(latest).includes(ev(9)));
+  assert.ok(!deliveryKeys(latest).includes(ev(12)), "another graph is not retired");
   const newest = graphPosed("newest", 11);
   splitBatch([latest, newest], Infinity, () => false);
   for (const key of deliveryKeys(newest)) marks.add(key);
@@ -87,20 +91,20 @@ test("graph retirement keys follow the latest carrier transitively and only at d
 test("graph retirement crosses JSON only through our event marks, never server frame fields", () => {
   const old = graphPosed("old", 9);
   const latest = graphPosed("latest", 10);
-  latest.marks = ["ev:666"];
-  latest.retired = ["ev:667"];
+  latest.marks = [ev(666)];
+  latest.retired = [ev(667)];
   splitBatch([old, latest], Infinity, () => false);
-  const ev = JSON.parse(
+  const got = JSON.parse(
     JSON.stringify({ kind: "frame", frame: latest, marks: deliveryKeys(latest) }),
   );
   assert.ok(
-    !deliveryKeys(ev.frame).includes("ev:9"),
+    !deliveryKeys(got.frame).includes(ev(9)),
     "private carrier state is not a server field",
   );
-  carryGraphMarks(ev.frame, ev.marks);
-  assert.ok(deliveryKeys(ev.frame).includes("ev:9"), "local event restores retirement");
-  assert.ok(!deliveryKeys(ev.frame).includes("ev:666"));
-  assert.ok(!deliveryKeys(ev.frame).includes("ev:667"));
+  carryGraphMarks(got.frame, got.marks);
+  assert.ok(deliveryKeys(got.frame).includes(ev(9)), "local event restores retirement");
+  assert.ok(!deliveryKeys(got.frame).includes(ev(666)));
+  assert.ok(!deliveryKeys(got.frame).includes(ev(667)));
 });
 
 test("same-event folding never extinguishes the pending last carrier before delivery", () => {
@@ -109,8 +113,8 @@ test("same-event folding never extinguishes the pending last carrier before deli
   const marks = new Set([original.id]);
   const out = splitBatch([original, replayed], Infinity, (k) => marks.has(k));
   assert.deepEqual(out.kept, [replayed]);
-  assert.equal(marks.has("ev:7"), false);
-  assert.equal(deliveryKeys(replayed).filter((k) => k === "ev:7").length, 1);
+  assert.equal(marks.has(ev(7)), false);
+  assert.equal(deliveryKeys(replayed).filter((k) => k === ev(7)).length, 1);
 });
 
 test("graph folding preserves a higher pending version when an old event replays before delivery", () => {
@@ -120,7 +124,7 @@ test("graph folding preserves a higher pending version when an old event replays
   const replayed = { ...old, id: "old-replayed", body: { ...old.body } };
   const out = splitBatch([old, latest, replayed], Infinity, () => false);
   assert.deepEqual(out.kept, [latest]);
-  assert.ok(deliveryKeys(latest).includes("ev:9"));
+  assert.ok(deliveryKeys(latest).includes(ev(9)));
 });
 
 test("graph retirement from a stale latest preserves separate stale and live receipts", () => {
@@ -130,10 +134,10 @@ test("graph retirement from a stale latest preserves separate stale and live rec
   latest.body.vimarsha_version = 2;
   splitBatch([old, latest], Infinity, () => false);
   const keys = new Set(deliveryKeys(latest));
-  assert.ok(keys.has("evs:9"));
-  assert.ok(keys.has("evs:10"));
-  assert.ok(!keys.has("ev:9"));
-  assert.ok(!keys.has("ev:10"));
+  assert.ok(keys.has(evs(9)));
+  assert.ok(keys.has(evs(10)));
+  assert.ok(!keys.has(ev(9)));
+  assert.ok(!keys.has(ev(10)));
   assert.equal(
     eventIn(old, (k) => keys.has(k)),
     false,

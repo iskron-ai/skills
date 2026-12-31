@@ -9,6 +9,7 @@ import { holdChannel } from "../bridge/muxhold.ts";
 import { runPulse, sentPulse } from "../bridge/pulse.ts";
 import { state } from "../bridge/transport.ts";
 import { bindScope, newScope, runIn } from "../shared/scope.ts";
+import { PUBLIC } from "./fake-addresses.mjs";
 
 class Socket extends EventTarget {
   static all = [];
@@ -78,18 +79,30 @@ function seat(t, url) {
   return pulse;
 }
 
+/** The channel's public number (#15404): one per secret of this file. */
+const SECRETS = ["seed", "target", "a", "b", "old"];
+const seqOf = (secret) => SECRETS.indexOf(secret) + 1;
+/** What a hello says of the channel and its one seat, on the dispatcher and on its own socket. */
+const helloOf = (secret) => ({
+  type: "hello",
+  public_addresses: PUBLIC,
+  channel_seq: seqOf(secret),
+  standings: [
+    {
+      realm: "r5",
+      standing_seq: seqOf(secret),
+      channel_seq: seqOf(secret),
+      holder_gen: 1,
+      standing: `@tester:${secret}`,
+    },
+  ],
+  ping_interval_seconds: 300,
+});
+
 function hello(sock, secret) {
   const sub = sock.frames.findLast((f) => f.type === "subscribe" && f.secret === secret);
   assert.ok(sub);
-  sock.receive({
-    type: "hello",
-    ref: sub.ref,
-    channel_id: secret,
-    sub: secret,
-    standings: [],
-    ping_interval_seconds: 300,
-    credit: 32,
-  });
+  sock.receive({ ...helloOf(secret), ref: sub.ref, sub: 1, credit: 32 });
 }
 
 test("latest accepted RPC reaches the next mux tact, with only one frame per 30 seconds", (t) => {
@@ -109,7 +122,7 @@ test("latest accepted RPC reaches the next mux tact, with only one frame per 30 
   const target = () =>
     ticks()
       .at(-1)
-      .entries.find((e) => e.channel_id === "target").pulse;
+      .entries.find((e) => e.channel_seq === seqOf("target")).pulse;
   assert.equal(target().state, "idle");
   advance(9_000);
   pulse({ state: "busy" });
@@ -140,7 +153,7 @@ test("act_at is the session's own and monotonic: one tact carries each seat's cl
   const entry = (id) =>
     ticks()
       .at(-1)
-      .entries.find((e) => e.channel_id === id)?.pulse;
+      .entries.find((e) => e.channel_seq === seqOf(id))?.pulse;
   const before = ticks().length;
   advance(1_000);
   const act = new Date().toISOString();
@@ -177,7 +190,7 @@ test("404 fallback keeps the per-socket 30-second pulse pacing", async (t) => {
   const sock = Socket.all[1];
   assert.ok(sock, "404 switched the same holder to the old socket");
   sock.open();
-  sock.receive({ type: "hello", ping_interval_seconds: 300 });
+  sock.receive(helloOf("old"));
   const pulses = () => sock.frames.filter((f) => f.type === "pulse");
   assert.equal(pulses().length, 1);
   const initial = pulse.sent();
@@ -237,7 +250,7 @@ test("sent is the successful tick snapshot and time, scoped per channel", (t) =>
   ]) {
     assert.deepEqual(pulse.sent(), {
       type: "pulse",
-      ...tick.entries.find((e) => e.channel_id === id).pulse,
+      ...tick.entries.find((e) => e.channel_seq === seqOf(id)).pulse,
       sent_at: new Date(tick.at).toISOString(),
     });
   }

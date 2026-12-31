@@ -19,7 +19,17 @@ import { fileURLToPath } from "node:url";
 
 import { readRuns } from "../bridge/orchestra-runs.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
-import { GOOD, idleSignal, invite, leading, REALM, ROOM, signal } from "./orchestra-raise-kit.mjs";
+import { orderKey } from "./fake-addresses.mjs";
+import {
+  GOOD,
+  idleSignal,
+  invite,
+  leading,
+  REALM,
+  RN,
+  ROOM,
+  signal,
+} from "./orchestra-raise-kit.mjs";
 
 const WRITER = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "registry-writer.mjs");
 
@@ -115,9 +125,9 @@ test("registry: the successor rises after our stop order in flight is written", 
   await o.step();
   await o.queue([], [signal(1, 9, [ROOM])]);
   await o.step();
-  const key = `${REALM}|${ROOM}|9`;
+  const key = `${RN}|${ROOM}|9`;
   assert.equal(o.runs()[key].state, "raised");
-  const order = "11111111-1111-4111-8111-111111111111";
+  const order = "ord-in-flight";
   await o.fake.control({
     orders_stop_answer: { status: 201, body: { id: order, state: "issued" }, delay: 4_000 },
   });
@@ -140,7 +150,7 @@ test("registry: the successor rises after our stop order in flight is written", 
   await until("the successor", () => /v99\.0\.0\+\S+ listening .*\(successor\)/.test(logs()));
   assert.deepEqual(
     o.runs()[key].orders,
-    [order],
+    [orderKey(order)],
     "our order is written before the successor rises",
   );
   await leavingStep;

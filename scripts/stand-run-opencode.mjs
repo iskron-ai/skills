@@ -12,7 +12,7 @@
 // session's seat and on a satellite's, laid by U through the api's test identity. --api is
 // required: the person's words and seat removals go through it (scripts/stand-person.mjs).
 // The release batch: the seat's pulse — idle after a turn, busy in it, turn_at at its end, read_at
-// when a word went into it (#7529; with --api read from GET /me/channels, else the board's text);
+// when a word went into it (#7529; read from GET /places/v1/me/channels);
 // Esc keeps the seat. Opt-in: the agent's end (#7493) —
 // a plugin reload returns the seat to the same session without waiting, a deleted session's seat
 // goes at once without a stop word, a killed harness's seat stands until the death window and
@@ -25,7 +25,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { orderTrace } from "./stand-order.mjs";
-import { personApi, seatAddress } from "./stand-person.mjs";
+import { apiAs, mySeat, orderAddress, personApi, seatAddress, seatNumber as seatId } from "./stand-person.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (n, d) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : d);
@@ -144,18 +144,8 @@ const check = (ok, what, seen) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The nks api directly: as the person (test identity) or as the plugin's own credential.
-async function nks(method, path, { body, asSeat } = {}) {
-  const h = { "Content-Type": "application/json", "X-NKS-Realm": realm };
-  if (asSeat) h.Authorization = `Bearer ${token}`;
-  else Object.assign(h, { "X-Forwarded-User": personArg, "X-Forwarded-User-Pref-Username": personArg });
-  const r = await fetch(apiArg.replace(/\/$/, "") + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
-  let j = null;
-  try {
-    j = await r.json();
-  } catch {}
-  return { status: r.status, body: j?.data ?? j };
-}
+// The seats' own credential: the account whose seats and orders these are.
+const holder = apiAs({ api: apiArg, token });
 const port = 40000 + Math.floor(Math.random() * 20000);
 const server = `http://127.0.0.1:${port}`;
 let serve = null;
@@ -272,16 +262,6 @@ function stdioBridge() {
     close: () => (child.stdin.end(), child.kill()),
   };
 }
-const seatId = (board, name) => {
-  const lines = board.split("\n");
-  for (let i = 0; i < lines.length; i++)
-    if (lines[i].includes(`:${name} —`))
-      for (let j = i + 1; j < i + 8 && j < lines.length; j++) {
-        const mm = lines[j].match(/^\s+id ([0-9a-f-]{36})/);
-        if (mm) return mm[1];
-      }
-  return null;
-};
 const log = () => (existsSync(join(auth, "standings.log")) ? readFileSync(join(auth, "standings.log"), "utf8") : "");
 const daemonLog = () => (existsSync(join(auth, "run/daemon.log")) ? readFileSync(join(auth, "run/daemon.log"), "utf8") : "");
 // The seat's lines on the board: its head line up to the next seat's.
@@ -292,34 +272,6 @@ const seatBlock = (board, name) => {
   const j = lines.findIndex((l, k) => k > i && / · @[\w.-]+:\S+ —/.test(l));
   return lines.slice(i, j === -1 ? i + 10 : Math.min(j, i + 10));
 };
-// The seat's pulse (graph @nks/nks-dev, node #7529): with --api the deepest object of
-// GET /me/channels carrying `pulse` that names the seat, else the board's text.
-function pulseIn(x, key) {
-  if (!x || typeof x !== "object") return null;
-  for (const v of Object.values(x)) {
-    const f = pulseIn(v, key);
-    if (f) return f;
-  }
-  return x.pulse && typeof x.pulse === "object" && JSON.stringify(x).includes(key) ? x.pulse : null;
-}
-function pulseText(block) {
-  const t = block.join("\n");
-  const j = t.match(/pulse[=:]\s*(\{[^\n]*?\})/);
-  if (j)
-    try {
-      return JSON.parse(j[1]);
-    } catch {}
-  const s = t.match(/\bstate[=:]\s*(\w+)/);
-  if (!s) return null;
-  const out = { state: s[1] };
-  const p = t.match(/\bpending[=:]\s*(\d+)/);
-  if (p) out.pending = Number(p[1]);
-  for (const k of ["turn_at", "read_at", "cycle_at"]) {
-    const m = t.match(new RegExp(`\\b${k}[=:]\\s*([^\\s,·]+)`));
-    if (m) out[k] = m[1];
-  }
-  return out;
-}
 const hasStop = (name, text) => text.split("\n").some((l) => l.includes(name) && / stopped /.test(l));
 const lastAt = (msgs) => Math.max(0, ...msgs.map((x) => Number(x?.time?.created ?? x?.time?.completed ?? 0)));
 const assistantAfter = (msgs, t) => msgs.filter((x) => (x.type ?? x.role) === "assistant" && Number(x?.time?.created ?? 0) > t).length;
@@ -376,16 +328,17 @@ try {
   // The owner's stop order on one seat: laid, then judged by the log line, the api and the session.
   const order = async (label, seat, wait) => {
     const l0 = log().length;
-    const o = await nks("POST", `/standings/${seat}/stop`, { body: { reason_code: "person_request", client_id: `stand-oc-${stamp}-${label}` } });
-    check(o.status === 201 && !!o.body?.id, `order (${label}): laid, 201`, `${o.status} ${JSON.stringify(o.body).slice(0, 160)}`);
+    const row = await mySeat(holder, realm, seat);
+    const o = await person.stop(realm, seat, row?.holder_gen);
+    check(o.status === 201 && !!o.order, `order (${label}): laid, 201`, `${o.status} ${JSON.stringify(o.body).slice(0, 160)}`);
     const t = Date.now();
     await sleep(wait);
-    const lines = log().slice(l0).split("\n").filter((l) => o.body?.id && l.includes(`stop order ${o.body.id} for `));
-    check(lines.length === 1 && lines[0].includes(`for ${seat}: stopped`), `order (${label}): one "stop order … stopped" line`, lines.join(" | ").slice(0, 200) || "none");
-    const it = ((await nks("GET", "/me/orders?limit=200", { asSeat: true })).body?.items ?? []).find((x) => x.id === o.body?.id);
+    const lines = log().slice(l0).split("\n").filter((l) => o.order && l.includes(`stop order ${o.order} for `));
+    check(lines.length === 1 && lines[0].includes(`for ${row?.realm}/${seat}: stopped`), `order (${label}): one "stop order … stopped" line`, lines.join(" | ").slice(0, 200) || "none");
+    const it = ((await holder.raw("GET", "/places/v1/me/orders?limit=200")).body?.items ?? []).find((x) => o.order && orderAddress(x) === o.order);
     check(it?.state === "stopped" && !!it.acked_at, `order (${label}): the api holds it stopped`, it ? `${it.state} by ${it.by} acked ${it.acked_at}` : "not listed");
-    if (o.body?.id) orderTrace(check, ackLog, label, o.body.id, auth, log());
-    return { id: o.body?.id, t };
+    if (o.order) orderTrace(check, ackLog, label, o.order, auth, log());
+    return { id: o.order || undefined, t };
   };
   const standText = (name) =>
     `Call the tool iskron_stand with realm="${realm}", karta="#${karta}", name="${name}", model="stand-run". Do not call anything else from iskron.`;
@@ -509,11 +462,7 @@ try {
 
   // The release batch on one session L: its pulse (graph @nks/nks-dev, node #7529), then its end
   // (#7493) — Esc, a plugin reload, a killed harness; a session D for the deletion.
-  const pulseOf = async (name) => {
-    const brd = await board();
-    if (!apiArg) return pulseText(seatBlock(brd, name));
-    return pulseIn((await nks("GET", "/me/channels", { asSeat: true })).body, seatId(brd, name) ?? `:${name}`);
-  };
+  const pulseOf = async (name) => (await mySeat(holder, realm, seatId(await board(), name)))?.pulse ?? null;
   const waitPulse = async (name, ok, ms = 60_000) => {
     let p = null;
     for (let t = 0; t < ms; t += 5000) {
@@ -532,7 +481,7 @@ try {
   if (!(await waitSeat(nameL))) throw new Error("L: the model did not take the seat — a probe failure; run again");
   await idle(L.id);
   const p0 = await waitPulse(nameL, (p) => p?.state === "idle" && typeof p.pending === "number");
-  check(p0?.state === "idle" && typeof p0.pending === "number", `pulse: the seat idle with pending after its turn (${apiArg ? "GET /me/channels" : "board text"})`, JSON.stringify(p0));
+  check(p0?.state === "idle" && typeof p0.pending === "number", `pulse: the seat idle with pending after its turn (GET /places/v1/me/channels)`, JSON.stringify(p0));
   const tTurn = Date.now();
   prompt(L.id, "Run the shell command `sleep 90` and wait for it to finish. Then answer DONE and end your turn. Do not call anything from iskron.");
   const p1 = await waitPulse(nameL, (p) => p?.state === "busy");
@@ -654,7 +603,7 @@ try {
       // off», and no revoke call for another seat to follow.
       const told = JSON.stringify(messages(Rs.id).filter((x) => Number(x?.time?.created ?? 0) >= tRev));
       check(!/НЕ снято|NOT taken off|not taken off/.test(told), "satellite: the launcher is not told the seat still hangs");
-      check(!/channel=\\*"[0-9a-f-]{36}/.test(told), "satellite: the launcher's answer carries no revoke call for another seat");
+      check(!/(?:channel|standing)=\\*"[cs]\d+/.test(told), "satellite: the launcher's answer carries no revoke call for another seat");
       for (let t = 0; t < 120 && active().includes(Rs.id); t++) await sleep(1000);
       const word = await person.send(realm, karta, seatAddress(await board(), sub), "stand-run: reply PONG");
       report.push(`INFO word to the ended satellite: ${word.error ? "refused" : "accepted"} — ${word.text.split("\n")[0].slice(0, 140)}`);

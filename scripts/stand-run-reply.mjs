@@ -26,7 +26,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { personApi, seatAddress } from "./stand-person.mjs";
+import { personApi, seatAddress, seatNumber } from "./stand-person.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name, dflt) => {
@@ -192,12 +192,7 @@ async function cleanup() {
   if (agentKarta)
     await step(`the seat ${seatName}`, async () => {
       const b2 = await board();
-      const seatId = b2
-        .split("\n")
-        .slice(0, 100)
-        .map((_, i, ls) => ls.slice(i, i + 8).join("\n"))
-        .find((blk) => blk.includes(`:${seatName} —`));
-      const sid = (seatId?.match(/^\s+id ([0-9a-f-]{36})/m) || [])[1];
+      const sid = seatNumber(b2, seatName);
       if (!sid) return report.push("SKIP cleanup seat: no id on the board (already gone?)");
       const rv = await person.revoke(realm, sid);
       said(!rv.error, `the seat ${seatName} taken off`, rv.text);

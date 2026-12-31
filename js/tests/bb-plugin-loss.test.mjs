@@ -17,6 +17,7 @@ import { listBridgePlaces } from "../../extensions/bb-iskron/bridge.ts";
 import { WatcherManager } from "../../extensions/bb-iskron/watcher.ts";
 import { bbEnv, CLAUDE_INIT, count, tellRecorder } from "./bb-tell-kit.mjs";
 import { BUILT_BRIDGE } from "./built.mjs";
+import { launchEnv } from "./fake-addresses.mjs";
 import { sleep, waitFor, withMux } from "./mux-kit.mjs";
 import { removeDir } from "./teardown-kit.mjs";
 
@@ -24,7 +25,7 @@ const REALM = "nks-dev";
 const BRIDGE = process.env.ISKRON_BRIDGE_PATH || BUILT_BRIDGE;
 /** Past the bridge's take-over grace (js/bridge/bbconsumer.ts), and a margin. */
 const PAST_REGAIN_MS = 3_000;
-const PAIR = { invite: 4, room: "70efab85-1f3b-46a2-a279-c9e806a9b371" };
+const PAIR = { invite: 4, room: 1317 };
 
 /** Run `fn` with the plugin's watchers pointed at the probe's bridge home. */
 async function inHome(dir, fn) {
@@ -115,7 +116,7 @@ async function plainAndLaunch(fn) {
     assert.ok(
       !(await plain.stand({ realm: REALM, karta: 931, name: "plainseat" })).result?.isError,
     );
-    const launch = await session([], CLAUDE_INIT, { ISKRON_SPAWNED_FOR: JSON.stringify(PAIR) });
+    const launch = await session([], CLAUDE_INIT, { ISKRON_SPAWNED_FOR: launchEnv(PAIR) });
     const stood = await launch.stand({ realm: REALM, karta: 931, model: "opus-4-6" });
     assert.ok(stood.result && !stood.result.isError, `the launch stands: ${JSON.stringify(stood)}`);
     const places = await inHome(dir, () => listBridgePlaces(process.execPath, BRIDGE));

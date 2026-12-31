@@ -18,13 +18,13 @@ test("owned raised cursor advances after durable binding and never reads invitat
     await launchExec(f.auth, PASS, f.runs, f.key, f.host, f.spec, "owned brief", f.bridge),
     "exec_launched",
   );
-  await bindExecRaised(f.auth, f.url, "synthetic", ["@x/one"]);
-  assert.equal(readRuns(f.auth)[f.key].standing_id, "seat");
+  await bindExecRaised(f.auth, f.url, "synthetic", ["r1"]);
+  assert.equal(readRuns(f.auth)[f.key].standing_id, "r1/s12");
   assert.equal(
-    JSON.parse(readFileSync(join(f.auth, "run", "exec-raised-cursors.json")))["@x/one"],
+    JSON.parse(readFileSync(join(f.auth, "run", "exec-raised-cursors.json")))["r1"],
     "exec-page-1",
   );
-  await bindExecRaised(f.auth, f.url, "synthetic", ["@x/one"]);
+  await bindExecRaised(f.auth, f.url, "synthetic", ["r1"]);
   assert.ok(f.calls.some((c) => c.path.includes("since=exec-page-1")));
   assert.equal(
     f.calls.some((c) => c.path.includes("/invites")),
@@ -32,6 +32,6 @@ test("owned raised cursor advances after durable binding and never reads invitat
   );
   writeFileSync(join(f.auth, "run", "exec-raised-cursors.json"), "{broken");
   const count = f.calls.length;
-  await assert.rejects(bindExecRaised(f.auth, f.url, "synthetic", ["@x/one"]));
+  await assert.rejects(bindExecRaised(f.auth, f.url, "synthetic", ["r1"]));
   assert.equal(f.calls.length, count, "unreadable cursor cannot restart from the beginning");
 });

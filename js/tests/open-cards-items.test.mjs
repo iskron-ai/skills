@@ -10,7 +10,7 @@ import { quiet } from "../shared/quietframe.ts";
 import { card, FIVE, snapshot } from "./open-cards-fixture.mjs";
 import { ME, roomFrame } from "./room-frames.mjs";
 
-const lineOf = (text, c) => text.split("\n").find((l) => l.includes(`№${c.room.number} `));
+const lineOf = (text, c) => text.split("\n").find((l) => l.includes(`№${c.room.seq} `));
 
 test("five cards pass the check as sent and each is named in the text", () => {
   const raw = { type: "hello", my_open_cards: snapshot() };
@@ -28,7 +28,7 @@ test("five cards pass the check as sent and each is named in the text", () => {
   );
   for (const c of FIVE) {
     const line = lineOf(text, c);
-    assert.ok(line, `card №${c.room.number} named: ${text}`);
+    assert.ok(line, `card №${c.room.seq} named: ${text}`);
     for (const fact of [`[${c.entry_id}]`, c.key, c.asked_at]) assert.ok(line.includes(fact), line);
   }
   assert.match(lineOf(text, FIVE[0]), /спросил @asker:seat-1 \(роль 901\)/);
@@ -91,6 +91,6 @@ test("a carried snapshot names its cards once in a direct and a batched turn", (
   for (const text of [frameToText(cardFrame(a), ""), batchText([cardFrame(a), cardFrame(b)])]) {
     assert.equal(text.split("карточек к тебе без ответа").length - 1, 1, text);
     for (const c of FIVE)
-      assert.equal(text.split(`№${c.room.number} (realm="${c.room.realm}") [`).length - 1, 1, text);
+      assert.equal(text.split(`№${c.room.seq} (realm="${c.room.realm}") [`).length - 1, 1, text);
   }
 });

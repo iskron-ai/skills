@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { hintsText } from "../shared/hints.ts";
-import { ME, ME_ID, roomFrame } from "./room-frames.mjs";
+import { ME, ME_SEAT, roomFrame } from "./room-frames.mjs";
 
 process.env.ISKRON_OPENCODE_BATCH_MS = "300";
 // A prompt not taken within this frees its pile for the next flush (channel.ts PENDING_MAX_MS).
@@ -19,7 +19,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 /** A deferred word to the seat: it waits in the case pile, flushed by its window. */
 function word(entry_id) {
   const f = roomFrame("said", { entry_id, key: "said", stack: "defer", body: `СЛОВО-${entry_id}` });
-  f.line.fields = { kind: "text", to: { id: ME_ID, standing: ME, name: "proba" } };
+  f.line.fields = { kind: "text", to: { ...ME_SEAT, standing: ME, name: "proba" } };
   return f;
 }
 

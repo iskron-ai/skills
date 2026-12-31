@@ -1,5 +1,26 @@
 # Changelog
 
+## [8.50.2](https://github.com/iskron-ai/skills/compare/v8.50.1...v8.50.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **bridge:** direct secretary notices to the original case or author ([#1238](https://github.com/iskron-ai/skills/issues/1238)) ([d08247a](https://github.com/iskron-ai/skills/commit/d08247a2535aa970fc88d67c743d37debe512b62))
+
+## [8.50.1](https://github.com/iskron-ai/skills/compare/v8.50.0...v8.50.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **bridge:** версия и учётка спрашиваются на app.&lt;домен&gt;, когда на mcp.&lt;домен&gt; дверей api нет ([#1236](https://github.com/iskron-ai/skills/issues/1236)) ([46bd275](https://github.com/iskron-ai/skills/commit/46bd275c8aa9e915a17646e38753bd1d141e0485))
+
+## [8.50.0](https://github.com/iskron-ai/skills/compare/v8.49.0...v8.50.0) (2026-12-30)
+
+
+### Features
+
+* **bridge:** публичные адреса мест, дел и запусков вместо внутренних ключей ([#1229](https://github.com/iskron-ai/skills/issues/1229)) ([2c43fc4](https://github.com/iskron-ai/skills/commit/2c43fc4decb0efd7b52513766151c43eab1c6aeb))
+
 ## [8.49.0](https://github.com/iskron-ai/skills/compare/v8.48.1...v8.49.0) (2026-12-29)
 
 

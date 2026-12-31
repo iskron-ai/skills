@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { exitClientId, observeExec } from "../bridge/exec-exit.ts";
+import { observeExec } from "../bridge/exec-exit.ts";
 import { launchExec } from "../bridge/exec-launch.ts";
 import { passNew } from "../bridge/orchestra-pass.ts";
 import { readRuns } from "../bridge/orchestra-runs.ts";
+import { isClientKey } from "../shared/client-key.ts";
 import { execFixture } from "./exec-fixture.mjs";
 
 /** The person's word: no scope of the default (bridge/orchestra-pass.ts). */
 const { pass: PASS } = passNew({}, null, null);
 
 const brief =
-  'iskron/spawned_for: {"room":"room","invite":1}\nquotes: \' " $HOME `not-a-command`\nsecond line';
+  'iskron/spawned_for: {"realm":"r1","spawned_for":{"room":42,"invite":1}}\nquotes: \' " $HOME `not-a-command`\nsecond line';
 const launch = (f) => launchExec(f.auth, PASS, f.runs, f.key, f.host, f.spec, brief, f.bridge);
 test("one integrated API brief → exec session → durable exit → ordinary stop, no close", async (t) => {
   const f = await execFixture(t);
@@ -39,7 +40,8 @@ test("one integrated API brief → exec session → durable exit → ordinary st
   assert.equal(f.orders[0].payload.reason_code, "client_exited");
   assert.equal(f.orders[0].row.closed, "client_exited");
   assert.ok(f.orders[0].row.exec.exit);
-  assert.equal(f.orders[0].payload.client_id, exitClientId(readRuns(f.auth)[f.key]));
+  assert.ok(isClientKey(f.orders[0].payload.client_key));
+  assert.equal(f.orders[0].payload.holder_gen, 2);
   assert.equal(readRuns(f.auth)[f.key].state, "stopping", "exit alone is not suppression");
   f.set({ stopped: true });
   await observeExec(f.auth, f.url, "synthetic");
@@ -87,13 +89,14 @@ for (const controls of [{ waitError: true }, { showError: true }, { incarnation:
     assert.equal(readRuns(f.auth)[f.key].exec.exit, undefined);
   });
 }
-test("410 without durable halt is not completed quit and stop retry keeps its client_id", async (t) => {
+test("410 without durable halt is not completed quit and stop retry keeps its client_key", async (t) => {
   const f = await execFixture(t);
   await launch(f);
   f.set({ gone: true });
   await observeExec(f.auth, f.url, "synthetic");
   await observeExec(f.auth, f.url, "synthetic");
   assert.equal(f.orders.length, 2);
-  assert.equal(f.orders[0].payload.client_id, f.orders[1].payload.client_id);
+  assert.ok(isClientKey(f.orders[0].payload.client_key));
+  assert.equal(f.orders[0].payload.client_key, f.orders[1].payload.client_key);
   assert.notEqual(readRuns(f.auth)[f.key].state, "ended");
 });

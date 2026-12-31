@@ -14,19 +14,17 @@ import { graphPosed, HUMAN, ME, roleInvite, roomFrame } from "./room-frames.mjs"
 const occurrences = (text, value) => text.split(value).length - 1;
 test("single invitation and continuation name the case realm", () => {
   const invite = roleInvite(700);
-  assert.match(frameToText(invite, ""), /№7 \(realm="nks-dev"\)/);
+  assert.match(frameToText(invite, ""), /№7 \(realm="r5"\)/);
   const continuation = roomFrame("said", {
     entry_id: 701,
     fields: { to: { standing: ME } },
     envelope: { addressee: ME },
     body: "continue the call",
   });
-  delete continuation.room.realm;
-  assert.match(frameToText(continuation, "", true, "@owner/seat"), /№7 \(realm="@owner\/seat"\)/);
-  assert.match(
-    batchLine(continuation, undefined, true, true, "@owner/seat"),
-    /realm="@owner\/seat"/,
-  );
+  // The case names its own graph (#15406): the seat's never stands in for it.
+  continuation.room.realm = "r7";
+  assert.match(frameToText(continuation, "", true, "r5"), /№7 \(realm="r7"\)/);
+  assert.match(batchLine(continuation, undefined, true, true, "r5"), /realm="r7"/);
 });
 const reply = (kind = "answer", body = "Feeds") => ({
   ...roomFrame(kind, {
@@ -125,22 +123,22 @@ test("a question names the target role and seat once, without a second seat name
 
 test("a batch has one history hint, while retaining each case's cursor and realm", () => {
   const a = reply();
-  const b = { ...reply(), room: { ...a.room, seq: 8, realm: "@other/run" }, entry_id: 90 };
+  const b = { ...reply(), room: { ...a.room, seq: 8, realm: "r7" }, entry_id: 90 };
   const render = batchHead([a, b]);
   assert.equal(occurrences(render, "iskron_case("), 1, render);
-  for (const value of ["№7", "№8", "nks-dev", "@other/run", "777", "89"])
+  for (const value of ["№7", "№8", 'realm="r5"', 'realm="r7"', "777", "89"])
     assert(render.includes(value), `${value}: ${render}`);
   assert(!render.includes("адресованные строками ниже"), render);
 });
 
 test("equal case numbers in different graphs keep separate counts and cursors", () => {
   const a = reply();
-  const b = { ...reply(), room: { ...a.room, realm: "@other/run" }, entry_id: 90 };
+  const b = { ...reply(), room: { ...a.room, realm: "r7" }, entry_id: 90 };
   const render = batchHead([a, b, { ...a, entry_id: 700 }]);
   assert.equal(occurrences(render, "№7"), 2, render);
   assert.equal(occurrences(render, "iskron_case("), 1, render);
-  assert.match(render, /realm="nks-dev", since=699/);
-  assert.match(render, /realm="@other\/run", since=89/);
+  assert.match(render, /realm="r5", since=699/);
+  assert.match(render, /realm="r7", since=89/);
 });
 
 test("compact counts remain quiet in both languages, but addressed records never do", () => {
@@ -174,7 +172,7 @@ test("a clipped stale batch has one mine hint, with shown cursors but no repeate
       const text = staleBatch(frames, () => false).text;
       assert.equal(occurrences(text, "iskron_case("), 1, text);
       assert(text.includes('action="mine"'), text);
-      assert(text.includes('realm="nks-dev", since=0'), text);
+      assert(text.includes('realm="r5", since=0'), text);
       assert(quiet(text), text);
       const b = { ...frames[0], room: { ...frames[0].room, seq: 8 } };
       assert(quiet(caseCountLines([frames[0], b], true).join("\n")));

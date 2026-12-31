@@ -19,6 +19,7 @@ import { bbWakePossible } from "../bridge/bbwake.ts";
 import { socketPathOf } from "../shared/standings.ts";
 import { WakeFeed } from "../shared/wake.ts";
 import { BUILT_BRIDGE } from "./built.mjs";
+import { nameOf } from "./fake-addresses.mjs";
 import { daemonPids, sleep, textOf, waitFor, withMux } from "./mux-kit.mjs";
 import { graphPosed, roomFrame } from "./room-frames.mjs";
 import { states } from "./stoporder-kit.mjs";
@@ -112,7 +113,8 @@ const seenText = (dir) => {
   return readdirSync(at)
     .filter((f) => f.endsWith(".seen"))
     .map((f) => readFileSync(join(at, f), "utf8"))
-    .join("\n");
+    .join("\n")
+    .replace(/r\d+\/c\d+\/f\d+/g, nameOf); // as the probe calls the delivery
 };
 
 test("WakeFeed: hello, a life check, an already-seen frame and an unaddressed-only batch wake nobody", () => {
@@ -836,7 +838,7 @@ test("BB wake: daemon handover inside the burst window delivers once on the succ
         await waitFor(
           "acknowledged frame at the outgoing bridge",
           () =>
-            client.all.some((m) => m.params?.data?.frame?.id === id) &&
+            client.all.some((m) => nameOf(m.params?.data?.frame?.id) === id) &&
             !mux.queues.get(chan)?.length,
         );
         assert.deepEqual(readLines(log), [], "the outgoing burst has not fired");
