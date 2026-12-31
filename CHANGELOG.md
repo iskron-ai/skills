@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.51.0](https://github.com/iskron-ai/skills/compare/v8.50.2...v8.51.0) (2026-12-31)
+
+
+### Features
+
+* **bridge:** локальный планировщик Оракула и сверка ([#15812](https://github.com/iskron-ai/skills/issues/15812)) ([#1242](https://github.com/iskron-ai/skills/issues/1242)) ([c597ea7](https://github.com/iskron-ai/skills/commit/c597ea7dc4be4b7761911f1925397464a6863aed))
+
+
+### Bug Fixes
+
+* **bridge:** ограничить параллельные запуски планировщика и учесть время после 404 ([#1243](https://github.com/iskron-ai/skills/issues/1243)) ([460db23](https://github.com/iskron-ai/skills/commit/460db236ea7570cc2c10b750284d0f0f8a095610))
+* **opencode:** не считать побудку и служебные сообщения BB вводом человека ([#1240](https://github.com/iskron-ai/skills/issues/1240)) ([7f114bb](https://github.com/iskron-ai/skills/commit/7f114bb170beb13405c4c43d80ebc2ce5e70b50e))
+
 ## [8.50.2](https://github.com/iskron-ai/skills/compare/v8.50.1...v8.50.2) (2026-12-30)
 
 

@@ -135,6 +135,7 @@ var STRUCTURED_CAPABILITY = `${PRODUCT}/structured`;
 var SPAWN_LINE = `${PRODUCT}/spawned_for:`;
 var HALTS_CAPABILITY = `${PRODUCT}/halts`;
 var STANDING_CAPABILITY = `${PRODUCT}/standing`;
+var ORACLE_PLAN_CAPABILITY = `${PRODUCT}/oracle-plan`;
 var HINTS_KEY = `${PRODUCT}/hints`;
 var DONE_KEY = `${PRODUCT}/done`;
 var HINTS_WAKE_KEY = `${PRODUCT}/hints-wake`;
@@ -408,7 +409,7 @@ var ROLES = [...ROLES_PART_1, ...ROLES_PART_2].map(mediated);
 var SPAWNED_FOR_ENV = envName("SPAWNED_FOR");
 
 // js/delivery/version.ts
-var VERSION = "8.50.2";
+var VERSION = "8.51.0";
 
 // js/delivery/words/compaction.ts
 var role = (karta, none) => {
