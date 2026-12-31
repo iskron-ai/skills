@@ -1,5 +1,6 @@
 // OpenCode can receive the unread tail before its automatic notification (#14753).
 // A preview is only a candidate: compare the full incoming body at delivery time.
+import { UNREAD_HEADER } from "../delivery/patterns/deliver.ts";
 import type { Frame } from "../shared/channel.ts";
 import { deliveryKey } from "../shared/public-address.ts";
 import { obj, str } from "../shared/room-fields.ts";
@@ -7,7 +8,6 @@ import { noteSeen } from "../shared/seen.ts";
 import type { Door } from "./door.ts";
 import { shortRealm } from "./realms.ts";
 
-const unread = /^(?:[^:\n]*ещё не прочитанные|Unread [^:\n]+) \(\d+\):$/iu; // ru:server
 const row = /^ {2}\[([1-9]\d*)\] [^\n]+? · (said|answer) · (.+)$/u;
 
 export class CasePreviews {
@@ -23,7 +23,7 @@ export class CasePreviews {
     if (!graph || !/^[1-9]\d*$/.test(room)) return;
     let tail = false;
     for (const line of text.split("\n")) {
-      if (unread.test(line)) {
+      if (UNREAD_HEADER.test(line)) {
         tail = true;
         continue;
       }

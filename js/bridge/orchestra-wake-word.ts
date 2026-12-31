@@ -76,7 +76,7 @@ export function wakeBrief(
   notified = false,
 ): string {
   const w = words(ORCHESTRA);
-  if (notified && k.entry !== null) return words(BB_ENTRY)(room, k.entry, narrow);
+  if (notified && k.entry !== null) return words(BB_ENTRY).brief(room, k.entry, narrow);
   if (k.entry !== null) return w.dshContinue(room, k.entry, narrow);
   if (k.child && !k.seat) return w.childContinue(room, k.child.room, k.child.entry, narrow);
   if (k.seat > 0) return w.dshContinueSeat(room, k.seat, narrow);
