@@ -11,6 +11,7 @@ import {
   revokePlan,
   unattestPlan,
 } from "../bridge/oracle-plan-consent.ts";
+import { envName } from "../delivery/index.ts";
 import { selectedServer } from "../shared/server-choice.ts";
 import { authDirFromEnv } from "../shared/standings.ts";
 
@@ -37,6 +38,15 @@ export function runOraclePlan(argv: string[]): void {
   };
   if (!PLAN_HARNESSES.some((h) => h === harness)) return refuse(`${harness}: not supported`);
   const known = harness as PlanHarness;
+  // Typed at a terminal, the command is the person's own word; an agent's shell runs on pipes and
+  // gives none. Withdrawing is open to anyone (#15812).
+  const terminal = !!process.stdin.isTTY && !!process.stdout.isTTY;
+  if (
+    (action === "allow" || action === "attest") &&
+    !terminal &&
+    process.env[envName("ORACLE_PLAN")] !== "1"
+  )
+    return refuse(`${action}: the person's consent is given at a terminal`);
   if (action === "attest") attestPlan(authDir, known);
   else if (action === "unattest") unattestPlan(authDir, known);
   else if (action === "allow" || action === "revoke") {

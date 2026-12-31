@@ -118,11 +118,32 @@ test("the launch is isolated: empty cwd, bare environment, no tools, no session,
   assert.equal(record.what.join("\n"), TRIPLE.text);
 });
 
+test("an agent's shell on pipes cannot grant or attest; withdrawing stays open to it", async (t) => {
+  const r = await opened(t);
+  const env = { ...process.env };
+  delete env.ISKRON_ORACLE_PLAN;
+  const cli = (...args) =>
+    execFileSync(NODE, [FILE, "oracle-plan", ...args, "--auth-dir", r.auth, "--server", r.url], {
+      encoding: "utf8",
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  cli("revoke", GRAPH);
+  cli("unattest");
+  assert.equal(existsSync(r.consentFile()), false);
+  assert.equal(existsSync(r.attestFile), false);
+  assert.throws(() => cli("allow", GRAPH, "--model", "sonnet"), "allow on pipes");
+  assert.throws(() => cli("attest"), "attest on pipes");
+  assert.equal(existsSync(r.consentFile()), false, "no consent file written");
+  assert.equal(existsSync(r.attestFile), false, "no attestation file written");
+});
+
 test("the command grants, attests and revokes the same files", async (t) => {
   const r = await opened(t);
   const cli = (...args) =>
     execFileSync(NODE, [FILE, "oracle-plan", ...args, "--auth-dir", r.auth, "--server", r.url], {
       encoding: "utf8",
+      env: { ...process.env, ISKRON_ORACLE_PLAN: "1" },
     });
   cli("revoke", GRAPH);
   assert.equal(existsSync(r.consentFile()), false);
