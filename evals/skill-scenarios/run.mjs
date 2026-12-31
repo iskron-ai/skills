@@ -45,6 +45,7 @@ const out = join(resolve(arg("--out", join(homedir(), ".iskron-review/skill-scen
 /** Файлы каталога, где встречается ключ: ключ в argv поиска попал бы в список процессов. */
 const holding = (dir, key) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && readFileSync(join(f.parentPath, f.name)).includes(key)).map((f) => join(f.parentPath, f.name));
 const git = (cwd, ...a) => spawnSync("git", ["-c", "user.name=Лавка", "-c", "user.email=lavka@example.invalid", ...a], { cwd, encoding: "utf8" }).stdout?.trim() ?? "";
+let cleaning = null;
 const bridges = [];
 const homes = [];
 /**
@@ -60,7 +61,8 @@ async function openBridge(token, owner = false) {
       try {
         return await live.call(tool, args);
       } catch (e) {
-        if (!/scene bridge stopped/.test(e.message)) throw e;
+        // В уборке мост закрыт нами: поднятый заново пережил бы прогон.
+        if (cleaning || !/scene bridge stopped/.test(e.message)) throw e;
         meta.bridge_restarts = (meta.bridge_restarts ?? 0) + 1;
         say(`мост обвязки вышел (${e.message}), поднимаю заново`);
         live = await spawnBridge(token, owner);
@@ -158,7 +160,6 @@ const people = [];
 const meta = { scenario: scenario.id, skill: scenario.skill, model, delivery: base, revision: git(base, "rev-parse", "HEAD"), dirty: !!git(base, "status", "--porcelain", "--", "skills", "js"), started: new Date().toISOString(), dry: has("--dry"), sent: 0, complete: false };
 
 /** Уборка: каждый шаг сам по себе, и снятие личности исполняется, чем бы ни кончились прочие. */
-let cleaning = null;
 const cleanup = () => (cleaning ??= (async () => {
   const step = async (what, f) => {
     try {
