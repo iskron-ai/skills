@@ -60,7 +60,7 @@ const note = (o) => appendFileSync(${JSON.stringify(log)}, line({ name, argv, en
 // Claude 2.1.355 with a sign-in kept as a file: under a foreign HOME it is found by the directory's name.
 const signedIn = !mode.file || existsSync((process.env.CLAUDE_CONFIG_DIR ?? process.env.HOME + "/.claude") + "/.credentials.json");
 const probe = {
-  claude: argv[0] === "auth" && [1, line({ loggedIn: signedIn, authMethod: mode.claude ?? "api_key", apiProvider: "firstParty" })],
+  claude: argv.includes("auth") && [1, line({ loggedIn: signedIn, authMethod: mode.claude ?? "api_key", apiProvider: "firstParty" })],
   codex: argv[0] === "login" && [2, (mode.codex ?? "Logged in using ChatGPT") + "\\n"],
   dsh: argv.includes("--dump-config") && [1, mode.dump ?? ${JSON.stringify(DUMP)}],
   pi: argv[0] === "auth" && [1, line({ status: "ready", provider: argv[3], authType: mode.pi ?? "oauth" })],

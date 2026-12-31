@@ -32,7 +32,15 @@ function fileLogin(): { claudeAiOauth?: { expiresAt?: unknown } } | null {
 const homeEnv = (): Record<string, string> =>
   home().named || fileLogin() ? { CLAUDE_CONFIG_DIR: home().dir } : {};
 
+/**
+ * The named directory brings the person's settings along, and an address in them would take the text
+ * past the connection `auth status` tells, --safe-mode or not (observed on 2.1.355). Both commands
+ * read none of them, so what is asked about is what the text goes to.
+ */
+const NO_SETTINGS = ["--setting-sources", ""];
+
 const argv = (id: string, effort: string | null): string[] => [
+  ...NO_SETTINGS,
   "-p",
   "--output-format",
   "json",
@@ -54,7 +62,7 @@ export const claudePlan: PlanAdapter = {
   provider: (model) => (bareModel(model) ? "anthropic" : null),
   async route(provider, shell) {
     if (provider !== "anthropic") return null;
-    const status = { file: "claude", argv: ["auth", "status"], env: homeEnv() };
+    const status = { file: "claude", argv: [...NO_SETTINGS, "auth", "status"], env: homeEnv() };
     const said = parsed(await shell.exec(status)) as {
       loggedIn?: unknown;
       authMethod?: unknown;

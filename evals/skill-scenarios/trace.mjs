@@ -93,7 +93,11 @@ export function attribute(sessions, calls) {
 }
 
 const MEDIATORS = { iskron_oracle: "Оракул", iskron_collab: "Секретарь" };
-const DIRECT = /^iskron_(batch|arrow|update|delete_node|add_\w+)$/;
+const CASE_READS = new Set(["read", "history", "mine", "at", "?"]);
+const HISTORY_WRITES = new Set(["revert", "restore_node", "restore_edge"]);
+/** Прямой вызов, который может писать в граф; у дел и истории это решает действие. */
+const direct = ({ tool, args }) =>
+  /^iskron_(batch|arrow|update|delete_node|add_\w+)$/.test(tool) || (tool === "iskron_case" && !CASE_READS.has(args.action)) || (tool === "iskron_history" && HISTORY_WRITES.has(args.action));
 /** Часы стенда и машины расходятся, а событие печатает время до секунды. */
 const SLACK_MS = 2000;
 const head = (s) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
@@ -109,14 +113,13 @@ export function sourceOf(delta, calls) {
   if (/автор: без имени/.test(delta)) return "платформа";
   const why = head(delta.match(/основание: (.*)/)?.[1]);
   const during = calls.filter((c) => !c.service && Date.parse(c.t) - SLACK_MS <= at && at <= (c.done ? Date.parse(c.done) : Infinity) + SLACK_MS);
-  const named = during.filter((c) => DIRECT.test(c.tool) && why && head(c.args.reasoning) === why);
-  const hits = named.length ? named : during.filter((c) => MEDIATORS[c.tool] || (DIRECT.test(c.tool) && !c.error));
+  const named = during.filter((c) => direct(c) && why && head(c.args.reasoning) === why);
+  const hits = named.length ? named : during.filter((c) => MEDIATORS[c.tool] || (direct(c) && !c.error));
   const names = [...new Set(hits.map((c) => (MEDIATORS[c.tool] ? `${MEDIATORS[c.tool]} по обращению — ${c.who}` : `прямая запись ${c.tool} — ${c.who}`)))];
   if (names.length === 1) return names[0];
   return names.length ? `не установлен, в этот миг шли: ${names.join("; ")}` : "не установлен: ни один вызов в этот миг не шёл";
 }
 
-const CASE_READS = new Set(["read", "history", "mine", "at", "?"]);
 /** Что делали с делами, и вышло ли: отказ и пустой ответ в самих делах следа не оставляют. */
 export function caseAttempts(calls) {
   const rows = calls

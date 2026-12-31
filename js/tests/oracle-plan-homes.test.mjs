@@ -82,6 +82,10 @@ test("Claude's sign-in kept as a file is found under the launch's empty HOME", a
   signIns.claude(own, 600);
   assert.equal(await outcome(moved), "claude");
   assert.equal(moved.launches()[0].env.CLAUDE_CONFIG_DIR, own);
+  // An address in that directory's settings.json took the text there while `auth status` told of
+  // claude.ai (2.1.355, 1 January 2027); with no setting sources neither command reads it.
+  for (const run of [...moved.probes(), ...moved.launches()])
+    assert.equal(run.argv[run.argv.indexOf("--setting-sources") + 1], "", run.argv.join(" "));
 });
 
 for (const [run, home, mode] of [
@@ -140,7 +144,9 @@ test("status does not call standing a word written in a form no longer read", as
   const r = await rig(t);
   const status = () =>
     execFileSync(NODE, planArgv(r, ["status"]), { encoding: "utf8", env: r.env }).split("\n");
-  assert.ok(status().includes("subscription-anthropic: claude"));
+  assert.ok(status().includes("subscription-anthropic: claude at its usual home"));
+  r.attest({ routes: { "dsh /tmp/own": "anthropic profile default" } });
+  assert.ok(status().includes("subscription-anthropic: dsh at /tmp/own"));
   r.attest({ routes: undefined, harness: "claude" });
   const said = status().find((l) => l.startsWith("subscription-anthropic"));
   assert.match(said, /not in force.*oracle-plan attest anthropic/);

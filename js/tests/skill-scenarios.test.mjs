@@ -290,6 +290,12 @@ test("every write names its source, and an indistinct one says so", () => {
     /ни один вызов/,
     "a refused write wrote nothing",
   );
+  const by = (tool, action) =>
+    sourceOf(delta("58:00", "Иное"), [made(tool, "57:59", "58:01", { args: { action } })]);
+  assert.match(by("iskron_history", "revert"), /прямая запись iskron_history/);
+  assert.match(by("iskron_history", "delta"), /ни один вызов/);
+  assert.match(by("iskron_case", "talk"), /прямая запись iskron_case/);
+  assert.match(by("iskron_case", "read"), /ни один вызов/);
   assert.equal(sourceOf(delta("38:58", "The person's role", "без имени"), calls), "платформа");
   assert.match(sourceOf("НЕ ПРОЧИТАНО", calls), /нет времени/);
 });

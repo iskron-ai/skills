@@ -159,9 +159,12 @@ export const allowedRuns = (authDir: string): PlanRun[] =>
 /** The providers the person spoke for. */
 export const attestedProviders = (authDir: string): string[] =>
   planFiles(authDir).flatMap((f) => /^subscription-(.+)\.json$/.exec(f)?.[1] ?? []);
-/** What stands of the word on a provider: harnesses, each with its home when that is not the usual one. */
+/** What stands of the word on a provider: each harness with the home it was given for. */
 export const wordsStanding = (authDir: string, provider: string): string[] =>
-  Object.keys(wordsOn(authDir, provider));
+  Object.keys(wordsOn(authDir, provider)).map((key) => {
+    const [harness, ...home] = key.split(" ");
+    return `${harness} at ${home.join(" ") || "its usual home"}`;
+  });
 
 /** Whether any graph has a word at all: without one nothing further is looked up. */
 export const planAsked = (authDir: string): boolean =>
