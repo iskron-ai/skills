@@ -65,7 +65,13 @@ export const PLAN = {
   ],
 };
 
-/** The fake harness: its mode is read at launch, every launch is one line of the log. */
+/**
+ * The fake harness: its mode is read at launch, every launch is one line of the log. The form of
+ * its reply (one `result` line of `--output-format json`) is the bridge's own contract in
+ * oracle-plan-claude.ts, not a measurement of a real `claude` on a subscription: this rig proves
+ * the gates and the isolation, not the real harness (graph @nks/nks-dev, #3600 line 5; the live
+ * observation is the REALITY.md row «Локальный планировщик Оракула»).
+ */
 const fakeClaude = (log, modeFile) => `#!${NODE}
 import { spawn } from "node:child_process";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
