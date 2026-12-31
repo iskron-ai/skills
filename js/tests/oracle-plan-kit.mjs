@@ -31,10 +31,11 @@ export const GRAPH = "@acme/project";
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Parallel test files share a real machine slot. Serialize suites, never the bridges in a scene.
+let suiteLock;
 before(async () => {
   const root = shortSocketDir();
   assert.equal(privateDirProblem(root), null);
-  const lock = await until(
+  suiteLock = await until(
     "planner test suite",
     () => {
       const claim = takeFileLock(join(root, "oracle-plan-tests.lock"), Infinity);
@@ -43,8 +44,8 @@ before(async () => {
     },
     120_000,
   );
-  after(lock.release);
 });
+after(() => suiteLock?.release());
 
 export async function until(what, probe, ms = 10_000) {
   const end = Date.now() + ms;
