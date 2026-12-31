@@ -2,7 +2,7 @@
 // and the plain triple goes. Each rig first shows that its open gates do launch, so a missing
 // launch is the gate's doing.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, rmSync, statSync } from "node:fs";
 import { test } from "node:test";
 
@@ -120,8 +120,8 @@ test("the launch is isolated: empty cwd, bare environment, no tools, no session,
 
 test("an agent's shell on pipes cannot grant or attest; withdrawing stays open to it", async (t) => {
   const r = await opened(t);
-  const env = { ...process.env };
-  delete env.ISKRON_ORACLE_PLAN;
+  // The old bypass variable, set by the agent itself, opens nothing.
+  const env = { ...process.env, ISKRON_ORACLE_PLAN: "1" };
   const cli = (...args) =>
     execFileSync(NODE, [FILE, "oracle-plan", ...args, "--auth-dir", r.auth, "--server", r.url], {
       encoding: "utf8",
@@ -140,27 +140,40 @@ test("an agent's shell on pipes cannot grant or attest; withdrawing stays open t
 
 test("the command grants, attests and revokes the same files", async (t) => {
   const r = await opened(t);
-  const cli = (...args) =>
-    execFileSync(NODE, [FILE, "oracle-plan", ...args, "--auth-dir", r.auth, "--server", r.url], {
-      encoding: "utf8",
-      env: { ...process.env, ISKRON_ORACLE_PLAN: "1" },
-    });
+  const argv = (args) => [FILE, "oracle-plan", ...args, "--auth-dir", r.auth, "--server", r.url];
+  const cli = (...args) => execFileSync(NODE, argv(args), { encoding: "utf8" });
+  // Typed at a terminal: the command runs under a pseudo-terminal, no variable stands in for it.
+  const typed = (...args) => {
+    const line = [NODE, ...argv(args)].map((a) => `'${a}'`).join(" ");
+    const script =
+      process.platform === "darwin"
+        ? ["-q", "/dev/null", NODE, ...argv(args)]
+        : ["-qec", line, "/dev/null"];
+    return spawnSync("script", script, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  };
+  const probe = spawnSync("script", ["-V"], { encoding: "utf8" });
+  if (probe.error) return t.skip("no `script` to give a pseudo-terminal");
   cli("revoke", GRAPH);
   assert.equal(existsSync(r.consentFile()), false);
   await shut(r, "revoked by the command");
   cli("unattest");
   assert.equal(existsSync(r.attestFile), false);
-  cli("allow", GRAPH, "--model", "sonnet");
+  const given = typed("allow", GRAPH, "--model", "sonnet");
+  assert.ok(existsSync(r.consentFile()), `granted at a terminal: ${given.stdout}${given.stderr}`);
   await shut(r, "consent alone");
-  cli("attest");
+  typed("attest");
+  assert.ok(existsSync(r.attestFile), "attested at a terminal");
   assert.equal(statSync(r.consentFile()).mode & 0o077, 0, "readable by its owner alone");
   assert.match(cli("status"), /@acme\/project/);
   await r.ask();
   assert.equal(r.launches().length, 2);
+  rmSync(r.consentFile());
   for (const args of [
     ["allow", "r5", "--model", "sonnet"],
     ["allow", GRAPH],
     ["allow", "@acme/mind", "--model", "sonnet"],
-  ])
-    assert.throws(() => cli(...args), args.join(" "));
+  ]) {
+    typed(...args);
+    assert.equal(existsSync(r.consentFile()), false, args.join(" "));
+  }
 });
