@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Прогон исследовательского сценария навыка (граф @nks/nks-dev, узел #15870) на LAB.
 //   node evals/skill-scenarios/run.mjs --list
-//   node evals/skill-scenarios/run.mjs --scenario design-backward [--model anthropic/claude-opus-5-5]
+//   node evals/skill-scenarios/run.mjs --scenario design-backward [--model anthropic/claude-opus-5-6]
 //     [--delivery <корень поставки>] [--out <каталог следов>] [--minutes 25] [--dry] [--keep-graph]
 // --delivery: корень с skills/ и сборкой моста и плагина — dist/dev, а без неё выпускные файлы;
 // по умолчанию это дерево. --dry — посев, ячейка, её проверка и снимок без модели.
@@ -18,7 +18,7 @@ import { PAGE, cellRoot, makeCell, openDoor } from "./cell.mjs";
 import { LAB, closeIdentity, cloth, lastEvent, openIdentity, rooms, sow } from "./graph.mjs";
 import { askedAloud, replyFor, seat } from "./people.mjs";
 import { SCENARIOS, byId } from "./set/index.mjs";
-import { attribute, bridgeCalls, clothPacket, keyPacket, sessionEvents, talkPacket, turnTrouble, usage } from "./trace.mjs";
+import { attribute, bridgeCalls, clothPacket, helpersUsage, keyPacket, mediatorsUsage, sessionEvents, sourceOf, talkPacket, turnTrouble, usage } from "./trace.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const has = (n) => process.argv.includes(n);
@@ -32,7 +32,7 @@ if (has("--list")) {
   process.exit(0);
 }
 const scenario = byId(arg("--scenario")) ?? fail("назови --scenario из --list");
-const model = arg("--model", "anthropic/claude-opus-5-5");
+const model = arg("--model", "anthropic/claude-opus-5-6");
 if (/haiku/i.test(model)) fail("haiku не гоним (узел #6749)");
 const minutes = Number(arg("--minutes", "25"));
 const base = resolve(arg("--delivery", ROOT));
@@ -243,26 +243,27 @@ try {
   });
   const tree = trees.flatMap((t) => t.sessions);
   const own = tree.filter((s) => !s.parentID).flatMap((s) => s.messages);
-  const helpers = tree.filter((s) => s.parentID).flatMap((s) => s.messages);
+  const helpers = tree.filter((s) => s.parentID);
+  const blockers = trees.flatMap((t) => t.blockers);
   const { events, calls } = attribute(tree, bridgeCalls(cell.at("bridge.jsonl")));
   const put = (name, text) => writeFileSync(join(out, name), scrub(text), { mode: 0o600 });
   // Разговор ложится прежде снимка: сорвётся чтение графа — оплаченный ход не пропадёт.
   put("razgovor.md", talkPacket({ events, calls, people }));
   put("klyuch.md", keyPacket(scenario));
-  const fabric = await cloth(eye, identity.realm, mark);
+  const fabric = await cloth(eye, identity.realm, mark, (delta) => sourceOf(delta, calls));
   git(cell.cwd, "add", "-A", "-N");
   Object.assign(meta, {
-    finished: new Date().toISOString(), usage: usage(own), usage_helpers: usage(helpers), helpers: tree.filter((s) => s.parentID).map((s) => s.role), events: fabric.events, nodes: fabric.nodes,
+    finished: new Date().toISOString(), usage: usage(own), usage_helpers: helpersUsage(helpers, blockers), usage_mediators: mediatorsUsage(calls), helpers: helpers.map((s) => s.role), events: fabric.events, nodes: fabric.nodes,
     calls: Object.fromEntries([...new Set(calls.map((c) => c.who))].map((who) => [who, tally(calls.filter((c) => c.who === who))])),
     limits: [
       ...tree.filter((s) => s.messages.length >= PAGE).map((s) => `сессия ${s.sessionID}: достигнут предел ${PAGE} сообщений, полнота не установлена`),
-      ...trees.flatMap((t) => t.blockers).map((b) => `сессия помощника не прочитана: ${b}`),
+      ...blockers.map((b) => `сессия помощника не прочитана: ${b}`),
       ...fabric.unread.map((u) => `ткань: не прочитано ${u}`),
       ...cutShort,
       ...(fabric.events >= 200 ? ["события графа: достигнут предел 200, полнота не установлена"] : []),
       "загрузку скиллов в модель не видели: след — сообщения клиента и журнал моста", "имя графа и роль места видны делателю; что это стенд, он может догадаться по адресу графа"],
   });
-  put("tkan.md", clothPacket({ cloth: fabric.text, files: git(cell.cwd, "diff", first) }));
+  put("tkan.md", clothPacket({ cloth: fabric.text, calls, files: git(cell.cwd, "diff", first) }));
   if (trouble) throw trouble;
   meta.complete = true;
   code = 0;
