@@ -288,7 +288,7 @@ test("OpenCode raising its configuration anew is passed over and costs the perso
     "openai",
   );
   oc.cold = true;
-  await plain(r, /opencode: not available/);
+  await plain(r, /opencode: still raising its settings/);
   assert.equal(oc.asked.length, 0, "the text does not go to the catalog's address");
   oc.cold = false;
   await plannedBy(r, "opencode");

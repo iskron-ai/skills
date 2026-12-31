@@ -48,7 +48,7 @@ const DUMP = `# == @deepseek-ai/dsh-base
  */
 export const fakeHarness = (name, log, modeFile) => `#!/usr/bin/env -S BUN_BE_BUN=1 ${NODE}
 import { spawn } from "node:child_process";
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 const mode = JSON.parse(readFileSync(${JSON.stringify(modeFile)}, "utf8"));
 const name = ${JSON.stringify(name)};
 const argv = process.argv.slice(2);
@@ -57,8 +57,10 @@ let stdin = "";
 for await (const c of process.stdin) stdin += c;
 const line = (o) => JSON.stringify(o) + "\\n";
 const note = (o) => appendFileSync(${JSON.stringify(log)}, line({ name, argv, env: process.env, cwd: process.cwd(), files, stdin, ...o }));
+// Claude 2.1.355 with a sign-in kept as a file: under a foreign HOME it is found by the directory's name.
+const signedIn = !mode.file || existsSync((process.env.CLAUDE_CONFIG_DIR ?? process.env.HOME + "/.claude") + "/.credentials.json");
 const probe = {
-  claude: argv[0] === "auth" && [1, line({ loggedIn: true, authMethod: mode.claude ?? "api_key", apiProvider: "firstParty" })],
+  claude: argv[0] === "auth" && [1, line({ loggedIn: signedIn, authMethod: mode.claude ?? "api_key", apiProvider: "firstParty" })],
   codex: argv[0] === "login" && [2, (mode.codex ?? "Logged in using ChatGPT") + "\\n"],
   dsh: argv.includes("--dump-config") && [1, mode.dump ?? ${JSON.stringify(DUMP)}],
   pi: argv[0] === "auth" && [1, line({ status: "ready", provider: argv[3], authType: mode.pi ?? "oauth" })],
@@ -89,6 +91,28 @@ else if (mode.kind === "flood") { const row = "x".repeat(65536); setInterval(() 
 else { say(JSON.stringify(mode.plan)); setInterval(() => {}, 1000); }
 `;
 
+/** Sign-ins as the harnesses keep them, ending in `minutes`; the tokens in them are made up. */
+export const signIns = {
+  codex(home, minutes) {
+    const exp = Math.floor(Date.now() / 1000 + minutes * 60);
+    const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const token = `${part({ alg: "none" })}.${part({ exp })}.x`;
+    lay(home, "auth.json", { auth_mode: "chatgpt", tokens: { access_token: token } });
+  },
+  pi(home, minutes, provider = "openai-codex") {
+    const expires = Date.now() + minutes * 60_000;
+    lay(home, "auth.json", { [provider]: { type: "oauth", access: "x", refresh: "x", expires } });
+  },
+  claude(home, minutes) {
+    const expiresAt = Date.now() + minutes * 60_000;
+    lay(home, ".credentials.json", { claudeAiOauth: { accessToken: "x", expiresAt } });
+  },
+};
+function lay(home, name, row) {
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, name), JSON.stringify(row));
+}
+
 /** OpenCode's background service of the rig's machine: its record, its lists, its one generation. */
 export async function fakeOpencode(t, r, plan) {
   const s = {
@@ -98,6 +122,9 @@ export async function fakeOpencode(t, r, plan) {
     cut: 0,
     connections: [{ type: "credential", method: "oauth" }],
     baseURL: "https://chatgpt.example",
+    // The folder the service itself was raised with, and the address seen from any other one.
+    config: join(r.env.XDG_CONFIG_HOME, "opencode"),
+    elsewhere: null,
     operation: true,
     hang: false,
     lost: null,
@@ -110,8 +137,9 @@ export async function fakeOpencode(t, r, plan) {
     for await (const c of req) body += c;
     s.paths.add(req.url);
     const { pathname: path, searchParams } = new URL(req.url, "http://x");
-    if (/^\/api\/(plugin|provider|integration)$/.test(path))
-      s.bases.add(searchParams.get("location[directory]"));
+    const asked = searchParams.get("location[directory]");
+    const foreign = asked !== s.config;
+    if (/^\/api\/(plugin|provider|integration)$/.test(path)) s.bases.add(asked);
     s.auth = req.headers.authorization;
     const send = (o) => (
       res.setHeader("content-type", "application/json"),
@@ -119,9 +147,18 @@ export async function fakeOpencode(t, r, plan) {
     );
     if (req.url === "/openapi.json")
       return send({ paths: s.operation ? { "/api/experimental/generate/text": {} } : {} });
+    if (path === "/api/config")
+      return send([
+        { type: "document", path: join(s.config, "opencode.jsonc"), info: {} },
+        { type: "directory", path: s.config },
+        { type: "directory", path: "/project/.opencode" },
+      ]);
     if (path === "/api/plugin")
       return send({
-        data: s.cold ? [] : [{ id: "opencode.config.provider", state: { status: "active" } }],
+        data:
+          s.cold && !foreign
+            ? []
+            : [{ id: "opencode.config.provider", state: { status: "active" } }],
       });
     if (path === "/api/provider")
       return send({
@@ -129,7 +166,13 @@ export async function fakeOpencode(t, r, plan) {
           {
             id: "openai",
             integrationID: "gpt",
-            settings: { baseURL: s.cold ? "https://api.catalog.example" : s.baseURL },
+            settings: {
+              baseURL: foreign
+                ? (s.elsewhere ?? s.baseURL)
+                : s.cold
+                  ? "https://api.catalog.example"
+                  : s.baseURL,
+            },
           },
         ],
       });
