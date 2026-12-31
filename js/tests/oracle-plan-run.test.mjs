@@ -126,6 +126,27 @@ test("a second call does not wait for a launch in flight: it goes plain", async 
   await first;
 });
 
+test("two bridges with separate grants share one planner slot and release it on cancellation", async (t) => {
+  const a = await rig(t);
+  const b = await rig(t);
+  a.mode("hang");
+  const first = a.ask();
+  await until("launched", () => a.launches().length);
+  try {
+    const reply = await b.ask();
+    assert.equal(reply.result?.content?.[0]?.text, "answer");
+    assert.equal(b.launches().length, 0);
+    assert.equal("plan_hint" in b.oracle[0], false);
+    assert.equal(a.oracle.length, 0);
+  } finally {
+    a.cancel(first.id);
+    await first;
+  }
+  await cleaned(a);
+  await b.ask({ idempotency_key: KEY });
+  assert.ok(b.oracle[1].plan_hint);
+});
+
 test("no harness on the machine: the plain call goes", async (t) => {
   const r = await rig(t);
   await r.ask();
