@@ -94,18 +94,24 @@ export async function fakeOpencode(t, r, plan) {
   const s = {
     asked: [],
     paths: new Set(),
+    bases: new Set(),
     cut: 0,
     connections: [{ type: "credential", method: "oauth" }],
     baseURL: "https://chatgpt.example",
     operation: true,
     hang: false,
     lost: null,
+    // Raised anew after idleness: no plugins yet, providers at the catalog's addresses.
+    cold: false,
     onAsk: null,
   };
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
     s.paths.add(req.url);
+    const { pathname: path, searchParams } = new URL(req.url, "http://x");
+    if (/^\/api\/(plugin|provider|integration)$/.test(path))
+      s.bases.add(searchParams.get("location[directory]"));
     s.auth = req.headers.authorization;
     const send = (o) => (
       res.setHeader("content-type", "application/json"),
@@ -113,14 +119,23 @@ export async function fakeOpencode(t, r, plan) {
     );
     if (req.url === "/openapi.json")
       return send({ paths: s.operation ? { "/api/experimental/generate/text": {} } : {} });
-    if (req.url === "/api/provider")
+    if (path === "/api/plugin")
       return send({
-        data: [{ id: "openai", integrationID: "gpt", settings: { baseURL: s.baseURL } }],
+        data: s.cold ? [] : [{ id: "opencode.config.provider", state: { status: "active" } }],
       });
-    if (req.url === "/api/integration" && s.lost === "slow") await sleep(1500);
-    if (req.url === "/api/integration" && s.lost === "500")
-      return ((res.statusCode = 500), res.end());
-    if (req.url === "/api/integration")
+    if (path === "/api/provider")
+      return send({
+        data: [
+          {
+            id: "openai",
+            integrationID: "gpt",
+            settings: { baseURL: s.cold ? "https://api.catalog.example" : s.baseURL },
+          },
+        ],
+      });
+    if (path === "/api/integration" && s.lost === "slow") await sleep(1500);
+    if (path === "/api/integration" && s.lost === "500") return ((res.statusCode = 500), res.end());
+    if (path === "/api/integration")
       return send({ data: [{ id: "gpt", connections: s.connections }] });
     if (req.url !== "/api/experimental/generate/text") return ((res.statusCode = 404), res.end());
     s.asked.push(JSON.parse(body));

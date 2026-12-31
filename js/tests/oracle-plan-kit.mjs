@@ -176,6 +176,7 @@ export async function rig(
     ...process.env,
     HOME: dir,
     XDG_STATE_HOME: join(dir, "state"),
+    XDG_CONFIG_HOME: join(dir, "config"),
     TMPDIR: scratch,
     PATH: `${bin}${delimiter}${process.env.PATH}`,
     ANTHROPIC_API_KEY: "must-not-leak",
