@@ -72,7 +72,7 @@ test("only a call the form can split is planned: 2 to 12 lines, none of them emp
   const line = "Find what the record says of a seat that came back after a restart of the machine.";
   const of = (n) => Array(n).fill(line).join("\n");
   const plan = (n) => ({
-    parts: Array(n).fill({ goal: 0, basis: 0, depends_on: [], directions: [] }),
+    parts: Array(n).fill({ goal: 0, basis: 0, depends_on: [], directions: [0] }),
   });
   for (const [name, over] of [
     ["one line", { text: `${line} `.repeat(6) }],
@@ -173,7 +173,7 @@ test("the command grants, attests and revokes the same files", async (t) => {
     ["allow", GRAPH],
     ["allow", "@acme/mind", "--model", "sonnet"],
   ]) {
-    typed(...args);
+    assert.notEqual(typed(...args).status, 0, `${args.join(" ")}: refused by the command`);
     assert.equal(existsSync(r.consentFile()), false, args.join(" "));
   }
 });

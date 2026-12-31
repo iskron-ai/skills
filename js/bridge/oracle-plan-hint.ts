@@ -59,11 +59,11 @@ class Fault extends Error {}
 const inside = (i: unknown, lines: number): i is number =>
   typeof i === "number" && Number.isInteger(i) && i >= 0 && i < lines;
 
-/** Indexes into a field of `lines` lines, each once. */
-function indexes(v: unknown, lines: number): number[] {
+/** Indexes into a field of `lines` lines, each once; `min` — how many there must be. */
+function indexes(v: unknown, lines: number, min = 0): number[] {
   if (!Array.isArray(v)) throw new Fault();
   const out = [...new Set(v as unknown[])];
-  if (!out.every((i) => inside(i, lines))) throw new Fault();
+  if (out.length < min || !out.every((i) => inside(i, lines))) throw new Fault();
   return out as number[];
 }
 
@@ -109,7 +109,7 @@ export function planHintOf(text: string, triple: Triple): PlanHint | null {
         goal: index(p.goal, lines.why.length),
         basis: index(p.basis, lines.provenance.length),
         depends_on: indexes(p.depends_on, lines.what.length),
-        directions: indexes(p.directions, lines.what.length),
+        directions: indexes(p.directions, lines.what.length, 1),
       };
     });
     if (!settles(parts)) return null;

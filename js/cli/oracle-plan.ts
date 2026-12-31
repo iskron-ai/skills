@@ -38,7 +38,8 @@ export function runOraclePlan(argv: string[]): void {
   if (!PLAN_HARNESSES.some((h) => h === harness)) return refuse(`${harness}: not supported`);
   const known = harness as PlanHarness;
   // Typed at a terminal, the command is the person's own word; an agent's shell runs on pipes and
-  // gives none. Withdrawing is open to anyone (#15812).
+  // gives none. The limit: a pseudo-terminal (`script`) passes for a person — the check keeps an
+  // agent's plain shell out, not a deliberate one. Withdrawing is open to anyone (#15812).
   const terminal = !!process.stdin.isTTY && !!process.stdout.isTTY;
   if ((action === "allow" || action === "attest") && !terminal)
     return refuse(`${action}: the person's consent is given at a terminal`);

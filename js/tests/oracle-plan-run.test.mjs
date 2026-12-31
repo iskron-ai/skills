@@ -37,8 +37,14 @@ test("the time a launch took is taken from the call's own time, not added to it"
   const r = await rig(t, { args: ["--timeout", "6000"], onOracle: () => true });
   r.mode("hang");
   const at = Date.now();
-  await r.ask({ idempotency_key: KEY });
+  const reply = await r.ask({ idempotency_key: KEY });
   const took = Date.now() - at;
+  assert.match(
+    JSON.stringify(reply),
+    /timeout|no answer within/,
+    "a deadline, not a network break",
+  );
+  assert.doesNotMatch(JSON.stringify(reply), /operation was aborted/);
   assert.equal(r.launches().length, 1, "the launch ran its share");
   assert.ok(took < 7000, `the whole call keeps its 6000 ms: ${took} ms`);
 });

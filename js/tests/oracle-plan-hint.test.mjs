@@ -64,6 +64,7 @@ const bad = {
   "the none mark in basis": withFirst({ basis: -1 }),
   "below the none mark": withFirst({ goal: -2 }),
   "a fractional goal": withFirst({ goal: 0.5 }),
+  "no direction": withFirst({ directions: [] }),
   "an index past what": withFirst({ directions: [3] }),
   "a negative index": withFirst({ directions: [-1] }),
   "a fraction": withFirst({ directions: [0.5] }),

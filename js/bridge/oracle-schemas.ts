@@ -127,6 +127,13 @@ export async function callUpstreamMediator(
     // The answer already came — the stream broke after it, or the call was cancelled after it:
     // the real answer wins, never not_established (#13563, #13545).
     if (!got) {
+      if (timedOut && hasLeft(controller))
+        throw new MediatorNotEstablished(
+          kind,
+          "timeout",
+          key,
+          new Error(`no answer within ${budget}ms`),
+        );
       if (!controller.signal.aborted || timedOut)
         throw notEstablishedOf(e, kind, key, hasLeft(controller)) ?? e;
       // Cancelled after it left: the gateway answers nothing (#13545), the bridge closes it.

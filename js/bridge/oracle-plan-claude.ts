@@ -7,7 +7,7 @@ const PROMPT = `You split one request to a knowledge graph. You answer nothing i
 Stdin holds one JSON object: what (the material), why (the purpose) and provenance (where it comes from), each as an array of lines, and limits.
 Every line of what is one part. Print one JSON object and nothing else, with exactly limits.parts parts in the order of the lines:
 {"parts":[{"goal":0,"basis":0,"depends_on":[],"directions":[0]}]}
-All indexes are counted from zero. goal: one integer, the line of why this part serves. basis: one integer, the line of provenance it rests on. depends_on: array of lines of what to settle before this part, never in a circle. directions: array of lines of what that say where to look for this part.`;
+All indexes are counted from zero. goal: one integer, the line of why this part serves. basis: one integer, the line of provenance it rests on. depends_on: array of lines of what to settle before this part, never in a circle. directions: array of lines of what that say where to look for this part, at least one.`;
 
 export const claudeArgv = (model: string): string[] => [
   "-p",
