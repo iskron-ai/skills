@@ -64,7 +64,7 @@ export async function callUpstreamMediator(
   args: Record<string, unknown>,
   callerId: string | number | null | undefined,
   clientKey?: unknown,
-  planHint?: () => Promise<object | null>,
+  planHint?: () => Promise<{ hint: object | null; spent: number }>,
 ): Promise<JsonRpcMessage | null> {
   const schemas = await ensureUpstreamSchemas();
   checkOracleCancellation(callerId);
@@ -73,9 +73,7 @@ export async function callUpstreamMediator(
   checkOracleCancellation(callerId);
   // Outside client_context, the key and the triple's own account (#15813); no hint — no field.
   const session = state.sessionId;
-  const planStart = Date.now();
-  const hint = (await planHint?.()) ?? null;
-  const planSpent = Date.now() - planStart;
+  const { hint, spent: planSpent } = (await planHint?.()) ?? { hint: null, spent: 0 };
   checkOracleCancellation(callerId);
   if (hint) args = { ...args, plan_hint: hint };
   if (session !== state.sessionId) {

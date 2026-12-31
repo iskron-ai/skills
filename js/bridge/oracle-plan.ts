@@ -38,6 +38,8 @@ interface Planned {
   hint: PlanHint | null;
   authDir: string;
   consent: PlanConsent | null;
+  /** What making it took, ms: a resend of the call owes it again (#15812). */
+  spent?: number;
 }
 // A call the transport sends again (a session lost, #13556) carries the plan it already has.
 const planned = new WeakMap<JsonRpcMessage, Planned>();
@@ -92,30 +94,34 @@ async function plan(
   });
 }
 
-/** The hint for the call as it leaves; null — the plain call. */
+/** The hint for the call as it leaves (null — the plain call) and the time its making took. */
 export async function planHintFor(
   msg: JsonRpcMessage,
   trigger: OracleTrigger,
   authDir: string,
   sent: Triple & { realm: string },
-): Promise<PlanHint | null> {
-  if (trigger !== "tool" || sent.what.length + sent.why.length < LONG_CALL) return null;
-  if (!planSupport(state.sessionId)) return null;
+): Promise<{ hint: PlanHint | null; spent: number }> {
+  const plain = { hint: null, spent: 0 };
+  if (trigger !== "tool" || sent.what.length + sent.why.length < LONG_CALL) return plain;
+  if (!planSupport(state.sessionId)) return plain;
   const lines = planLines(sent);
-  if (!lines) return null;
-  if (!PLAN_HARNESSES.some((h) => planAttested(authDir, h))) return null;
+  if (!lines) return plain;
+  if (!PLAN_HARNESSES.some((h) => planAttested(authDir, h))) return plain;
   let made = planned.get(msg);
   if (!made) {
+    const start = Date.now();
     made = await plan(msg, authDir, sent.realm, sent, lines).catch(() => ({
       hint: null,
       authDir,
       consent: null,
     }));
+    made.spent = Date.now() - start;
     planned.set(msg, made);
   }
-  const { hint, consent } = made;
+  const { hint, consent, spent = 0 } = made;
   // Asked again after the wait: the session and the consent may both have changed under it.
   const limits = planSupport(state.sessionId);
-  if (!hint || !consent || !limits || !planFits(hint, limits)) return null;
-  return granted(authDir, consent.realm)?.model === consent.model ? hint : null;
+  if (!hint || !consent || !limits || !planFits(hint, limits)) return { hint: null, spent };
+  const kept = granted(authDir, consent.realm)?.model === consent.model ? hint : null;
+  return { hint: kept, spent };
 }
