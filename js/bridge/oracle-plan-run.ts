@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { type Readable, type Writable } from "node:stream";
 
 import { bindScope, scoped } from "../shared/scope.ts";
+import { takeFileLock } from "../shared/seam-entrance.ts";
+import { privateDirProblem, shortSocketDir } from "../shared/standings.ts";
 
 const MAX_OUTPUT = 65_536;
 /** How often a running launch asks whether it is still allowed. */
@@ -26,8 +28,6 @@ export interface PlanLaunch {
   allowed: () => boolean;
 }
 
-// One launch per process, the machine daemon included: a second call goes on without a plan.
-let busy = false;
 const running = scoped(() => ({ stop: null as (() => void) | null }));
 /** The session ends: its launch is cut at once, so the leave does not wait out the deadline. */
 export const stopPlanner = (): void => running.stop?.();
@@ -113,16 +113,20 @@ function launch(dir: string, run: PlanLaunch): Promise<string | null> {
 /** The launch's whole output on a clean exit; null — it did not run or was cut. */
 export async function runPlanner(run: PlanLaunch): Promise<string | null> {
   // No process group to kill there, so no launch.
-  if (busy || run.ms <= 0 || run.signal.aborted || process.platform === "win32") return null;
-  busy = true;
+  if (run.ms <= 0 || run.signal.aborted || process.platform === "win32") return null;
+  // Shared across grants, HOME overrides and daemons. Never evict a live holder by age.
+  const root = shortSocketDir();
+  if (privateDirProblem(root)) return null;
+  const slot = takeFileLock(join(root, "oracle-plan.lock"), Infinity);
+  if (!slot.held) return null;
   let dir: string | null = null;
   try {
     dir = mkdtempSync(join(tmpdir(), "plan-"));
-    return await launch(dir, run);
+    return await launch(dir, { ...run, allowed: () => slot.owned() && run.allowed() });
   } catch {
     return null;
   } finally {
     if (dir) drop(dir);
-    busy = false;
+    slot.release();
   }
 }

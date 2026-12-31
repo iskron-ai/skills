@@ -49,24 +49,30 @@ test("the time a launch took is taken from the call's own time, not added to it"
   assert.ok(took < 7000, `the whole call keeps its 6000 ms: ${took} ms`);
 });
 
-test("a resend after a lost session keeps the plan's time taken from the call's time", async (t) => {
-  const r = await rig(t, {
-    args: ["--timeout", "6000"],
-    onOracle: async (res, n) => {
-      if (n > 1) return true;
-      res.statusCode = 404;
-      res.end();
-      return true;
-    },
+for (const gate of ["unchanged", "support lost", "attestation revoked"]) {
+  test(`a resend after 404 keeps the plan's time deducted: ${gate}`, async (t) => {
+    const r = await rig(t, {
+      args: ["--timeout", "6000"],
+      onOracle: async (res, n, state) => {
+        if (n > 1) return true;
+        if (gate === "support lost") state.support = null;
+        if (gate === "attestation revoked") rmSync(r.attestFile);
+        res.statusCode = 404;
+        res.end();
+        return true;
+      },
+    });
+    r.mode("hang");
+    const at = Date.now();
+    const reply = await r.ask({ idempotency_key: KEY });
+    const took = Date.now() - at;
+    assert.match(JSON.stringify(reply), /timeout|no answer within/);
+    assert.equal(r.launches().length, 1, "one launch for the call and its resend");
+    assert.equal(r.oracle.length, 2);
+    assert.equal("plan_hint" in r.oracle[1], false);
+    assert.ok(took < 7000, `the whole call keeps its 6000 ms: ${took} ms`);
   });
-  r.mode("hang");
-  const at = Date.now();
-  const reply = await r.ask({ idempotency_key: KEY });
-  const took = Date.now() - at;
-  assert.match(JSON.stringify(reply), /timeout|no answer within/);
-  assert.equal(r.launches().length, 1, "one launch for the call and its resend");
-  assert.ok(took < 7000, `the whole call keeps its 6000 ms: ${took} ms`);
-});
+}
 
 for (const kind of ["flood", "fail"])
   test(`a launch that ends in ${kind} leaves the plain call and nothing behind`, async (t) => {
@@ -118,6 +124,27 @@ test("a second call does not wait for a launch in flight: it goes plain", async 
   assert.equal(r.oracle.length, 1);
   r.cancel(first.id);
   await first;
+});
+
+test("two bridges with separate grants share one planner slot and release it on cancellation", async (t) => {
+  const a = await rig(t);
+  const b = await rig(t);
+  a.mode("hang");
+  const first = a.ask();
+  await until("launched", () => a.launches().length);
+  try {
+    const reply = await b.ask();
+    assert.equal(reply.result?.content?.[0]?.text, "answer");
+    assert.equal(b.launches().length, 0);
+    assert.equal("plan_hint" in b.oracle[0], false);
+    assert.equal(a.oracle.length, 0);
+  } finally {
+    a.cancel(first.id);
+    await first;
+  }
+  await cleaned(a);
+  await b.ask({ idempotency_key: KEY });
+  assert.ok(b.oracle[1].plan_hint);
 });
 
 test("no harness on the machine: the plain call goes", async (t) => {

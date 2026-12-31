@@ -16,8 +16,11 @@ import {
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { after, before } from "node:test";
 
 import { method, tool } from "../delivery/protocol.ts";
+import { takeFileLock } from "../shared/seam-entrance.ts";
+import { privateDirProblem, shortSocketDir } from "../shared/standings.ts";
 import { sessionId, versionDoor } from "./fake-addresses.mjs";
 import { FILE, NODE, PAT } from "./ownseat-kit.mjs";
 
@@ -26,6 +29,23 @@ export const PLAN_KEY = method("oracle-plan");
 export const SUPPORT = { versions: [1], maxBytes: 16384, maxDepth: 8 };
 export const GRAPH = "@acme/project";
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Parallel test files share a real machine slot. Serialize suites, never the bridges in a scene.
+let suiteLock;
+before(async () => {
+  const root = shortSocketDir();
+  assert.equal(privateDirProblem(root), null);
+  suiteLock = await until(
+    "planner test suite",
+    () => {
+      const claim = takeFileLock(join(root, "oracle-plan-tests.lock"), Infinity);
+      if (!claim.held && claim.fault) assert.fail(claim.fault);
+      return claim.held && claim;
+    },
+    120_000,
+  );
+});
+after(() => suiteLock?.release());
 
 export async function until(what, probe, ms = 10_000) {
   const end = Date.now() + ms;

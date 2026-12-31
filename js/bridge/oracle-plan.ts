@@ -101,13 +101,14 @@ export async function planHintFor(
   authDir: string,
   sent: Triple & { realm: string },
 ): Promise<{ hint: PlanHint | null; spent: number }> {
-  const plain = { hint: null, spent: 0 };
+  // A new session can reject the hint, but cannot refund the time already spent.
+  let made = planned.get(msg);
+  const plain = { hint: null, spent: made?.spent ?? 0 };
   if (trigger !== "tool" || sent.what.length + sent.why.length < LONG_CALL) return plain;
   if (!planSupport(state.sessionId)) return plain;
   const lines = planLines(sent);
   if (!lines) return plain;
   if (!PLAN_HARNESSES.some((h) => planAttested(authDir, h))) return plain;
-  let made = planned.get(msg);
   if (!made) {
     const start = Date.now();
     made = await plan(msg, authDir, sent.realm, sent, lines).catch(() => ({
