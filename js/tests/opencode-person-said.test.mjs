@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { Backlog } from "../bridge/backlog.ts";
+import { LISTEN } from "../delivery/words/listen.ts";
 import { teller } from "../opencode/leaddoors.ts";
 import { delay, plugin, REAL_BRIDGE, SANDBOX, until } from "./opencode-kit.mjs";
 import { setup } from "./ownseat-kit.mjs";
@@ -38,6 +39,38 @@ test("stop then human prompt then held publishes the human mark", async () => {
     send("held", { automatic: false, key: "person-returned" });
     await until(() => rec.said().includes("person-returned"), "returned hold");
     await until(() => /iskron\/person_said/.test(readFileSync(calls, "utf8")), "human mark");
+  } finally {
+    await rec.stop();
+  }
+});
+
+test("BB wake and system prompts enter the turn without a human mark", async () => {
+  const calls = join(SANDBOX, "bb.calls");
+  writeFileSync(calls, "");
+  const bridge = join(dirname(fileURLToPath(import.meta.url)), "fake-bridge.mjs");
+  const rec = await plugin(
+    { ISKRON_BRIDGE_PATH: bridge, FB_CALLS: calls, BB_THREAD_ID: "thr_test" },
+    { sessions: [{ id: "bb", location: { directory: "/work/t" } }] },
+  );
+  try {
+    await until(() => rec.tools().size > 0, "fake bridge tools");
+    await rec.call("iskron_channel", { action: "connect" }, "bb");
+    const wake = LISTEN.ru.bbAsleep("my-seat");
+    const system = "[bb system]\n\nThis thread now runs in `/work/t`.";
+    const header = "<system_instructions>\nBB\n</system_instructions>\n";
+    const marks = () => readFileSync(calls, "utf8").match(/iskron\/person_said/g)?.length ?? 0;
+    const observed = {};
+    for (const text of [wake, LISTEN.en.bbAsleep("seat.2"), header + wake, system]) {
+      const before = marks();
+      assert.equal(await rec.promptRaw("bb", text), text);
+      if (marks() !== before) observed[text] = marks() - before;
+    }
+    assert.deepEqual(observed, {});
+    for (const text of [header + "hello", wake + " Что это?", "Объясни " + system]) {
+      const before = marks();
+      await rec.promptRaw("bb", text);
+      assert.equal(marks(), before + 1);
+    }
   } finally {
     await rec.stop();
   }
