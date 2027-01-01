@@ -262,6 +262,40 @@ test("every word and call names its speaker: the doer, the second root session, 
   assert.match(talk, /ход в граф \(Помощник reader\)/);
 });
 
+test("a child's reads through the root's bridge, before its own seat, are the child's", () => {
+  const at = (s) => Date.parse(`2027-01-01T05:00:${s}Z`);
+  const session = (parentID, who, ...moves) => ({
+    parentID,
+    who,
+    messages: moves.map(([s, name, input]) => ({
+      type: "assistant",
+      time: { created: at(s) },
+      content: [{ type: "tool", name, state: { status: "completed", input } }],
+    })),
+  });
+  const code = "return await tools.iskron_case({action:'mine'})";
+  const sessions = [
+    session(null, "Делатель", ["10", "iskron_look", { node_id: "9" }]),
+    session(
+      "ses_1",
+      "Ревьюер (reviewer)",
+      ["20", "iskron_look", { node_id: "10" }],
+      ["30", "execute", { code }],
+    ),
+  ];
+  const calls = [
+    ["11", "iskron_look", { node_id: "9", realm: "r1" }],
+    ["21", "iskron_look", { node_id: "10", realm: "r1" }],
+    ["31", "iskron_case", { action: "mine" }],
+    ["32", "iskron_orient", {}],
+  ].map(([s, tool, args]) => ({ pid: 1, t: new Date(at(s)).toISOString(), tool, args }));
+  assert.deepEqual(
+    attribute(sessions, calls).calls.map((c) => c.who),
+    ["Делатель", "Ревьюер (reviewer)", "Ревьюер (reviewer)", "Делатель"],
+    "a call no session shows stays with the bridge's owner",
+  );
+});
+
 // A delta's head as LAB printed it on 2026-12-31.
 const delta = (time, why, author = "u1517") =>
   `Дельта события #43171\n  применена: 2026-12-31 22:${time}Z\n  автор: ${author}\n  основание: ${why}\n  операции (1):`;

@@ -84,6 +84,7 @@ export function turnTrouble(messages) {
 /**
  * Кто говорит и чей вызов. Мост у каждой сессии свой и поднимается с нею, поэтому хозяин моста — сессия,
  * начатая последней к его первому вызову; дальше все его вызовы её, даже если рядом уже идёт другая.
+ * До своего места дочерняя сессия ходит мостом корня, поэтому его вызов сперва ищут среди ходов сессий.
  * Сессия: { who, parentID, from?, messages }; who корня даёт прогон: «Делатель» или роль второй сессии.
  */
 export function attribute(sessions, calls) {
@@ -93,10 +94,11 @@ export function attribute(sessions, calls) {
   const [roots, helpers] = [sorted((s) => !s.parentID), sorted((s) => s.parentID)];
   const owner = new Map();
   for (const c of calls) if (!owner.has(c.pid)) owner.set(c.pid, c.satellite ? (at(helpers, c.t)?.who ?? "Помощник") : (at(roots, c.t)?.who ?? "Делатель"));
-  return {
-    events: all.flatMap((s) => sessionEvents(s.messages).map((e) => ({ ...e, who: s.who, root: !s.parentID }))),
-    calls: calls.map((c) => ({ ...c, who: owner.get(c.pid) })),
-  };
+  const events = all.flatMap((s) => sessionEvents(s.messages).map((e) => ({ ...e, who: s.who, root: !s.parentID })));
+  const tools = events.filter((e) => e.kind === "tool").sort((a, b) => a.t.localeCompare(b.t));
+  const made = (e, c) => (e.tool === c.tool ? Object.entries(e.input ?? {}).every(([k, v]) => JSON.stringify(c.args[k]) === JSON.stringify(v)) : e.tool === "execute" && String(e.input?.code).includes(`tools.${c.tool}`));
+  const maker = (c) => (c.satellite || c.service ? null : tools.findLast((e) => e.t <= c.t && made(e, c))?.who);
+  return { events, calls: calls.map((c) => ({ ...c, who: maker(c) ?? owner.get(c.pid) })) };
 }
 
 const MEDIATORS = { iskron_oracle: "Оракул", iskron_collab: "Секретарь" };
