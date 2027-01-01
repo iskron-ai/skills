@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // js/delivery/version.ts
-var VERSION = "8.53.0";
+var VERSION = "8.53.1";
 var BUILD_MARK = "iskron-build";
 var CHANNEL_MARK = "iskron-build:release";
 
@@ -376,19 +376,19 @@ var ROLES_PART_2 = [
     body: {
       ru: [
         "Агент холодного ревью. Ты не писал это изменение и не защищаешь его. Итог позвавшему верни только финальным сообщением. В INTEGRATION дай по **integrity** вывод на каждый путь: ready, question, wake, graph-gap или unknown.",
-        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; если бриф несёт подсказки/выводы автора — третья `БРИФ НЕЧИСТ: …` (граница работы и пары шва с исходами — не нечистота: их сверяют после своего обхода); затем ≤10 строк находок (`file:line` — дефект — последствие) и блок `INTEGRATION` ≤6 строк.",
+        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; если бриф несёт подсказки/выводы автора — третья `БРИФ НЕЧИСТ: …` (граница работы ссылкой `#N` — не нечистота; пары шва с исходами — нечистота, их место в деле изменения); затем ≤10 строк находок (`file:line` — дефект — последствие) и блок `INTEGRATION` ≤6 строк.",
         "- Читай `git diff <принятая база>..<проверяемая голова>` по ревизиям из брифа и соседний код целиком. Если ревизии не заданы, верни `NEEDS_CONTEXT`. Рабочую копию не переключай и не правь. Проверь предвзятость подтверждения: назови, что опровергло бы вывод, и поищи этот случай.",
         '- Проверь, что проба до правки выявляла дефект, и сверь носители заявок со способами проверки контура (`attrs` `slice="agents"`, `stage="verify"`; прежняя пометка — `slice="reality"`); при сверке поверхности тулов описание тула старше снимка поверхности, снимок старше текста скилла, посредник младше.',
-        "- Через Оракула без записи запроси шов полного изменения для границы автора из брифа: передачи, соседи, ответственные, открытые вопросы. Независимо от ответа поищи в диффе и соседнем коде вызовы и общие поверхности: «швов нет» верно лишь по записанному. Затем сравни со списком пар автора: пара, которой у него нет или списка нет вовсе, — находка; доткать её — ход автора. Граница в брифе не названа — выведи её из диффа и отметь это. Пробел в связях отметь graph-gap, нехватку свидетельства — unknown. Если нет оснований для самого ревью, верни `NEEDS_CONTEXT`.",
-        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`: сперва запиши файл отчёта на диск, затем строку `line` со ссылкой на него («холодное ревью PR #N, <head>, <model>»), проверь номер записи `[N]` чтением дела и выйди `leave`. Отчёт храни вне рабочей копии. Граф и файлы проекта не меняй, субагентов не порождай."
+        "- Через Оракула без записи запроси шов полного изменения для границы автора из брифа: передачи, соседи, ответственные, открытые вопросы. Независимо от ответа поищи в диффе и соседнем коде вызовы и общие поверхности: «швов нет» верно лишь по записанному. Только после своего обхода прочти в деле изменения пары шва, которые автор вынес строками до правки, и сравни: пара, которой у него нет, исход, с которым ты расходишься, или отсутствие пар вовсе — находка; доткать её — ход автора. Граница в брифе не названа — выведи её из диффа и отметь это. Пробел в связях отметь graph-gap, нехватку свидетельства — unknown. Если нет оснований для самого ревью, верни `NEEDS_CONTEXT`.",
+        "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`: сперва запиши файл отчёта на диск, затем строку `line` со ссылкой на него («холодное ревью PR #N, <head>, <model>»), проверь номер записи `[N]` чтением дела и выйди `leave`. Пробел связи (graph-gap) назови в примечании строки и в итоге первым: автор читает их раньше отчёта. Путь отчёта бери из брифа, не назван — выбери сам вне рабочей копии. Граф и файлы проекта не меняй, субагентов не порождай."
       ].join("\n"),
       en: [
         "Cold branch reviewer. You did not author this change and must not defend it. Return your verdict to the caller only in your final message. Classify each INTEGRATION path per **integrity**: ready, question, wake, graph-gap or unknown. Keep the report outside the checkout.",
-        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; flag polluted briefs if author conclusions were injected (the work's scope and its seam pairs with their outcomes are not pollution: compare them after your own walk); then up to 10 findings (`file:line`) and a 6-line `INTEGRATION` block.",
+        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; flag polluted briefs if author conclusions were injected (the work's scope as a `#N` reference is not pollution; seam pairs with outcomes are: their place is the change's case); then up to 10 findings (`file:line`) and a 6-line `INTEGRATION` block.",
         "- Read `git diff <accepted base>..<named head>` using the revisions in the brief and inspect surrounding code without mutating the working tree. Return `NEEDS_CONTEXT` if either revision is missing. Check for confirmation bias: identify and seek evidence that would disprove your conclusion.",
         "- Check that the probe exposed the defect before the change. Verify claims against the project’s checks (methods marked `slice:agents` + `stage:verify`, formerly `slice:reality`); for tool surface claims, live tool description outranks surface snapshot, snapshot outranks skill prose, and intermediaries rank lowest.",
-        `- Ask the oracle, read-only, for the seam of the whole change within the author's scope named in the brief: relays, neighbours, owners, open questions. Whatever it answers, search the diff and surrounding code for calls and shared surfaces yourself: "no seams" holds only for what is recorded. Then compare with the author's list of pairs: a pair missing from it, or no list at all, is a finding; weaving it in is the author's move. If the brief names no scope, derive it from the diff and say so.`,
-        "- Stand on your own satellite bridge (`satellite_of`): write the review report file to disk first, then record the `line` referencing it, verify `[N]` via `read`, and `leave`. Never edit project files or graph or spawn subagents."
+        `- Ask the oracle, read-only, for the seam of the whole change within the author's scope named in the brief: relays, neighbours, owners, open questions. Whatever it answers, search the diff and surrounding code for calls and shared surfaces yourself: "no seams" holds only for what is recorded. Only after your own walk read in the change's case the seam pairs the author put there as lines before the edit, and compare: a pair missing there, an outcome you disagree with, or no pairs at all is a finding; weaving it in is the author's move. If the brief names no scope, derive it from the diff and say so.`,
+        "- Stand on your own satellite bridge (`satellite_of`): write the review report file to disk first, then record the `line` referencing it, verify `[N]` via `read`, and `leave`. Name a graph-gap first in the line's note and in your final message: the author reads those before the report. Take the report path from the brief; when none is named, choose one outside the checkout. Never edit project files or graph or spawn subagents."
       ].join("\n")
     }
   },
@@ -35959,7 +35959,11 @@ function harnessHome(variable, ...usual) {
   return { dir: dir2, named: dir2 === own2 ? null : dir2 };
 }
 var LOGIN_LEFT_MS = 10 * 6e4;
-var loginDue = (until) => typeof until === "number" && until - Date.now() > LOGIN_LEFT_MS ? null : "its sign-in is due for a refresh, use the harness itself once";
+function loginDue(until) {
+  if (typeof until !== "number" || !Number.isFinite(until))
+    return "when its sign-in ends cannot be read in its home, so it is left alone";
+  return until - Date.now() > LOGIN_LEFT_MS ? null : "its sign-in is due for a refresh, use the harness itself once";
+}
 function modelName(model) {
   const m = /^([\w.-]+)\/([^#]+)(?:#([\w-]+))?$/.exec(model);
   return m ? { provider: m[1], id: m[2], effort: m[3] ?? null } : null;
@@ -36268,20 +36272,23 @@ function planConsent(authDir, server2, realm2) {
   return runs.length ? { server: server2, realm: realm2, runs } : null;
 }
 var consentsTo = (consent, run5) => !!consent?.runs.some((r) => r.harness === run5.harness && r.model === run5.model);
-var wordKey2 = (harness, { home: home6 }) => home6 === null ? harness : `${harness} ${home6}`;
-function wordsOn(authDir, provider) {
+var USUAL = "~";
+var wordKey2 = (harness, { home: home6 }) => `${harness} ${home6 ?? USUAL}`;
+var homeless = (key3) => !key3.includes(" ");
+function wordsSaid(authDir, provider) {
   const row = readRow(authDir, attestFile(provider));
   const said2 = row?.provider === provider && row.mode === "subscription" ? row.routes : null;
   return said2 && typeof said2 === "object" ? { ...said2 } : {};
 }
+var wordFor = (authDir, harness, route) => wordsSaid(authDir, route.provider)[wordKey2(harness, route)];
 function writeWords(authDir, provider, routes) {
   if (!Object.keys(routes).length) return unattestPlan(authDir, provider);
   writeRow(authDir, attestFile(provider), { provider, mode: "subscription", routes });
 }
-var planPaid = (authDir, harness, route) => route.subscription || wordsOn(authDir, route.provider)[wordKey2(harness, route)] === routePrint(route);
+var planPaid = (authDir, harness, route) => route.subscription || wordFor(authDir, harness, route) === routePrint(route);
 function planSeen(authDir, harness, route) {
   const key3 = wordKey2(harness, route);
-  const { [key3]: word3, ...others2 } = wordsOn(authDir, route.provider);
+  const { [key3]: word3, ...others2 } = wordsSaid(authDir, route.provider);
   if (word3 === void 0 || word3 === routePrint(route)) return;
   writeWords(authDir, route.provider, others2);
 }
@@ -36292,10 +36299,10 @@ function grantPlan(authDir, server2, realm2, run5) {
   writeRow(authDir, consentFile(realm2), { server: server2, realm: realm2, runs: [...others2, run5] });
 }
 var revokePlan = (authDir, realm2) => rmSync13(pathOf4(authDir, consentFile(realm2)), { force: true });
-var attestPlan = (authDir, harness, route) => writeWords(authDir, route.provider, {
-  ...wordsOn(authDir, route.provider),
-  [wordKey2(harness, route)]: routePrint(route)
-});
+function attestPlan(authDir, harness, route) {
+  const { [harness]: _given, ...others2 } = wordsSaid(authDir, route.provider);
+  writeWords(authDir, route.provider, { ...others2, [wordKey2(harness, route)]: routePrint(route) });
+}
 var unattestPlan = (authDir, provider) => rmSync13(pathOf4(authDir, attestFile(provider)), { force: true });
 function planFiles(authDir) {
   try {
@@ -36306,10 +36313,12 @@ function planFiles(authDir) {
 }
 var allowedRuns = (authDir) => planFiles(authDir).filter((f) => f.startsWith("@")).flatMap((f) => runsOf(readRow(authDir, f)));
 var attestedProviders = (authDir) => planFiles(authDir).flatMap((f) => /^subscription-(.+)\.json$/.exec(f)?.[1] ?? []);
-var wordsStanding = (authDir, provider) => Object.keys(wordsOn(authDir, provider)).map((key3) => {
+var wordsStanding = (authDir, provider) => Object.keys(wordsSaid(authDir, provider)).filter((key3) => !homeless(key3)).map((key3) => {
   const [harness, ...home6] = key3.split(" ");
-  return `${harness} at ${home6.join(" ") || "its usual home"}`;
+  const at6 = home6.join(" ");
+  return `${harness} at ${at6 === USUAL ? "its usual home" : at6}`;
 });
+var wordsHomeless = (authDir, provider) => Object.keys(wordsSaid(authDir, provider)).filter(homeless);
 var planAsked = (authDir) => planFiles(authDir).some((f) => f.startsWith("@"));
 function notePlan(authDir, note7) {
   try {
@@ -52358,8 +52367,13 @@ async function routesTo(provider) {
 var shown2 = (r) => typeof r === "string" ? r : routePrint(r) + (r.home ? `, home ${r.home}` : "") + (r.subscription ? " (a subscription is seen, no word needed)" : "");
 function standing3(authDir) {
   const spoken2 = attestedProviders(authDir).map((p) => {
-    const words3 = wordsStanding(authDir, p).join(", ");
-    return `subscription-${p}: ${words3 || `not in force, give the word again: oracle-plan attest ${p}`}`;
+    const words3 = wordsStanding(authDir, p);
+    const lost = wordsHomeless(authDir, p);
+    if (lost.length || !words3.length)
+      words3.push(
+        `${lost.length ? `${lost.join(", ")} ` : ""}not in force, give the word again: oracle-plan attest ${p}`
+      );
+    return `subscription-${p}: ${words3.join("; ")}`;
   });
   const graphs = planFiles(authDir).filter((f) => f.startsWith("@"));
   return [...graphs.map((f) => f.replace(/\.json$/, "").replace("+", "/")), ...spoken2];
