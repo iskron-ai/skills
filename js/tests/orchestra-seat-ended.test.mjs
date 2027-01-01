@@ -14,7 +14,7 @@ for (const mode of [
   "failure",
   "404",
   "410",
-  "empty",
+  "403",
   "malformed",
   "foreign",
   "bad-date",
@@ -37,10 +37,11 @@ for (const mode of [
     writeRuns(f.auth, f.runs);
     const requests = [];
     const server = createServer((req, res) => {
-      requests.push({ url: req.url, method: req.method, auth: req.headers.authorization });
+      const { authorization: auth, "x-nks-realm": realm } = req.headers;
+      requests.push({ url: req.url, method: req.method, auth, realm });
       if (mode === "failure") return req.socket.destroy();
-      if (mode === "404") {
-        res.writeHead(404);
+      if (mode === "404" || mode === "403") {
+        res.writeHead(Number(mode));
         return res.end("{}");
       }
       if (mode === "410") {
@@ -48,19 +49,14 @@ for (const mode of [
         return res.end(JSON.stringify({ errors: [{ rule: "standing_gone" }] }));
       }
       if (mode === "malformed") return res.end("not json");
-      const items =
-        mode === "empty"
-          ? []
-          : [
-              {
-                realm: mode === "foreign" ? "r2" : "r1",
-                standing_seq: 12,
-                holder_gen: 2,
-                ended_at:
-                  mode === "live" ? null : mode === "bad-date" ? "invalid" : "2026-11-24T00:00:00Z",
-              },
-            ];
-      res.end(JSON.stringify({ items }));
+      const ended = { live: null, "bad-date": "invalid" };
+      // Nothing but the end of a seat that is over is promised (№7424[174]).
+      const row = {
+        realm: mode === "foreign" ? "r2" : "r1",
+        standing_seq: 12,
+        ended_at: mode in ended ? ended[mode] : "2026-11-24T00:00:00Z",
+      };
+      res.end(JSON.stringify(row));
     });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
@@ -96,6 +92,6 @@ for (const mode of [
     assert.equal(requests[0].auth, "Bearer machine");
     assert.equal(requests[0].method, mode === "410" ? "POST" : "GET");
     if (mode !== "410")
-      assert.equal(requests[0].url, "/places/v1/me/standings?standing=s12&realm=r1");
+      assert.deepEqual([requests[0].url, requests[0].realm], ["/places/v1/channels/s12", "r1"]);
   });
 }

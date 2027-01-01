@@ -47,8 +47,8 @@ async function api(t, { entries, seat = null }) {
     else if (req.url.startsWith("/graph/v1/realms?"))
       out = { items: [{ short_id: 5, owner_handle: "probe", slug: "own" }] };
     else if (req.url.startsWith("/places/v1/me/orders")) out = { items: [], next_since: 0 };
-    else if (req.url.startsWith("/places/v1/me/standings"))
-      out = seat ? [{ ...seatOf(SEAT), ...seat }] : [];
+    else if (/^\/places\/v1\/channels\/s\d+$/.test(req.url))
+      [status, out] = seat ? [200, { ...seatOf(SEAT), ...seat }] : [404, {}];
     else if (/^\/places\/v1\/standings\/[^/]+\/stop$/.test(req.url)) {
       stops.push(JSON.parse(body || "{}"));
       [status, out] = [201, stopOrder(SEAT, stops.at(-1), stops.length)];

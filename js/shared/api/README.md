@@ -8,7 +8,7 @@
 
 Область `places` (`/places/v1`):
 
-- `places.ts` — места: `POST /places/v1/standings/{id}/stop` (`stopStanding`), `DELETE /places/v1/standings/{id}` (`revokeStanding` → `null`, тела нет), `PATCH /places/v1/standings/{id}` (`patchStanding`, модель места → `StandingView`), `GET /places/v1/me/standings?standing=` (`myStanding`).
+- `places.ts` — места: `POST /places/v1/standings/{id}/stop` (`stopStanding`), `DELETE /places/v1/standings/{id}` (`revokeStanding` → `null`, тела нет), `PATCH /places/v1/standings/{id}` (`patchStanding`, модель места → `StandingView`), `GET /places/v1/me/standings?status=active&standing=` (`myStanding`, только действующее место), `GET /places/v1/channels/sN` (`seatEnd`, одно место в любом статусе: читаются только время и причина конца, #15943).
 - `channel.ts` — двери канала: токен и секрет выданного адреса сокета (`channelTokenOf`, `secretOf`), адрес строки занятости (`statusUrl`, `STATUS_RE`) — читаются по хвосту `/channel/…`, какой бы корень адресу ни дал сервис; диспетчер `/places/v1/channel/mux` (`muxUrlOf`), конец сессии `POST /places/v1/channel/ws/{token}/event` (`postChannelEvent`).
 - `orders.ts` — приказы останова учётки: `GET /places/v1/me/orders?[open=true&]limit&since` (`myOrders`), `POST /places/v1/me/orders/{id}/ack` (`ackOrder` → `OrderView`).
 

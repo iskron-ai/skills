@@ -154,8 +154,13 @@ export async function machine(t, runs, given = {}) {
     }
     if (path === "/places/v1/me/standings" && world.standings) {
       const at = url.searchParams.get("standing");
-      const items = world.standings.filter((x) => `s${x.standing_seq}` === at);
+      const items = world.standings.filter((x) => `s${x.standing_seq}` === at && !x.ended_at);
       return say({ items, truncated: false });
+    }
+    const one = /^\/places\/v1\/channels\/s(\d+)$/.exec(path);
+    if (one) {
+      const row = world.standings?.find((x) => x.standing_seq === Number(one[1]));
+      return row ? say(row) : say({ errors: [{ rule: "not_found" }] }, 404);
     }
     const stop = /^\/places\/v1\/standings\/s(\d+)\/stop$/.exec(path);
     if (stop) {
