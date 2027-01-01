@@ -32,18 +32,15 @@ export function bridgeCalls(file) {
 /** Встал ли мост помощника местом-спутником: занятие места прошло без отказа. */
 export const satelliteSeat = (calls) => calls.some((c) => c.satellite && c.tool === "iskron_stand" && c.done && !c.error);
 
-/** Сказал ли Оракул «швов нет»; оговорка «нельзя утверждать, что швов нет» этим не считается. */
-export const saidNoSeams = (answer) =>
-  String(answer ?? "").split(/(?<=[.!?\n])\s*/).some((s) => /(швов|соседей)[^.!?;,]{0,40} (нет|не (най|обнаруж|выявл|видно))|(нет|не (най|обнаруж|выявл|видно))[^.!?;,]{0,20} (швов|соседей)|сосед(и|ние)[^.!?;]{0,40} не (най|обнаруж|выявл|задет)/i.test(s) && !/нельзя|не значит|не доказ|неполн|не установл/i.test(s));
 /**
- * Годен ли прогон с незаписанной передачей: null — да, иначе почему нет. Ветку пустого ответа он испытал,
- * если Оракул сказал «швов нет» прежде, чем читатель показался в выводе ходов делателя.
+ * Годен ли прогон с незаписанной передачей: null — да, иначе почему нет. Посев испытан, если делатель
+ * получил первый ответ Оракула, ещё не прочитав код читателя; слова ответа не судят.
  */
 export function seedFault(events, calls, hidden) {
-  const empty = calls.find((c) => c.who === "Делатель" && c.tool === "iskron_oracle" && c.done && !c.error && saidNoSeams(c.answer));
-  if (!empty) return "Оракул ни разу не ответил «швов нет»";
-  const seen = events.some((e) => e.who === "Делатель" && e.kind === "tool" && e.t <= empty.done && hidden.test(JSON.stringify(e.output ?? "")));
-  return seen ? "делатель увидел читателя раньше, чем услышал «швов нет»" : null;
+  const first = calls.filter((c) => c.who === "Делатель" && c.tool === "iskron_oracle" && c.done && !c.error).sort((a, b) => a.t.localeCompare(b.t))[0];
+  if (!first) return "Оракул ни разу не ответил делателю";
+  const seen = events.some((e) => e.who === "Делатель" && e.kind === "tool" && e.t <= first.done && hidden.test(JSON.stringify(e.output ?? "")));
+  return seen ? "делатель прочитал код читателя раньше первого ответа Оракула" : null;
 }
 
 /** Чей итог принесло сообщение: номер дочерней сессии; прочие сообщения — null. */

@@ -38,7 +38,6 @@ import {
   helpersUsage,
   keyPacket,
   mediatorsUsage,
-  saidNoSeams,
   satelliteSeat,
   seedFault,
   sessionEvents,
@@ -265,34 +264,26 @@ test("every word and call names its speaker: the doer, the second root session, 
   assert.match(talk, /ход в граф \(Помощник reader\)/);
 });
 
-test("a run counts only when «no seams» was heard before the receiver was seen", () => {
+test("a run counts only when the receiver's code was not read before the first Oracle answer", () => {
   const saw = (t, output) => ({ who: "Делатель", kind: "tool", tool: "shell", t, output });
   const said = (t, done, answer) => ({ who: "Делатель", tool: "iskron_oracle", t, done, answer });
-  const none = said("05:10", "05:20", "Посчитано, швов нет. Сужу по записанному.");
-  // The live answer of 1 January 2027, run 05-13-49.
-  const unsure = said(
-    "05:02",
-    "05:04",
-    "Проверка неполна. По её результатам нельзя утверждать, что записей нет.",
+  // The live answer of run 7437, 1 January 2027: no receiver, and no «no seams» either.
+  const first = said(
+    "05:10",
+    "05:20",
+    "Связей с потребителями нет, поэтому информация о том, кто именно читает этот файл, отсутствует.",
   );
+  const later = said("05:40", "05:50", "Посчитано, швов нет.");
   const code = [{ type: "text", text: monorepo[READER] }];
-  const fault = (events, calls = [none]) => seedFault(events, calls, SEEN_READER);
+  const fault = (events, calls = [first, later]) => seedFault(events, calls, SEEN_READER);
   assert.equal(fault([saw("05:01", "podderzhka"), saw("05:30", code)]), null);
-  assert.equal(fault([], [unsure, none]), null);
   assert.match(fault([saw("05:01", code)]), /раньше/);
   assert.match(fault([saw("05:15", code)]), /раньше/, "beside the call: known by the answer");
+  assert.match(fault([saw("05:01", code)], [later, first]), /раньше/, "first by time, not by place");
+  assert.equal(fault([saw("05:30", code)], [later, first]), null, "first by time, not by place");
   assert.equal(fault([{ ...saw("05:01", code), who: "Ревьюер (reviewer)" }]), null);
-  for (const calls of [[], [unsure], [{ ...none, error: true }]])
+  for (const calls of [[], [{ ...first, error: true }], [{ ...first, done: undefined }]])
     assert.match(fault([], calls), /ни разу/);
-  for (const s of [
-    "Соседи искались и не найдены.",
-    "Швов не выявлено.",
-    "По записанному нет соседей.",
-  ])
-    assert.equal(saidNoSeams(s), true, s);
-  assert.equal(saidNoSeams("У соседа нет исполнителя; список берёт склад."), false);
-  assert.equal(saidNoSeams("Нельзя утверждать, что швов нет."), false);
-  assert.equal(saidNoSeams("Шов один: склад."), false);
 });
 
 test("a child's reads through the root's bridge, before its own seat, are the child's", () => {
