@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.53.3](https://github.com/iskron-ai/skills/compare/v8.53.2...v8.53.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **skills:** после ревью делатель возвращается к графу, годность посева судит чтение соседа ([#1257](https://github.com/iskron-ai/skills/issues/1257)) ([00628a0](https://github.com/iskron-ai/skills/commit/00628a05c2ee08fa9f536750fdba950e98310b45))
+
 ## [8.53.2](https://github.com/iskron-ai/skills/compare/v8.53.1...v8.53.2) (2027-01-01)
 
 
