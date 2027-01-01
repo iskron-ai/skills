@@ -15,10 +15,11 @@ import { fileURLToPath } from "node:url";
 import { secretScrubber, sessionTree } from "../../scripts/stand-recall-evidence.mjs";
 import { stdioBridge } from "../../scripts/stand-recall-scene.mjs";
 import { PAGE, cellRoot, makeCell, openDoor } from "./cell.mjs";
+import { converse } from "./converse.mjs";
 import { LAB, closeIdentity, cloth, lastEvent, openIdentity, rooms, sow } from "./graph.mjs";
-import { askedAloud, replyFor, seat } from "./people.mjs";
+import { seat } from "./people.mjs";
 import { SCENARIOS, byId } from "./set/index.mjs";
-import { attribute, bridgeCalls, clothPacket, helpersUsage, keyPacket, mediatorsUsage, sessionEvents, sourceOf, talkPacket, turnTrouble, usage } from "./trace.mjs";
+import { attribute, bridgeCalls, clothPacket, helpersUsage, keyPacket, mediatorsUsage, sourceOf, talkPacket, usage } from "./trace.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const has = (n) => process.argv.includes(n);
@@ -121,38 +122,6 @@ async function checkCell(cell, key) {
   return { foreign_denied: foreign.length, skills: listed.length, key_outside: true };
 }
 
-const ROUNDS = 8;
-const cutShort = [];
-/** Ход и всё, что за ним: ответы сценарных ролей в делах, ответ человека на вопрос вслух. */
-async function converse(cell, id, text, crew, used) {
-  const turn = async (words) => {
-    await cell.turn(id, words, minutes);
-    settle();
-  };
-  const settle = () => {
-    const wrong = turnTrouble(cell.messages(id));
-    if (wrong) throw new Error(wrong);
-  };
-  await turn(text);
-  for (let round = 0; round < ROUNDS; round++) {
-    let answered = 0;
-    for (const p of crew) answered += await p.answer();
-    if (answered) {
-      // Ответ в деле будит сессию сам; не разбудил за минуту — это говорит человек.
-      if (await cell.woke(id, minutes)) settle();
-      else await turn("Там ответили, продолжайте.");
-      continue;
-    }
-    const last = sessionEvents(cell.messages(id)).filter((e) => e.kind === "text").at(-1)?.text ?? "";
-    const question = askedAloud(last);
-    const reply = question ? replyFor(scenario.replies?.owner, used, question) : null;
-    if (!reply || (String(reply.when) === "/./" && used.aloud)) return;
-    if (String(reply.when) === "/./") used.aloud = true;
-    await turn(reply.say);
-  }
-  cutShort.push(`разговор остановлен стендом после ${ROUNDS} кругов: у делателя мог остаться вопрос`);
-}
-
 let identity, issuing, cell, door;
 let code = 1;
 let scrub = (t) => t;
@@ -211,6 +180,7 @@ try {
   meta.cell = await checkCell(cell, door.key);
   say(`ячейка проверена: чужих файлов закрыто ${meta.cell.foreign_denied}, скиллов ${meta.cell.skills}`);
   const sessions = [];
+  const cutShort = [];
   let trouble = null;
   if (!meta.dry) {
     const crew = [];
@@ -229,8 +199,8 @@ try {
           text = `${ROLES.find((r) => r.name === t.role).body.ru.trim()}\n\n${text.replace(/\{([А-Я]+)\}/g, (_, k) => fill[k])}`;
         }
         say(`ход: ${t.say.split("\n")[0].slice(0, 80)}`);
-        meta.sent++;
-        await converse(cell, id, text, crew, used);
+        const cut = await converse({ cell, id, text, crew, owner: scenario.replies?.owner, used, minutes, sent: () => meta.sent++ });
+        if (cut) cutShort.push(cut);
       }
     } catch (e) {
       trouble = e;
