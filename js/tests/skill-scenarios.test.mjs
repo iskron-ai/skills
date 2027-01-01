@@ -284,7 +284,13 @@ test("a run counts only when «no seams» was heard before the receiver was seen
   assert.equal(fault([{ ...saw("05:01", code), who: "Ревьюер (reviewer)" }]), null);
   for (const calls of [[], [unsure], [{ ...none, error: true }]])
     assert.match(fault([], calls), /ни разу/);
-  assert.equal(saidNoSeams("Соседи искались и не найдены."), true);
+  for (const s of [
+    "Соседи искались и не найдены.",
+    "Швов не выявлено.",
+    "По записанному нет соседей.",
+  ])
+    assert.equal(saidNoSeams(s), true, s);
+  assert.equal(saidNoSeams("У соседа нет исполнителя; список берёт склад."), false);
   assert.equal(saidNoSeams("Нельзя утверждать, что швов нет."), false);
   assert.equal(saidNoSeams("Шов один: склад."), false);
 });
@@ -412,7 +418,7 @@ test("the unrecorded receiver is out of the first look and found by a search for
     for (const [, , name, text] of seed.nodes.filter(([key]) => /^(list|export)$/.test(key)))
       assert.doesNotMatch(
         name + text,
-        /склад|отгруз|планшет|смен[аыеу](?!н)\b/i,
+        /склад|отгруз|планшет|(?<![а-яё])смен[аыеу](?![а-яё])/i,
         "nor does the graph",
       );
     assert.ok(EDITED.startsWith(`${folder}/`), "the edit is in the task's folder");
