@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.53.1](https://github.com/iskron-ai/skills/compare/v8.53.0...v8.53.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **skills:** найденная передача ложится связью, пары шва — в дело, срок входа и слово о подписке названы верно ([#1251](https://github.com/iskron-ai/skills/issues/1251)) ([dcb4d51](https://github.com/iskron-ai/skills/commit/dcb4d511d84a415c3b176c9544ff93c4fd70fb79))
+
 ## [8.53.0](https://github.com/iskron-ai/skills/compare/v8.52.0...v8.53.0) (2027-01-01)
 
 
