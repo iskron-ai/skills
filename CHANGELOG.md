@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.53.2](https://github.com/iskron-ai/skills/compare/v8.53.1...v8.53.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **bridge:** конец места запуска читается точечно, а не из списка мест учётки ([#15943](https://github.com/iskron-ai/skills/issues/15943)) ([#1255](https://github.com/iskron-ai/skills/issues/1255)) ([fc75654](https://github.com/iskron-ai/skills/commit/fc756540db6b6d9ac9829c3ad419cf6364e55a0f))
+
 ## [8.53.1](https://github.com/iskron-ai/skills/compare/v8.53.0...v8.53.1) (2027-01-01)
 
 
