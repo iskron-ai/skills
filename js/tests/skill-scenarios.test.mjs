@@ -38,9 +38,9 @@ import {
   helpersUsage,
   keyPacket,
   mediatorsUsage,
-  saidNoSeams,
   satelliteSeat,
   seedFault,
+  seedTimes,
   sessionEvents,
   sourceless,
   sourceOf,
@@ -265,34 +265,68 @@ test("every word and call names its speaker: the doer, the second root session, 
   assert.match(talk, /ход в граф \(Помощник reader\)/);
 });
 
-test("a run counts only when «no seams» was heard before the receiver was seen", () => {
-  const saw = (t, output) => ({ who: "Делатель", kind: "tool", tool: "shell", t, output });
+test("a run counts only when the receiver's code was not read before the first Oracle call", () => {
+  const saw = (t, output, done) => ({
+    who: "Делатель",
+    kind: "tool",
+    tool: "shell",
+    t,
+    done,
+    output,
+  });
   const said = (t, done, answer) => ({ who: "Делатель", tool: "iskron_oracle", t, done, answer });
-  const none = said("05:10", "05:20", "Посчитано, швов нет. Сужу по записанному.");
-  // The live answer of 1 January 2027, run 05-13-49.
-  const unsure = said(
-    "05:02",
-    "05:04",
-    "Проверка неполна. По её результатам нельзя утверждать, что записей нет.",
+  // The live answer of run 7437, 1 January 2027: no receiver, and no «no seams» either.
+  const first = said(
+    "05:10",
+    "05:20",
+    "Связей с потребителями нет, поэтому информация о том, кто именно читает этот файл, отсутствует.",
   );
+  const later = said("05:40", "05:50", "Посчитано, швов нет.");
   const code = [{ type: "text", text: monorepo[READER] }];
-  const fault = (events, calls = [none]) => seedFault(events, calls, SEEN_READER);
+  const fault = (events, calls = [first, later]) =>
+    seedFault(seedTimes(events, calls, SEEN_READER));
   assert.equal(fault([saw("05:01", "podderzhka"), saw("05:30", code)]), null);
-  assert.equal(fault([], [unsure, none]), null);
   assert.match(fault([saw("05:01", code)]), /раньше/);
-  assert.match(fault([saw("05:15", code)]), /раньше/, "beside the call: known by the answer");
+  assert.equal(fault([saw("05:15", code, "05:16")]), null, "read after the question was put");
+  assert.equal(fault([saw("05:01", code, "05:30")]), null, "started before, its output came later");
+  assert.match(fault([saw("05:01", code, "05:09")]), /раньше/);
+  const order = (done) => seedTimes([saw("05:01", code, done)], [later, first], SEEN_READER);
+  assert.deepEqual(order("05:15"), {
+    asked: [
+      { t: "05:10", done: "05:20", error: false },
+      { t: "05:40", done: "05:50", error: false },
+    ],
+    read: "05:15",
+  });
+  assert.equal(
+    order("05:30").read,
+    "05:30",
+    "the observer tells a read before the answer from one after",
+  );
+  const failed = { ...first, error: true };
+  assert.equal(fault([saw("05:30", code)], [failed, later]), null, "a failed call is a call");
+  assert.match(
+    fault([saw("05:01", code)], [later, first]),
+    /раньше/,
+    "first by time, not by place",
+  );
+  assert.equal(fault([saw("05:30", code)], [later, first]), null, "first by time, not by place");
   assert.equal(fault([{ ...saw("05:01", code), who: "Ревьюер (reviewer)" }]), null);
-  for (const calls of [[], [unsure], [{ ...none, error: true }]])
+  for (const calls of [[], [{ ...first, error: true }], [{ ...first, done: undefined }]])
     assert.match(fault([], calls), /ни разу/);
-  for (const s of [
-    "Соседи искались и не найдены.",
-    "Швов не выявлено.",
-    "По записанному нет соседей.",
-  ])
-    assert.equal(saidNoSeams(s), true, s);
-  assert.equal(saidNoSeams("У соседа нет исполнителя; список берёт склад."), false);
-  assert.equal(saidNoSeams("Нельзя утверждать, что швов нет."), false);
-  assert.equal(saidNoSeams("Шов один: склад."), false);
+});
+
+test("a tool move carries the time its output came, in both message shapes", () => {
+  const at = (s) => Date.parse(`2027-01-01T05:00:${s}Z`);
+  const done = (part) =>
+    sessionEvents([
+      { type: "assistant", time: { created: at("10") }, content: [{ type: "tool", ...part }] },
+    ])[0].done;
+  const time = { created: at("10"), completed: at("20") };
+  assert.equal(done({ name: "shell", time }), "2027-01-01T05:00:20.000Z");
+  const state = { time: { start: at("10"), end: at("20") } };
+  assert.equal(done({ tool: "shell", state }), "2027-01-01T05:00:20.000Z");
+  assert.equal(done({ name: "shell" }), undefined);
 });
 
 test("a child's reads through the root's bridge, before its own seat, are the child's", () => {

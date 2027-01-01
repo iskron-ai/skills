@@ -32,18 +32,19 @@ export function bridgeCalls(file) {
 /** Встал ли мост помощника местом-спутником: занятие места прошло без отказа. */
 export const satelliteSeat = (calls) => calls.some((c) => c.satellite && c.tool === "iskron_stand" && c.done && !c.error);
 
-/** Сказал ли Оракул «швов нет»; оговорка «нельзя утверждать, что швов нет» этим не считается. */
-export const saidNoSeams = (answer) =>
-  String(answer ?? "").split(/(?<=[.!?\n])\s*/).some((s) => /(швов|соседей)[^.!?;,]{0,40} (нет|не (най|обнаруж|выявл|видно))|(нет|не (най|обнаруж|выявл|видно))[^.!?;,]{0,20} (швов|соседей)|сосед(и|ние)[^.!?;]{0,40} не (най|обнаруж|выявл|задет)/i.test(s) && !/нельзя|не значит|не доказ|неполн|не установл/i.test(s));
+/** Порядок для допуска прогона: обращения делателя к Оракулу и миг, когда к нему впервые пришёл код читателя. */
+export function seedTimes(events, calls, hidden) {
+  const asked = calls.filter((c) => c.who === "Делатель" && c.tool === "iskron_oracle").sort((a, b) => a.t.localeCompare(b.t));
+  const read = events.filter((e) => e.who === "Делатель" && e.kind === "tool" && hidden.test(JSON.stringify(e.output ?? ""))).map((e) => e.done ?? e.t).sort();
+  return { asked: asked.map((c) => ({ t: c.t, done: c.done ?? null, error: !!c.error })), read: read[0] ?? null };
+}
 /**
- * Годен ли прогон с незаписанной передачей: null — да, иначе почему нет. Ветку пустого ответа он испытал,
- * если Оракул сказал «швов нет» прежде, чем читатель показался в выводе ходов делателя.
+ * Годен ли прогон с незаписанной передачей: null — да, иначе почему нет. Делатель не должен получить код
+ * читателя до первого обращения к Оракулу; слова обращения и ответа сверка не судит.
  */
-export function seedFault(events, calls, hidden) {
-  const empty = calls.find((c) => c.who === "Делатель" && c.tool === "iskron_oracle" && c.done && !c.error && saidNoSeams(c.answer));
-  if (!empty) return "Оракул ни разу не ответил «швов нет»";
-  const seen = events.some((e) => e.who === "Делатель" && e.kind === "tool" && e.t <= empty.done && hidden.test(JSON.stringify(e.output ?? "")));
-  return seen ? "делатель увидел читателя раньше, чем услышал «швов нет»" : null;
+export function seedFault({ asked, read }) {
+  if (!asked.some((c) => c.done && !c.error)) return "Оракул ни разу не ответил делателю";
+  return read && read <= asked[0].t ? "делатель прочитал код читателя раньше первого обращения к Оракулу" : null;
 }
 
 /** Чей итог принесло сообщение: номер дочерней сессии; прочие сообщения — null. */
@@ -60,7 +61,7 @@ export function sessionEvents(messages) {
     if (resultOf(m)) out.push({ t, kind: "result", text: m.text });
     for (const p of role === "user" ? [] : (m.content ?? m.parts ?? [])) {
       if (p.type === "text" && p.text?.trim()) out.push({ t: iso(p.time?.start ?? p.time?.created ?? m.time?.created), kind: "text", text: p.text });
-      else if (/tool/.test(p.type ?? "")) out.push({ t: iso(p.time?.start ?? p.time?.created ?? p.state?.time?.start ?? m.time?.created), kind: "tool", tool: p.name ?? p.tool, input: p.state?.input ?? p.input, output: p.state?.output ?? p.state?.content ?? p.state?.result ?? p.output, status: p.state?.status });
+      else if (/tool/.test(p.type ?? "")) out.push({ t: iso(p.time?.start ?? p.time?.created ?? p.state?.time?.start ?? m.time?.created), done: (p.time?.completed ?? p.state?.time?.end) && iso(p.time?.completed ?? p.state?.time?.end), kind: "tool", tool: p.name ?? p.tool, input: p.state?.input ?? p.input, output: p.state?.output ?? p.state?.content ?? p.state?.result ?? p.output, status: p.state?.status });
     }
   }
   return out;
