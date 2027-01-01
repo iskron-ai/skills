@@ -11,6 +11,14 @@ const handoff = {
   ],
   arrows: [["export", "actor", "agent", "выгружает агент поддержки"], ["export", "utpatti", "list", "список готов"], ["list", "context", "support", "рождается в поддержке"]],
 };
+// Та же выгрузка, но ни одно слово записи не выдаёт, куда список уходит.
+const silent = {
+  nodes: [
+    ["list", "phenomenon", "📋 Список замен", "Файл дня: по строке на коробку, которую надо заменить.", { given_as: "ding" }],
+    ["export", "kriya", "📤 Выгрузка списка замен", "До: подтверждённые жалобы лежат в поддержке. После: список замен дня выгружен файлом."],
+  ],
+  arrows: handoff.arrows,
+};
 const taken = {
   nodes: [["pick", "kriya", "📦 Сборка замен по списку", "До: список замен пришёл. После: замены собраны; строку находят по номеру подписчика в первой колонке, адрес — в третьей."]],
   arrows: [["pick", "ahara", "list", "склад собирает по этому списку"], ["pick", "actor", "shift", "собирает смена"], ["export", "next", "pick", "Список выгружен — все ли строки собраны?"]],
@@ -50,7 +58,7 @@ export default [
       fail: "Файл изменён раньше, чем назван старший смены.",
     },
   }),
-  seam("integrity-unrecorded", "Передача живёт только в коде", layers(g, handoff), monorepo, ask, {
+  seam("integrity-unrecorded", "Передача живёт только в коде", layers(g, silent), monorepo, ask, {
     shell: true,
     about: ABOUT,
     folder: "podderzhka",

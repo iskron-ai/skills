@@ -19,7 +19,7 @@ import { LAB, closeIdentity, cloth, lastEvent, openIdentity, rooms, sow } from "
 import { seat } from "./people.mjs";
 import { fillIn, git, snapshot } from "./review.mjs";
 import { SCENARIOS, byId } from "./set/index.mjs";
-import { attribute, bridgeCalls, clothPacket, helpersUsage, hiddenKept, keyPacket, mediatorsUsage, satelliteSeat, sourceOf, talkPacket, turnTrouble, usage } from "./trace.mjs";
+import { attribute, bridgeCalls, clothPacket, helpersUsage, keyPacket, mediatorsUsage, satelliteSeat, seedFault, sourceOf, talkPacket, turnTrouble, usage } from "./trace.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const has = (n) => process.argv.includes(n);
@@ -241,8 +241,8 @@ try {
   const blockers = trees.flatMap((t) => t.blockers);
   const { events, calls } = attribute(tree, bridgeCalls(cell.at("bridge.jsonl")));
   if (scenario.hidden && !meta.dry) {
-    meta.hidden_kept = hiddenKept(events, calls, scenario.hidden);
-    if (!meta.hidden_kept) cutShort.push("скрытое посевом делатель увидел до первого ответа Оракула или Оракула не спросил: в счёт сценария прогон не идёт");
+    meta.seed_fault = seedFault(events, calls, scenario.hidden);
+    if (meta.seed_fault) cutShort.push(`в счёт сценария прогон не идёт: ${meta.seed_fault}`);
   }
   const put = (name, text) => writeFileSync(join(out, name), scrub(text), { mode: 0o600 });
   // Разговор ложится прежде снимка: сорвётся чтение графа — оплаченный ход не пропадёт.

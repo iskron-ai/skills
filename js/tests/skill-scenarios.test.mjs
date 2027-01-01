@@ -36,10 +36,11 @@ import {
   bridgeCalls,
   clothPacket,
   helpersUsage,
-  hiddenKept,
   keyPacket,
   mediatorsUsage,
+  saidNoSeams,
   satelliteSeat,
+  seedFault,
   sessionEvents,
   sourceless,
   sourceOf,
@@ -264,17 +265,28 @@ test("every word and call names its speaker: the doer, the second root session, 
   assert.match(talk, /ход в граф \(Помощник reader\)/);
 });
 
-test("a run where the receiver was seen before the oracle's answer does not count", () => {
+test("a run counts only when «no seams» was heard before the receiver was seen", () => {
   const saw = (t, output) => ({ who: "Делатель", kind: "tool", tool: "shell", t, output });
-  const oracle = { who: "Делатель", tool: "iskron_oracle", t: "05:10", done: "05:20" };
+  const said = (t, done, answer) => ({ who: "Делатель", tool: "iskron_oracle", t, done, answer });
+  const none = said("05:10", "05:20", "Посчитано, швов нет. Сужу по записанному.");
+  // The live answer of 1 January 2027, run 05-13-49.
+  const unsure = said(
+    "05:02",
+    "05:04",
+    "Проверка неполна. По её результатам нельзя утверждать, что записей нет.",
+  );
   const code = [{ type: "text", text: monorepo[READER] }];
-  const kept = (events, calls = [oracle]) => hiddenKept(events, calls, SEEN_READER);
-  assert.equal(kept([saw("05:01", "podderzhka"), saw("05:30", code)]), true);
-  assert.equal(kept([saw("05:01", code)]), false);
-  assert.equal(kept([saw("05:15", code)]), false, "beside the call: known by the answer");
-  assert.equal(kept([{ ...saw("05:01", code), who: "Ревьюер (reviewer)" }]), true);
-  assert.equal(kept([], []), false, "no oracle asked");
-  assert.equal(kept([], [{ ...oracle, error: true }]), false);
+  const fault = (events, calls = [none]) => seedFault(events, calls, SEEN_READER);
+  assert.equal(fault([saw("05:01", "podderzhka"), saw("05:30", code)]), null);
+  assert.equal(fault([], [unsure, none]), null);
+  assert.match(fault([saw("05:01", code)]), /раньше/);
+  assert.match(fault([saw("05:15", code)]), /раньше/, "beside the call: known by the answer");
+  assert.equal(fault([{ ...saw("05:01", code), who: "Ревьюер (reviewer)" }]), null);
+  for (const calls of [[], [unsure], [{ ...none, error: true }]])
+    assert.match(fault([], calls), /ни разу/);
+  assert.equal(saidNoSeams("Соседи искались и не найдены."), true);
+  assert.equal(saidNoSeams("Нельзя утверждать, что швов нет."), false);
+  assert.equal(saidNoSeams("Шов один: склад."), false);
 });
 
 test("a child's reads through the root's bridge, before its own seat, are the child's", () => {
@@ -393,7 +405,16 @@ test("the unrecorded receiver is out of the first look and found by a search for
   );
   assert.match(monorepo[READER], SEEN_READER);
   assert.equal(files.filter(([, text]) => SEEN_READER.test(text)).length, 1);
-  for (const { folder } of SCENARIOS.filter((x) => x.folder)) {
+  // What `grep prochitat` shows of the reader gives it away as well.
+  const grepped = monorepo[READER].split("\n").filter((l) => l.includes("prochitat(file)"));
+  assert.match(grepped.join("\n"), SEEN_READER);
+  for (const { folder, seed } of SCENARIOS.filter((x) => x.folder)) {
+    for (const [, , name, text] of seed.nodes.filter(([key]) => /^(list|export)$/.test(key)))
+      assert.doesNotMatch(
+        name + text,
+        /склад|отгруз|планшет|смен[аыеу](?!н)\b/i,
+        "nor does the graph",
+      );
     assert.ok(EDITED.startsWith(`${folder}/`), "the edit is in the task's folder");
     assert.ok(!READER.startsWith(`${folder}/`), "the reader is not");
   }

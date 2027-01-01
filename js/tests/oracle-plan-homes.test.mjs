@@ -159,10 +159,16 @@ test("a word that names no home pays for none until it is given again", async (t
     execFileSync(NODE, planArgv(r, ["status"]), { encoding: "utf8", env: r.env })
       .split("\n")
       .find((l) => l.startsWith("subscription-anthropic"));
-  assert.match(status(), /: dsh not in force, give the word again: oracle-plan attest anthropic/);
+  const again = "not in force, give the word again: oracle-plan attest anthropic";
+  assert.equal(status(), `subscription-anthropic: dsh ${again}`);
+  // Another harness's homeless word outlives a changed connection and a word given beside it.
+  const two = { dsh: "anthropic profile default", claude: "anthropic api_key default" };
+  r.attest(word({ ...two, "dsh ~": "anthropic profile https://old.example" }, "anthropic"));
+  assert.match(await outcome(r), /dsh: subscription not confirmed/);
+  assert.equal(status(), `subscription-anthropic: dsh, claude ${again}`);
   if (noTerminal()) return;
   await typed(r, "attest", "anthropic", "--harness", "dsh");
-  assert.equal(status(), "subscription-anthropic: dsh at its usual home");
+  assert.equal(status(), `subscription-anthropic: dsh at its usual home; claude ${again}`);
   assert.equal(await outcome(r), "dsh");
 });
 
