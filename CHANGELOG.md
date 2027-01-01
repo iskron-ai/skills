@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.53.0](https://github.com/iskron-ai/skills/compare/v8.52.0...v8.53.0) (2027-01-01)
+
+
+### Features
+
+* **skills:** проектирование хранит идущий ход, след сценария честен, планировщик бережёт вход и слово о подписке ([#1249](https://github.com/iskron-ai/skills/issues/1249)) ([52f78fa](https://github.com/iskron-ai/skills/commit/52f78fa8aec0d53da9270aa07fe2d94359e4d408))
+* **skills:** шаг шва до правки и стенд исследовательских сценариев навыков ([#1247](https://github.com/iskron-ai/skills/issues/1247)) ([56373e5](https://github.com/iskron-ai/skills/commit/56373e56ff81e9be8b52af0ccda44e69155c1053))
+
 ## [8.52.0](https://github.com/iskron-ai/skills/compare/v8.51.0...v8.52.0) (2026-12-31)
 
 
