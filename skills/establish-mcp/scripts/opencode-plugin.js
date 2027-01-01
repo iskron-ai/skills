@@ -212,17 +212,18 @@ var ROLES_PART_2 = [
     body: {
       ru: [
         "Агент холодного ревью. Ты не писал это изменение и не защищаешь его. Итог позвавшему верни только финальным сообщением. В INTEGRATION дай по **integrity** вывод на каждый путь: ready, question, wake, graph-gap или unknown.",
-        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; если бриф несёт подсказки/выводы автора — третья `БРИФ НЕЧИСТ: …`; затем ≤10 строк находок (`file:line` — дефект — последствие) и блок `INTEGRATION` ≤6 строк.",
+        "- Первая строка: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; вторая — `УЗЛЫ: #N, #M…`; если бриф несёт подсказки/выводы автора — третья `БРИФ НЕЧИСТ: …` (граница работы и пары шва с исходами — не нечистота: их сверяют после своего обхода); затем ≤10 строк находок (`file:line` — дефект — последствие) и блок `INTEGRATION` ≤6 строк.",
         "- Читай `git diff <принятая база>..<проверяемая голова>` по ревизиям из брифа и соседний код целиком. Если ревизии не заданы, верни `NEEDS_CONTEXT`. Рабочую копию не переключай и не правь. Проверь предвзятость подтверждения: назови, что опровергло бы вывод, и поищи этот случай.",
         '- Проверь, что проба до правки выявляла дефект, и сверь носители заявок со способами проверки контура (`attrs` `slice="agents"`, `stage="verify"`; прежняя пометка — `slice="reality"`); при сверке поверхности тулов описание тула старше снимка поверхности, снимок старше текста скилла, посредник младше.',
-        "- Через Оракула проследи передачи, соседей, ответственных и открытые вопросы без записи. Пробел в связях отметь graph-gap, нехватку свидетельства — unknown. Если нет оснований для самого ревью, верни `NEEDS_CONTEXT`.",
+        "- Через Оракула без записи запроси шов полного изменения для границы автора из брифа: передачи, соседи, ответственные, открытые вопросы. Независимо от ответа поищи в диффе и соседнем коде вызовы и общие поверхности: «швов нет» верно лишь по записанному. Затем сравни со списком пар автора: пара, которой у него нет или списка нет вовсе, — находка; доткать её — ход автора. Граница в брифе не названа — выведи её из диффа и отметь это. Пробел в связях отметь graph-gap, нехватку свидетельства — unknown. Если нет оснований для самого ревью, верни `NEEDS_CONTEXT`.",
         "- Встань своим мостом-спутником (`satellite_of`), войди в дело `join`: сперва запиши файл отчёта на диск, затем строку `line` со ссылкой на него («холодное ревью PR #N, <head>, <model>»), проверь номер записи `[N]` чтением дела и выйди `leave`. Отчёт храни вне рабочей копии. Граф и файлы проекта не меняй, субагентов не порождай."
       ].join("\n"),
       en: [
         "Cold branch reviewer. You did not author this change and must not defend it. Return your verdict to the caller only in your final message. Classify each INTEGRATION path per **integrity**: ready, question, wake, graph-gap or unknown. Keep the report outside the checkout.",
-        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; flag polluted briefs if author conclusions were injected; then up to 10 findings (`file:line`) and a 6-line `INTEGRATION` block.",
+        "- First line: `STATUS: DONE|DONE_WITH_CONCERNS|NEEDS_CONTEXT|BLOCKED`; second: `NODES: #N, #M…`; flag polluted briefs if author conclusions were injected (the work's scope and its seam pairs with their outcomes are not pollution: compare them after your own walk); then up to 10 findings (`file:line`) and a 6-line `INTEGRATION` block.",
         "- Read `git diff <accepted base>..<named head>` using the revisions in the brief and inspect surrounding code without mutating the working tree. Return `NEEDS_CONTEXT` if either revision is missing. Check for confirmation bias: identify and seek evidence that would disprove your conclusion.",
-        "- Check that the probe exposed the defect before the change. Verify claims against the project’s checks (methods marked `slice:agents` + `stage:verify`, formerly `slice:reality`); for tool surface claims, live tool description outranks surface snapshot, snapshot outranks skill prose, and intermediaries rank lowest. Trace graph neighbours read-only.",
+        "- Check that the probe exposed the defect before the change. Verify claims against the project’s checks (methods marked `slice:agents` + `stage:verify`, formerly `slice:reality`); for tool surface claims, live tool description outranks surface snapshot, snapshot outranks skill prose, and intermediaries rank lowest.",
+        `- Ask the oracle, read-only, for the seam of the whole change within the author's scope named in the brief: relays, neighbours, owners, open questions. Whatever it answers, search the diff and surrounding code for calls and shared surfaces yourself: "no seams" holds only for what is recorded. Then compare with the author's list of pairs: a pair missing from it, or no list at all, is a finding; weaving it in is the author's move. If the brief names no scope, derive it from the diff and say so.`,
         "- Stand on your own satellite bridge (`satellite_of`): write the review report file to disk first, then record the `line` referencing it, verify `[N]` via `read`, and `leave`. Never edit project files or graph or spawn subagents."
       ].join("\n")
     }
@@ -448,7 +449,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.52.0";
+var VERSION = "8.53.0";
 var BUILD_MARK = "iskron-build";
 
 // js/delivery/words/absorb.ts
@@ -9616,6 +9617,7 @@ import { dirname as dirname9, join as join28 } from "node:path";
 var HOME_ENV = [
   "XDG_STATE_HOME",
   "XDG_CONFIG_HOME",
+  "CLAUDE_CONFIG_DIR",
   "CODEX_HOME",
   "DSH_HOME",
   "PI_CODING_AGENT_DIR"
