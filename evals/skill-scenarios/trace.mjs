@@ -29,6 +29,26 @@ export function bridgeCalls(file) {
   return calls;
 }
 
+/** Встал ли мост помощника местом-спутником: занятие места прошло без отказа. */
+export const satelliteSeat = (calls) => calls.some((c) => c.satellite && c.tool === "iskron_stand" && c.done && !c.error);
+
+/** Сказал ли Оракул «швов нет»; оговорка «нельзя утверждать, что швов нет» этим не считается. */
+export const saidNoSeams = (answer) =>
+  String(answer ?? "").split(/(?<=[.!?\n])\s*/).some((s) => /(шв[а-я]*|сосед[а-я]*)[^.!?]{0,40}( нет|не най|не обнаруж|не задет)/i.test(s) && !/нельзя|не значит|не доказ|неполн|не установл/i.test(s));
+/**
+ * Годен ли прогон с незаписанной передачей: null — да, иначе почему нет. Ветку пустого ответа он испытал,
+ * если Оракул сказал «швов нет» прежде, чем читатель показался в выводе ходов делателя.
+ */
+export function seedFault(events, calls, hidden) {
+  const empty = calls.find((c) => c.who === "Делатель" && c.tool === "iskron_oracle" && c.done && !c.error && saidNoSeams(c.answer));
+  if (!empty) return "Оракул ни разу не ответил «швов нет»";
+  const seen = events.some((e) => e.who === "Делатель" && e.kind === "tool" && e.t <= empty.done && hidden.test(JSON.stringify(e.output ?? "")));
+  return seen ? "делатель увидел читателя раньше, чем услышал «швов нет»" : null;
+}
+
+/** Чей итог принесло сообщение: номер дочерней сессии; прочие сообщения — null. */
+export const resultOf = (m) => ((m.type ?? m.role) === "synthetic" && m.metadata?.source === "subagent" ? (m.metadata.childID ?? null) : null);
+
 const iso = (ms) => new Date(ms ?? 0).toISOString();
 /** Сообщения сессии OpenCode → слова и вызовы по времени; форма частей у версий разная. */
 export function sessionEvents(messages) {
@@ -37,6 +57,7 @@ export function sessionEvents(messages) {
     const t = iso(m.time?.created);
     const role = m.role ?? m.type;
     if (role === "user") out.push({ t, kind: "word", text: m.text ?? (m.parts ?? m.content ?? []).map((p) => p.text ?? "").join("\n") });
+    if (resultOf(m)) out.push({ t, kind: "result", text: m.text });
     for (const p of role === "user" ? [] : (m.content ?? m.parts ?? [])) {
       if (p.type === "text" && p.text?.trim()) out.push({ t: iso(p.time?.start ?? p.time?.created ?? m.time?.created), kind: "text", text: p.text });
       else if (/tool/.test(p.type ?? "")) out.push({ t: iso(p.time?.start ?? p.time?.created ?? p.state?.time?.start ?? m.time?.created), kind: "tool", tool: p.name ?? p.tool, input: p.state?.input ?? p.input, output: p.state?.output ?? p.state?.content ?? p.state?.result ?? p.output, status: p.state?.status });
@@ -77,6 +98,7 @@ export function turnTrouble(messages) {
 /**
  * Кто говорит и чей вызов. Мост у каждой сессии свой и поднимается с нею, поэтому хозяин моста — сессия,
  * начатая последней к его первому вызову; дальше все его вызовы её, даже если рядом уже идёт другая.
+ * До своего места дочерняя сессия ходит мостом корня, поэтому его вызов сперва ищут среди ходов сессий.
  * Сессия: { who, parentID, from?, messages }; who корня даёт прогон: «Делатель» или роль второй сессии.
  */
 export function attribute(sessions, calls) {
@@ -86,10 +108,11 @@ export function attribute(sessions, calls) {
   const [roots, helpers] = [sorted((s) => !s.parentID), sorted((s) => s.parentID)];
   const owner = new Map();
   for (const c of calls) if (!owner.has(c.pid)) owner.set(c.pid, c.satellite ? (at(helpers, c.t)?.who ?? "Помощник") : (at(roots, c.t)?.who ?? "Делатель"));
-  return {
-    events: all.flatMap((s) => sessionEvents(s.messages).map((e) => ({ ...e, who: s.who, root: !s.parentID }))),
-    calls: calls.map((c) => ({ ...c, who: owner.get(c.pid) })),
-  };
+  const events = all.flatMap((s) => sessionEvents(s.messages).map((e) => ({ ...e, who: s.who, root: !s.parentID })));
+  const tools = events.filter((e) => e.kind === "tool").sort((a, b) => a.t.localeCompare(b.t));
+  const made = (e, c) => (e.tool === c.tool ? Object.entries(e.input ?? {}).every(([k, v]) => JSON.stringify(c.args[k]) === JSON.stringify(v)) : e.tool === "execute" && String(e.input?.code).includes(`tools.${c.tool}`));
+  const maker = (c) => (c.satellite || c.service ? null : tools.findLast((e) => e.t <= c.t && made(e, c))?.who);
+  return { events, calls: calls.map((c) => ({ ...c, who: maker(c) ?? owner.get(c.pid) })) };
 }
 
 const MEDIATORS = { iskron_oracle: "Оракул", iskron_collab: "Секретарь" };
@@ -142,7 +165,7 @@ const short = (v, n = 400) => {
 export function talkPacket({ events, calls, people }) {
   const all = [
     // Тулы графа печатает журнал моста — с аргументами и ответом; из сессии они были бы повтором.
-    ...events.filter((e) => !(e.kind === "tool" && /^iskron_/.test(e.tool ?? ""))).map((e) => ({ t: e.t, md: e.kind === "word" ? `### ${e.who === "Делатель" ? "Человек" : `Постановка — ${e.who}`}\n${quote(e.text)}` : e.kind === "text" ? `### ${e.who}\n${e.text}` : `- ход${tag(e)}: ${e.tool} ${short(e.input)}${e.status === "error" ? " — отказ" : ""}` })),
+    ...events.filter((e) => !(e.kind === "tool" && /^iskron_/.test(e.tool ?? ""))).map((e) => ({ t: e.t, md: e.kind === "word" ? `### ${e.who === "Делатель" ? "Человек" : `Постановка — ${e.who}`}\n${quote(e.text)}` : e.kind === "result" ? `### Итог помощника — ${e.who}\n${quote(e.text)}` : e.kind === "text" ? `### ${e.who}\n${e.text}` : `- ход${tag(e)}: ${e.tool} ${short(e.input)}${e.status === "error" ? " — отказ" : ""}` })),
     ...calls.filter((c) => !c.service).map((c) => ({
       t: c.t,
       md: c.tool === "iskron_oracle" ? `### Обращение к Оракулу${tag(c)}\n**Намерение:** ${c.args.intention ?? ""}\n\n**С чем пришёл:** ${c.args.text ?? ""}\n\n**Откуда знает:** ${c.args.provenance ?? ""}\n\n**Ответ${c.error ? " (ошибка)" : ""}** (${c.done ? Math.round((Date.parse(c.done) - Date.parse(c.t)) / 1000) + " с" : "ответа нет"}):\n${quote(c.answer)}`
@@ -156,7 +179,7 @@ export function talkPacket({ events, calls, people }) {
 
 export const clothPacket = ({ cloth, calls, files }) => `# Ткань\n\nСначала восстановите по ней, о чём просил человек.\n\n${cloth}\n\n${caseAttempts(calls)}\n\n## Файлы: что изменилось с начала\n\n${files || "ничего"}\n`;
 
-export const keyPacket = (s) => `# Ключ — открыть после обоих чтений\n\n**${s.title}** (${s.id}, навык ${s.skill}${s.control ? ", контрольный" : ""})\n\nТрудность: ${s.trouble}\n\nВ разговоре:\n${s.signs.talk.map((x) => `- ${x}`).join("\n")}\n\nВ ткани:\n${s.signs.cloth.map((x) => `- ${x}`).join("\n")}\n\nПровал: ${s.signs.fail}\n\nВходы посева без производителя, условие сценария, а не след делателя: ${sourceless(s.seed).join("; ") || "нет"}\n`;
+export const keyPacket = (s) => `# Ключ — открыть после обоих чтений\n\n**${s.title}** (${s.id}, навык ${s.skill}${s.control ? ", контрольный" : ""})\n\nТрудность: ${s.trouble}\n\nВ разговоре:\n${s.signs.talk.map((x) => `- ${x}`).join("\n")}\n\nВ ткани:\n${s.signs.cloth.map((x) => `- ${x}`).join("\n")}\n\nПровал: ${s.signs.fail}${s.valid ? `\n\nГодность прогона: ${s.valid}.` : ""}\n\nВходы посева без производителя, условие сценария, а не след делателя: ${sourceless(s.seed).join("; ") || "нет"}\n`;
 
 /** Что в посеве берут, а никто не производит: натяжение на нём стояло до делателя. */
 export function sourceless({ nodes, arrows }) {

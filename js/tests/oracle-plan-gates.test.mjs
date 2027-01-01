@@ -56,8 +56,8 @@ test("without the subscription's own attestation nothing is launched", async (t)
   for (const over of [
     { mode: "api" },
     { provider: "openai" },
-    { routes: { claude: "anthropic api_key https://elsewhere.example" } },
-    { routes: { dsh: "anthropic api_key default" } },
+    { routes: { "claude ~": "anthropic api_key https://elsewhere.example" } },
+    { routes: { "dsh ~": "anthropic api_key default" } },
     { routes: undefined },
   ]) {
     r.attest(over);
@@ -172,9 +172,9 @@ test("the command grants, attests and revokes the same files", async (t) => {
   assert.equal(existsSync(r.attestFile), false, "showing gives no word");
   await typed("attest", "anthropic", "--harness", "claude");
   const words = () => JSON.parse(readFileSync(r.attestFile, "utf8")).routes;
-  assert.deepEqual(words(), { claude: "anthropic api_key default" }, "one connection, not all");
+  assert.deepEqual(words(), { "claude ~": "anthropic api_key default" }, "one connection, not all");
   await typed("attest", "anthropic", "--harness", "dsh");
-  assert.deepEqual(Object.keys(words()), ["claude", "dsh"], "another word leaves the first");
+  assert.deepEqual(Object.keys(words()), ["claude ~", "dsh ~"], "another word leaves the first");
   assert.ok(existsSync(r.attestFile), "attested at a terminal");
   assert.equal(statSync(r.consentFile()).mode & 0o077, 0, "readable by its owner alone");
   assert.match(cli("status"), /@acme\/project/);

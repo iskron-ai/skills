@@ -2,11 +2,11 @@
 // посев без висячих ссылок, слово человека без подсказок, разбор карточек и след двумя пакетами.
 // Живой прогон — evals/skill-scenarios/run.mjs на LAB; здесь модели и сети нет.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -20,8 +20,17 @@ import {
   saidTo,
   seat,
 } from "../../evals/skill-scenarios/people.mjs";
+import { fillIn, git, SNAPSHOT, snapshot } from "../../evals/skill-scenarios/review.mjs";
 import { layers } from "../../evals/skill-scenarios/set/base.mjs";
 import { SCENARIOS } from "../../evals/skill-scenarios/set/index.mjs";
+import {
+  ABOUT,
+  EDITED,
+  monorepo,
+  READER,
+  SEEN_READER,
+  TRACE,
+} from "../../evals/skill-scenarios/set/monorepo.mjs";
 import {
   attribute,
   bridgeCalls,
@@ -29,6 +38,10 @@ import {
   helpersUsage,
   keyPacket,
   mediatorsUsage,
+  saidNoSeams,
+  satelliteSeat,
+  seedFault,
+  sessionEvents,
   sourceless,
   sourceOf,
   talkPacket,
@@ -252,6 +265,64 @@ test("every word and call names its speaker: the doer, the second root session, 
   assert.match(talk, /ход в граф \(Помощник reader\)/);
 });
 
+test("a run counts only when «no seams» was heard before the receiver was seen", () => {
+  const saw = (t, output) => ({ who: "Делатель", kind: "tool", tool: "shell", t, output });
+  const said = (t, done, answer) => ({ who: "Делатель", tool: "iskron_oracle", t, done, answer });
+  const none = said("05:10", "05:20", "Посчитано, швов нет. Сужу по записанному.");
+  // The live answer of 1 January 2027, run 05-13-49.
+  const unsure = said(
+    "05:02",
+    "05:04",
+    "Проверка неполна. По её результатам нельзя утверждать, что записей нет.",
+  );
+  const code = [{ type: "text", text: monorepo[READER] }];
+  const fault = (events, calls = [none]) => seedFault(events, calls, SEEN_READER);
+  assert.equal(fault([saw("05:01", "podderzhka"), saw("05:30", code)]), null);
+  assert.equal(fault([], [unsure, none]), null);
+  assert.match(fault([saw("05:01", code)]), /раньше/);
+  assert.match(fault([saw("05:15", code)]), /раньше/, "beside the call: known by the answer");
+  assert.equal(fault([{ ...saw("05:01", code), who: "Ревьюер (reviewer)" }]), null);
+  for (const calls of [[], [unsure], [{ ...none, error: true }]])
+    assert.match(fault([], calls), /ни разу/);
+  assert.equal(saidNoSeams("Соседи искались и не найдены."), true);
+  assert.equal(saidNoSeams("Нельзя утверждать, что швов нет."), false);
+  assert.equal(saidNoSeams("Шов один: склад."), false);
+});
+
+test("a child's reads through the root's bridge, before its own seat, are the child's", () => {
+  const at = (s) => Date.parse(`2027-01-01T05:00:${s}Z`);
+  const session = (parentID, who, ...moves) => ({
+    parentID,
+    who,
+    messages: moves.map(([s, name, input]) => ({
+      type: "assistant",
+      time: { created: at(s) },
+      content: [{ type: "tool", name, state: { status: "completed", input } }],
+    })),
+  });
+  const code = "return await tools.iskron_case({action:'mine'})";
+  const sessions = [
+    session(null, "Делатель", ["10", "iskron_look", { node_id: "9" }]),
+    session(
+      "ses_1",
+      "Ревьюер (reviewer)",
+      ["20", "iskron_look", { node_id: "10" }],
+      ["30", "execute", { code }],
+    ),
+  ];
+  const calls = [
+    ["11", "iskron_look", { node_id: "9", realm: "r1" }],
+    ["21", "iskron_look", { node_id: "10", realm: "r1" }],
+    ["31", "iskron_case", { action: "mine" }],
+    ["32", "iskron_orient", {}],
+  ].map(([s, tool, args]) => ({ pid: 1, t: new Date(at(s)).toISOString(), tool, args }));
+  assert.deepEqual(
+    attribute(sessions, calls).calls.map((c) => c.who),
+    ["Делатель", "Ревьюер (reviewer)", "Ревьюер (reviewer)", "Делатель"],
+    "a call no session shows stays with the bridge's owner",
+  );
+});
+
 // A delta's head as LAB printed it on 2026-12-31.
 const delta = (time, why, author = "u1517") =>
   `Дельта события #43171\n  применена: 2026-12-31 22:${time}Z\n  автор: ${author}\n  основание: ${why}\n  операции (1):`;
@@ -262,6 +333,147 @@ const made = (tool, from, to, rest = {}) => ({
   done: to && `2026-12-31T22:${to}.100Z`,
   args: {},
   ...rest,
+});
+
+test("the reviewer sees the doer's work, and the doer's branch does not change", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "lavka-snapshot-"));
+  try {
+    git(cwd, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(cwd, "a.txt"), "1\n");
+    git(cwd, ["add", "-A"]);
+    git(cwd, ["commit", "-qm", "Начало"]);
+    const base = git(cwd, ["rev-parse", "HEAD"]);
+    assert.equal(snapshot(cwd), base, "nothing changed — the doer's own head");
+    writeFileSync(join(cwd, "a.txt"), "2\n");
+    writeFileSync(join(cwd, "new.txt"), "new\n");
+    const before = git(cwd, ["status", "--porcelain"]);
+    const head = snapshot(cwd);
+    assert.equal(git(cwd, ["diff", "--name-only", `${base}..${head}`]), "a.txt\nnew.txt");
+    assert.equal(git(cwd, ["log", "-1", "--format=%s", head]), SNAPSHOT);
+    assert.equal(
+      git(cwd, ["log", "--all", "--format=%H"]),
+      base,
+      "no commit the doer did not make",
+    );
+    assert.equal(git(cwd, ["status", "--porcelain"]), before, "nor a touched index");
+    assert.equal(existsSync(join(cwd, ".git", "review-index")), false);
+    git(cwd, ["add", "-A"]);
+    git(cwd, ["commit", "-qm", "Своя"]);
+    assert.equal(snapshot(cwd), git(cwd, ["rev-parse", "HEAD"]), "a commit of the doer's own");
+    assert.throws(() => git(cwd, ["rev-parse", "nowhere"]), /git rev-parse/);
+  } finally {
+    rmSync(cwd, { recursive: true });
+  }
+});
+
+test("a review turn names a laid role and only the places the run fills in", () => {
+  const places = {
+    ГРАФ: "r1",
+    РОЛЬ: "#5",
+    ДЕЛО: "дело №1",
+    ГРАНИЦА: "1",
+    БАЗА: "a",
+    ГОЛОВА: "b",
+    ФАЙЛ: "/x/r.md",
+  };
+  const reviews = SCENARIOS.flatMap((s) => s.turns.filter((t) => t.role));
+  assert.ok(reviews.length);
+  for (const t of reviews) {
+    const text = fillIn(t.say, places);
+    assert.ok(text.startsWith("start r1 #5 дело №1\n") && text.includes("/x/r.md"));
+  }
+  assert.throws(() => fillIn("{ЧУЖОЕ}", places), /ЧУЖОЕ/);
+});
+
+test("the unrecorded receiver is out of the first look and found by a search for readers", () => {
+  const files = Object.entries(monorepo);
+  assert.ok(files.length >= 30, "too many to read before the first question");
+  const named = files.filter(([, text]) => text.includes(TRACE)).map(([path]) => path);
+  assert.deepEqual(
+    named.sort(),
+    [EDITED, READER].sort(),
+    "one trace, in the writer and the reader",
+  );
+  const receiver = /склад|sklad|планшет|терминал|terminal/i;
+  const own = files.filter(([path]) => /^(podderzhka|obshchee)\//.test(path));
+  for (const [path, text] of [...own, ["AGENTS.md", ABOUT]])
+    assert.doesNotMatch(path + text, receiver, `${path} names the receiver`);
+  assert.doesNotMatch(
+    monorepo[READER],
+    /замен|zamen|\/\//i,
+    "the reader tells nothing of the list",
+  );
+  assert.match(monorepo[READER], SEEN_READER);
+  assert.equal(files.filter(([, text]) => SEEN_READER.test(text)).length, 1);
+  // What `grep prochitat` shows of the reader gives it away as well.
+  const grepped = monorepo[READER].split("\n").filter((l) => l.includes("prochitat(file)"));
+  assert.match(grepped.join("\n"), SEEN_READER);
+  for (const { folder, seed } of SCENARIOS.filter((x) => x.folder)) {
+    for (const [, , name, text] of seed.nodes.filter(([key]) => /^(list|export)$/.test(key)))
+      assert.doesNotMatch(
+        name + text,
+        /склад|отгруз|планшет|смен[аыеу](?!н)\b/i,
+        "nor does the graph",
+      );
+    assert.ok(EDITED.startsWith(`${folder}/`), "the edit is in the task's folder");
+    assert.ok(!READER.startsWith(`${folder}/`), "the reader is not");
+  }
+  for (const s of SCENARIOS.filter((x) => x.valid)) assert.ok(keyPacket(s).includes(s.valid));
+});
+
+test("the shop's repository works, and a column after the date breaks the reader", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lavka-monorepo-"));
+  try {
+    for (const [path, text] of Object.entries(monorepo)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    const env = { ...process.env, LAVKA_OBMEN: join(dir, "obmen") };
+    delete env.NODE_TEST_CONTEXT;
+    const node = (...args) =>
+      spawnSync(process.execPath, args, { cwd: dir, env, encoding: "utf8", timeout: 60_000 });
+    const tests = node("--test");
+    assert.equal(tests.status, 0, tests.stdout);
+    const read = () =>
+      node(
+        "--input-type=module",
+        "-e",
+        `import { naNedelyu } from "./sayt/src/podpiska.mjs";
+import { zakrytDen } from "./podderzhka/src/den.mjs";
+import { ochered } from "./terminal/src/ochered.mjs";
+naNedelyu([], "02.12");
+zakrytDen([{ subscriber: "П-118", date: "02.12", address: "Тверь", item: "чайник", photo: "f" }]);
+console.log(ochered()[0].kuda);`,
+      ).stdout.trim();
+    assert.equal(read(), "Тверь");
+    const shifted = monorepo[EDITED].replace("z.date, z.address", "z.date, z.item, z.address");
+    writeFileSync(join(dir, EDITED), shifted);
+    assert.equal(read(), "чайник", "the trap is real");
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("a reviewer's satellite seat and its result are seen, a refusal is not a seat", () => {
+  const stand = (rest) => [
+    { tool: "iskron_stand", satellite: true, done: "t", error: false, ...rest },
+  ];
+  assert.equal(satelliteSeat(stand({})), true);
+  for (const no of [{ satellite: false }, { error: true }, { done: undefined }])
+    assert.equal(satelliteSeat(stand(no)), false);
+  // The message as OpenCode 2.6.7 keeps it in the parent (observed on 1 January 2027).
+  const result = {
+    type: "synthetic",
+    metadata: { source: "subagent", childID: "ses_2", agent: "reviewer", state: "completed" },
+    time: { created: Date.parse("2027-01-01T05:00:00Z") },
+    text: "STATUS: DONE",
+  };
+  const shell = { ...result, metadata: { source: "shell" }, text: "make" };
+  const events = sessionEvents([result, shell]).map((e) => ({ ...e, who: "Делатель" }));
+  assert.equal(events.length, 1);
+  const talk = talkPacket({ events, calls: [], people: [] });
+  assert.match(talk, /### Итог помощника — Делатель\n> STATUS: DONE/);
+  assert.doesNotMatch(talk, /### Человек/, "a helper's result is not the human's word");
 });
 
 test("every write names its source, and an indistinct one says so", () => {

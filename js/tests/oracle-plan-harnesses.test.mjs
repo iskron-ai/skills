@@ -122,7 +122,7 @@ test("dsh: an overlay leaves no row but the turn's own, whatever the person adde
   const r = await machine(t, [DSH]);
   await plain(r, /dsh: subscription not confirmed/);
   assert.equal(r.launches().length, 0, "no word — no model is asked");
-  r.attest({ routes: { dsh: "anthropic profile https://gate.example" } });
+  r.attest({ routes: { "dsh ~": "anthropic profile https://gate.example" } });
   await plannedBy(r, "dsh");
   const [run] = r.launches();
   isolated(r, run);
@@ -177,7 +177,10 @@ test("a key is no subscription by itself, and the word holds for the connection 
   oc.connections = [{ type: "credential", method: "key" }];
   await plain(r, /opencode: subscription not confirmed/);
   assert.equal(oc.asked.length, 1, "no model is asked");
-  const word = { provider: "openai", routes: { opencode: "openai key https://chatgpt.example" } };
+  const word = {
+    provider: "openai",
+    routes: { "opencode ~": "openai key https://chatgpt.example" },
+  };
   r.attest(word, "openai");
   await plannedBy(r, "opencode");
   oc.baseURL = "https://api.openai.example";
@@ -223,7 +226,10 @@ test("the word is tied to the address the harness really uses", async (t) => {
   const r = await machine(t, [{ harness: "dsh", model: "deepseek/v4" }]);
   const dump = (config) => `- id: llm-deepseek\n  name: x\n${config}- id: agent-loop\n  name: y\n`;
   const word = (endpoint) =>
-    r.attest({ provider: "deepseek", routes: { dsh: `deepseek profile ${endpoint}` } }, "deepseek");
+    r.attest(
+      { provider: "deepseek", routes: { "dsh ~": `deepseek profile ${endpoint}` } },
+      "deepseek",
+    );
   word("default");
   r.mode("ok", { dump: dump("") });
   await plannedBy(r, "dsh");
@@ -241,7 +247,7 @@ test("the word is tied to the address the harness really uses", async (t) => {
   mkdirSync(join(p.dir, ".pi", "agent"), { recursive: true });
   const mine = (endpoint) =>
     p.attest(
-      { provider: "openai-codex", routes: { pi: `openai-codex api_key ${endpoint}` } },
+      { provider: "openai-codex", routes: { "pi ~": `openai-codex api_key ${endpoint}` } },
       "openai-codex",
     );
   mine("default");
@@ -270,7 +276,7 @@ for (const lost of ["500", "slow"])
     const oc = await fakeOpencode(t, r, PLAN);
     oc.connections = [{ type: "credential", method: "key" }];
     r.attest(
-      { provider: "openai", routes: { opencode: "openai key https://chatgpt.example" } },
+      { provider: "openai", routes: { "opencode ~": "openai key https://chatgpt.example" } },
       "openai",
     );
     oc.lost = lost;
@@ -284,7 +290,7 @@ test("OpenCode raising its configuration anew is passed over and costs the perso
   const oc = await fakeOpencode(t, r, PLAN);
   oc.connections = [{ type: "credential", method: "key" }];
   r.attest(
-    { provider: "openai", routes: { opencode: "openai key https://chatgpt.example" } },
+    { provider: "openai", routes: { "opencode ~": "openai key https://chatgpt.example" } },
     "openai",
   );
   oc.cold = true;
