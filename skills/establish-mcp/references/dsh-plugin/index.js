@@ -443,7 +443,7 @@ var SPAWNED_FOR = {
 };
 
 // js/delivery/version.ts
-var VERSION = "8.53.1";
+var VERSION = "8.53.2";
 
 // js/delivery/words/absorb.ts
 var ABSORB = {
