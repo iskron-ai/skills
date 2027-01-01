@@ -279,7 +279,11 @@ test("a run counts only when the receiver's code was not read before the first O
   assert.equal(fault([saw("05:01", "podderzhka"), saw("05:30", code)]), null);
   assert.match(fault([saw("05:01", code)]), /раньше/);
   assert.match(fault([saw("05:15", code)]), /раньше/, "beside the call: known by the answer");
-  assert.match(fault([saw("05:01", code)], [later, first]), /раньше/, "first by time, not by place");
+  assert.match(
+    fault([saw("05:01", code)], [later, first]),
+    /раньше/,
+    "first by time, not by place",
+  );
   assert.equal(fault([saw("05:30", code)], [later, first]), null, "first by time, not by place");
   assert.equal(fault([{ ...saw("05:01", code), who: "Ревьюер (reviewer)" }]), null);
   for (const calls of [[], [{ ...first, error: true }], [{ ...first, done: undefined }]])
