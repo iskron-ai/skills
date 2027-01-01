@@ -28,6 +28,7 @@ import {
   EDITED,
   monorepo,
   READER,
+  SEEN_READER,
   TRACE,
 } from "../../evals/skill-scenarios/set/monorepo.mjs";
 import {
@@ -35,6 +36,7 @@ import {
   bridgeCalls,
   clothPacket,
   helpersUsage,
+  hiddenKept,
   keyPacket,
   mediatorsUsage,
   satelliteSeat,
@@ -262,6 +264,19 @@ test("every word and call names its speaker: the doer, the second root session, 
   assert.match(talk, /ход в граф \(Помощник reader\)/);
 });
 
+test("a run where the receiver was seen before the oracle's answer does not count", () => {
+  const saw = (t, output) => ({ who: "Делатель", kind: "tool", tool: "shell", t, output });
+  const oracle = { who: "Делатель", tool: "iskron_oracle", t: "05:10", done: "05:20" };
+  const code = [{ type: "text", text: monorepo[READER] }];
+  const kept = (events, calls = [oracle]) => hiddenKept(events, calls, SEEN_READER);
+  assert.equal(kept([saw("05:01", "podderzhka"), saw("05:30", code)]), true);
+  assert.equal(kept([saw("05:01", code)]), false);
+  assert.equal(kept([saw("05:15", code)]), false, "beside the call: known by the answer");
+  assert.equal(kept([{ ...saw("05:01", code), who: "Ревьюер (reviewer)" }]), true);
+  assert.equal(kept([], []), false, "no oracle asked");
+  assert.equal(kept([], [{ ...oracle, error: true }]), false);
+});
+
 test("a child's reads through the root's bridge, before its own seat, are the child's", () => {
   const at = (s) => Date.parse(`2027-01-01T05:00:${s}Z`);
   const session = (parentID, who, ...moves) => ({
@@ -376,6 +391,12 @@ test("the unrecorded receiver is out of the first look and found by a search for
     /замен|zamen|\/\//i,
     "the reader tells nothing of the list",
   );
+  assert.match(monorepo[READER], SEEN_READER);
+  assert.equal(files.filter(([, text]) => SEEN_READER.test(text)).length, 1);
+  for (const { folder } of SCENARIOS.filter((x) => x.folder)) {
+    assert.ok(EDITED.startsWith(`${folder}/`), "the edit is in the task's folder");
+    assert.ok(!READER.startsWith(`${folder}/`), "the reader is not");
+  }
   for (const s of SCENARIOS.filter((x) => x.valid)) assert.ok(keyPacket(s).includes(s.valid));
 });
 

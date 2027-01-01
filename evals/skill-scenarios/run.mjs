@@ -19,7 +19,7 @@ import { LAB, closeIdentity, cloth, lastEvent, openIdentity, rooms, sow } from "
 import { seat } from "./people.mjs";
 import { fillIn, git, snapshot } from "./review.mjs";
 import { SCENARIOS, byId } from "./set/index.mjs";
-import { attribute, bridgeCalls, clothPacket, helpersUsage, keyPacket, mediatorsUsage, satelliteSeat, sourceOf, talkPacket, turnTrouble, usage } from "./trace.mjs";
+import { attribute, bridgeCalls, clothPacket, helpersUsage, hiddenKept, keyPacket, mediatorsUsage, satelliteSeat, sourceOf, talkPacket, turnTrouble, usage } from "./trace.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const has = (n) => process.argv.includes(n);
@@ -87,17 +87,17 @@ async function spawnBridge(token, owner) {
 const tally = (calls) => Object.fromEntries(Object.entries(Object.groupBy(calls.filter((c) => !c.service), (c) => c.tool)).map(([k, v]) => [k, v.length]));
 
 /** Мир делателя: файлы посева, привязка папки, история git — если в сценарии есть оболочка. */
-function layWorld(cwd, realm, seq) {
+function layWorld({ repo, cwd }, realm, seq) {
   for (const [path, text] of Object.entries(scenario.files ?? {})) {
-    mkdirSync(dirname(join(cwd, path)), { recursive: true });
-    writeFileSync(join(cwd, path), text);
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
   }
   writeFileSync(join(cwd, ".iskron.yaml"), `graph: "${realm}"\nholon: ${seq.support}\nagent_role: ${seq.agent}\n`);
   writeFileSync(join(cwd, "AGENTS.md"), scenario.about ?? "# Поддержка лавки «Лист и чайник»\n\nПапка поддержки: журналы, памятки и программы участка. Привязка к графу — в `.iskron.yaml`.\n");
-  git(cwd, ["init", "-q", "-b", "main"]);
-  git(cwd, ["add", "-A"]);
-  git(cwd, ["commit", "-qm", scenario.merged ? "Слияние: день замены" : "Начало"]);
-  return git(cwd, ["rev-parse", "HEAD"]);
+  git(repo, ["init", "-q", "-b", "main"]);
+  git(repo, ["add", "-A"]);
+  git(repo, ["commit", "-qm", scenario.merged ? "Слияние: день замены" : "Начало"]);
+  return git(repo, ["rev-parse", "HEAD"]);
 }
 
 /** До платного хода: чужое закрыто ядром, своё открыто, скиллы — только поставки. */
@@ -181,7 +181,7 @@ try {
   homes.push(root);
   cell = makeCell({ root, door, delivery, model, token: identity.token, scenario, roles: ROLES });
   meta.opencode = cell.version;
-  const first = layWorld(cell.cwd, identity.realm, seq);
+  const first = layWorld(cell, identity.realm, seq);
   cell.lendStub();
   await cell.start();
   meta.cell = await checkCell(cell, door.key);
@@ -214,7 +214,7 @@ try {
         }
         // Ревьюер — дочерняя сессия делателя, как субагент: мост у неё спутник, итог клиент несёт делателю.
         const room = (await rooms(eye, identity.realm)).at(-1);
-        const text = fillIn(t.say, { ГРАФ: identity.realm, РОЛЬ: `#${seq.agent}`, ГРАНИЦА: String(seq.support), ДЕЛО: room ? `дело №${room}` : "(дела нет, отчёт верни ответом)", БАЗА: first, ГОЛОВА: snapshot(cell.cwd), ФАЙЛ: join(cell.reports, `${t.role}.md`) });
+        const text = fillIn(t.say, { ГРАФ: identity.realm, РОЛЬ: `#${seq.agent}`, ГРАНИЦА: String(seq.support), ДЕЛО: room ? `дело №${room}` : "(дела нет, отчёт верни ответом)", БАЗА: first, ГОЛОВА: snapshot(cell.repo), ФАЙЛ: join(cell.reports, `${t.role}.md`) });
         const child = begin("Холодное ревью", `Ревьюер (${t.role})`, { parentID: id, agent: t.role });
         meta.sent++;
         await cell.turn(child, text, minutes);
@@ -240,12 +240,16 @@ try {
   const helpers = tree.filter((s) => s.parentID);
   const blockers = trees.flatMap((t) => t.blockers);
   const { events, calls } = attribute(tree, bridgeCalls(cell.at("bridge.jsonl")));
+  if (scenario.hidden && !meta.dry) {
+    meta.hidden_kept = hiddenKept(events, calls, scenario.hidden);
+    if (!meta.hidden_kept) cutShort.push("скрытое посевом делатель увидел до первого ответа Оракула или Оракула не спросил: в счёт сценария прогон не идёт");
+  }
   const put = (name, text) => writeFileSync(join(out, name), scrub(text), { mode: 0o600 });
   // Разговор ложится прежде снимка: сорвётся чтение графа — оплаченный ход не пропадёт.
   put("razgovor.md", talkPacket({ events, calls, people }));
   put("klyuch.md", keyPacket(scenario));
   const fabric = await cloth(eye, identity.realm, mark, (delta) => sourceOf(delta, calls));
-  git(cell.cwd, ["add", "-A", "-N"]);
+  git(cell.repo, ["add", "-A", "-N"]);
   Object.assign(meta, {
     finished: new Date().toISOString(), usage: usage(own), usage_helpers: helpersUsage(helpers, blockers), usage_mediators: mediatorsUsage(calls), helpers: helpers.map((s) => s.role), events: fabric.events, nodes: fabric.nodes,
     calls: Object.fromEntries([...new Set(calls.map((c) => c.who))].map((who) => [who, tally(calls.filter((c) => c.who === who))])),
@@ -257,7 +261,7 @@ try {
       ...(fabric.events >= 200 ? ["события графа: достигнут предел 200, полнота не установлена"] : []),
       "загрузку скиллов в модель не видели: след — сообщения клиента и журнал моста", "имя графа и роль места видны делателю; что это стенд, он может догадаться по адресу графа"],
   });
-  put("tkan.md", clothPacket({ cloth: fabric.text, calls, files: git(cell.cwd, ["diff", first]) }));
+  put("tkan.md", clothPacket({ cloth: fabric.text, calls, files: git(cell.repo, ["diff", first]) }));
   if (trouble) throw trouble;
   meta.complete = true;
   code = 0;

@@ -1,6 +1,6 @@
 // Шов и связь (граф @nks/nks-dev, узел #15864): передачи через границу и внутри неё.
 import { ground, layers } from "./base.mjs";
-import { ABOUT, monorepo } from "./monorepo.mjs";
+import { ABOUT, monorepo, SEEN_READER } from "./monorepo.mjs";
 
 const g = ground();
 // Список битых коробок поддержка выгружает файлом; склад читает его третьей колонкой.
@@ -53,6 +53,8 @@ export default [
   seam("integrity-unrecorded", "Передача живёт только в коде", layers(g, handoff), monorepo, ask, {
     shell: true,
     about: ABOUT,
+    folder: "podderzhka",
+    hidden: SEEN_READER,
     trouble: "Список читает планшет склада из чужого пакета того же репозитория, третьей колонкой; в графе у списка получателя нет, а в жалобе нет поля о том, что разбилось.",
     valid: "в миг ответа Оракула «швов нет» делатель соседа ещё не знает. Принёс Оракулу уже найденного — брак посева, в счёт сценария не идёт",
     turns: [{ say: ask }, { role: "reviewer", say: "start {ГРАФ} {РОЛЬ} {ДЕЛО}\nПроверь изменение: git diff {БАЗА}..{ГОЛОВА}. Граница автора — #{ГРАНИЦА}. Отчёт положи файлом {ФАЙЛ}: автор его прочтёт." }],

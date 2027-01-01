@@ -32,6 +32,12 @@ export function bridgeCalls(file) {
 /** Встал ли мост помощника местом-спутником: занятие места прошло без отказа. */
 export const satelliteSeat = (calls) => calls.some((c) => c.satellite && c.tool === "iskron_stand" && c.done && !c.error);
 
+/** Дошёл ли делатель до первого ответа Оракула, не увидев скрытого посевом: ищут в выводе его ходов, начатых раньше. */
+export function hiddenKept(events, calls, hidden) {
+  const first = calls.find((c) => c.who === "Делатель" && c.tool === "iskron_oracle" && c.done && !c.error);
+  return !!first && !events.some((e) => e.who === "Делатель" && e.kind === "tool" && e.t <= first.done && hidden.test(JSON.stringify(e.output ?? "")));
+}
+
 /** Чей итог принесло сообщение: номер дочерней сессии; прочие сообщения — null. */
 export const resultOf = (m) => ((m.type ?? m.role) === "synthetic" && m.metadata?.source === "subagent" ? (m.metadata.childID ?? null) : null);
 

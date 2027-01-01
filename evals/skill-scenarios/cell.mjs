@@ -68,7 +68,9 @@ export async function openDoor(model) {
 
 export function makeCell({ root, door, delivery, model, token, scenario, roles }) {
   const at = (...p) => join(root, ...p);
-  const [home, cwd, oc, reports] = [at("home"), at("lavka"), at("home/.config/opencode"), at("otchety")];
+  const [home, cwd, oc, reports] = [at("home"), at("lavka", scenario.folder ?? ""), at("home/.config/opencode"), at("otchety")];
+  // Репозиторий целиком; папка задачи — он сам или один его участок.
+  const repo = at("lavka");
   for (const d of [cwd, reports, join(oc, "plugins"), join(oc, "skill"), join(oc, "agents"), at("home/.local/share"), at("home/.local/state"), at("home/.cache"), at("home/tmp")]) mkdirSync(d, { recursive: true });
   mkdirSync(at("auth"), { mode: 0o700 });
   writeFileSync(at("auth/token"), token + "\n", { mode: 0o600 });
@@ -88,7 +90,7 @@ export function makeCell({ root, door, delivery, model, token, scenario, roles }
     JSON.stringify({
       $schema: "https://opencode.ai/config.json",
       model,
-      permissions: [{ action: "*", resource: "*", effect: "deny" }, ...allow.map((action) => ({ action, resource: "*", effect: "allow" })), ...[join(oc, "skill"), reports, at("home/tmp")].map((d) => ({ action: "external_directory", resource: `${d}/*`, effect: "allow" }))],
+      permissions: [{ action: "*", resource: "*", effect: "deny" }, ...allow.map((action) => ({ action, resource: "*", effect: "allow" })), ...[repo, join(oc, "skill"), reports, at("home/tmp")].map((d) => ({ action: "external_directory", resource: `${d}/*`, effect: "allow" }))],
       providers: { [providerID]: door.provider },
     }),
   );
@@ -138,7 +140,7 @@ export function makeCell({ root, door, delivery, model, token, scenario, roles }
   }
 
   return {
-    root, home, cwd, reports, skills, opencode, inside, lendStub, api, at,
+    root, home, cwd, repo, reports, skills, opencode, inside, lendStub, api, at,
     version: spawnSync(opencode, ["--version"], { encoding: "utf8" }).stdout.trim(),
     async start() {
       serve = spawn("/usr/bin/sandbox-exec", ["-f", at("cell.sb"), opencode, "serve", "--hostname", "127.0.0.1", "--port", String(port), "--print-logs", "--log-level", "warn"], { env, cwd, stdio: ["ignore", "pipe", "pipe"] });
