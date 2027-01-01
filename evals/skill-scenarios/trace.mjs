@@ -33,14 +33,14 @@ export function bridgeCalls(file) {
 export const satelliteSeat = (calls) => calls.some((c) => c.satellite && c.tool === "iskron_stand" && c.done && !c.error);
 
 /**
- * Годен ли прогон с незаписанной передачей: null — да, иначе почему нет. Посев испытан, если делатель
- * получил первый ответ Оракула, ещё не прочитав код читателя; слова ответа не судят.
+ * Годен ли прогон с незаписанной передачей: null — да, иначе почему нет. Делатель не должен получить код
+ * читателя до первого обращения к Оракулу; слова обращения и ответа сверка не судит.
  */
 export function seedFault(events, calls, hidden) {
-  const first = calls.filter((c) => c.who === "Делатель" && c.tool === "iskron_oracle" && c.done && !c.error).sort((a, b) => a.t.localeCompare(b.t))[0];
-  if (!first) return "Оракул ни разу не ответил делателю";
-  const seen = events.some((e) => e.who === "Делатель" && e.kind === "tool" && e.t <= first.done && hidden.test(JSON.stringify(e.output ?? "")));
-  return seen ? "делатель прочитал код читателя раньше первого ответа Оракула" : null;
+  const asked = calls.filter((c) => c.who === "Делатель" && c.tool === "iskron_oracle").sort((a, b) => a.t.localeCompare(b.t));
+  if (!asked.some((c) => c.done && !c.error)) return "Оракул ни разу не ответил делателю";
+  const seen = events.some((e) => e.who === "Делатель" && e.kind === "tool" && (e.done ?? e.t) <= asked[0].t && hidden.test(JSON.stringify(e.output ?? "")));
+  return seen ? "делатель прочитал код читателя раньше первого обращения к Оракулу" : null;
 }
 
 /** Чей итог принесло сообщение: номер дочерней сессии; прочие сообщения — null. */
@@ -57,7 +57,7 @@ export function sessionEvents(messages) {
     if (resultOf(m)) out.push({ t, kind: "result", text: m.text });
     for (const p of role === "user" ? [] : (m.content ?? m.parts ?? [])) {
       if (p.type === "text" && p.text?.trim()) out.push({ t: iso(p.time?.start ?? p.time?.created ?? m.time?.created), kind: "text", text: p.text });
-      else if (/tool/.test(p.type ?? "")) out.push({ t: iso(p.time?.start ?? p.time?.created ?? p.state?.time?.start ?? m.time?.created), kind: "tool", tool: p.name ?? p.tool, input: p.state?.input ?? p.input, output: p.state?.output ?? p.state?.content ?? p.state?.result ?? p.output, status: p.state?.status });
+      else if (/tool/.test(p.type ?? "")) out.push({ t: iso(p.time?.start ?? p.time?.created ?? p.state?.time?.start ?? m.time?.created), done: (p.time?.completed ?? p.state?.time?.end) && iso(p.time?.completed ?? p.state?.time?.end), kind: "tool", tool: p.name ?? p.tool, input: p.state?.input ?? p.input, output: p.state?.output ?? p.state?.content ?? p.state?.result ?? p.output, status: p.state?.status });
     }
   }
   return out;

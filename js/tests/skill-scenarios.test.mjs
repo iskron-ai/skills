@@ -264,8 +264,15 @@ test("every word and call names its speaker: the doer, the second root session, 
   assert.match(talk, /ход в граф \(Помощник reader\)/);
 });
 
-test("a run counts only when the receiver's code was not read before the first Oracle answer", () => {
-  const saw = (t, output) => ({ who: "Делатель", kind: "tool", tool: "shell", t, output });
+test("a run counts only when the receiver's code was not read before the first Oracle call", () => {
+  const saw = (t, output, done) => ({
+    who: "Делатель",
+    kind: "tool",
+    tool: "shell",
+    t,
+    done,
+    output,
+  });
   const said = (t, done, answer) => ({ who: "Делатель", tool: "iskron_oracle", t, done, answer });
   // The live answer of run 7437, 1 January 2027: no receiver, and no «no seams» either.
   const first = said(
@@ -278,7 +285,11 @@ test("a run counts only when the receiver's code was not read before the first O
   const fault = (events, calls = [first, later]) => seedFault(events, calls, SEEN_READER);
   assert.equal(fault([saw("05:01", "podderzhka"), saw("05:30", code)]), null);
   assert.match(fault([saw("05:01", code)]), /раньше/);
-  assert.match(fault([saw("05:15", code)]), /раньше/, "beside the call: known by the answer");
+  assert.equal(fault([saw("05:15", code, "05:16")]), null, "read after the question was put");
+  assert.equal(fault([saw("05:01", code, "05:30")]), null, "started before, its output came later");
+  assert.match(fault([saw("05:01", code, "05:09")]), /раньше/);
+  const failed = { ...first, error: true };
+  assert.equal(fault([saw("05:30", code)], [failed, later]), null, "a failed call is a call");
   assert.match(
     fault([saw("05:01", code)], [later, first]),
     /раньше/,
@@ -288,6 +299,19 @@ test("a run counts only when the receiver's code was not read before the first O
   assert.equal(fault([{ ...saw("05:01", code), who: "Ревьюер (reviewer)" }]), null);
   for (const calls of [[], [{ ...first, error: true }], [{ ...first, done: undefined }]])
     assert.match(fault([], calls), /ни разу/);
+});
+
+test("a tool move carries the time its output came, in both message shapes", () => {
+  const at = (s) => Date.parse(`2027-01-01T05:00:${s}Z`);
+  const done = (part) =>
+    sessionEvents([
+      { type: "assistant", time: { created: at("10") }, content: [{ type: "tool", ...part }] },
+    ])[0].done;
+  const time = { created: at("10"), completed: at("20") };
+  assert.equal(done({ name: "shell", time }), "2027-01-01T05:00:20.000Z");
+  const state = { time: { start: at("10"), end: at("20") } };
+  assert.equal(done({ tool: "shell", state }), "2027-01-01T05:00:20.000Z");
+  assert.equal(done({ name: "shell" }), undefined);
 });
 
 test("a child's reads through the root's bridge, before its own seat, are the child's", () => {
