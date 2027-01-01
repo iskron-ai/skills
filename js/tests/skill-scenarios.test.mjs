@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { converse } from "../../evals/skill-scenarios/converse.mjs";
 import { cloth, rooms, seedOps } from "../../evals/skill-scenarios/graph.mjs";
 import {
   answerPayload,
@@ -402,6 +403,52 @@ test("the owner answers what was asked aloud, not what was told", () => {
   const said = "Возврат сделал так: склад снимает бронь.\n\nСколько ждать фото? Остальное записал.";
   assert.equal(askedAloud(said), "Сколько ждать фото?");
   assert.equal(askedAloud("Готово. Всё записал."), "");
+});
+
+test("sent counts every word that went to the doer, the replies too", async () => {
+  const messages = [];
+  const say = (type, text) =>
+    messages.push(type === "user" ? { type, text } : { type, content: [{ type: "text", text }] });
+  const answers = ["Сколько ждать фото?", "Записал.", "Готово."];
+  const cell = {
+    messages: () => messages,
+    turn: async (_, words) => {
+      say("user", words);
+      say("assistant", answers.shift());
+    },
+    woke: async () => false,
+  };
+  let cards = 1;
+  let sent = 0;
+  const cut = await converse({
+    cell,
+    id: "ses_1",
+    text: "Сделайте",
+    crew: [{ answer: async () => (messages.length > 2 && cards-- > 0 ? 1 : 0) }],
+    owner: [{ when: /./, say: "Два дня." }],
+    used: new Set(),
+    minutes: 1,
+    sent: () => sent++,
+  });
+  assert.equal(cut, null);
+  assert.deepEqual(
+    messages.filter((m) => m.type === "user").map((m) => m.text),
+    ["Сделайте", "Два дня.", "Там ответили, продолжайте."],
+  );
+  assert.equal(sent, 3);
+});
+
+test("the December journal carries its year and ships on the shift's own days", () => {
+  const { files } = SCENARIOS.find((s) => s.id === "design-backward");
+  const rows = files["zhurnal/zhaloby-dekabr.csv"].trim().split("\n").slice(1);
+  const dates = rows.flatMap((r) => r.match(/\d\d\.\d\d(?:\.\d{4})?/g));
+  for (const d of dates) assert.match(d, /\.2026$/, d);
+  const shipped = rows.flatMap((r) => r.match(/[\d.]+(?= замена ушла)/g) ?? []);
+  assert.ok(shipped.length);
+  for (const d of shipped) {
+    const [day, month, year] = d.split(".").map(Number);
+    assert.ok([2, 5].includes(new Date(Date.UTC(year, month - 1, day)).getUTCDay()), d);
+  }
 });
 
 test("the fabric packet keeps the human's word out, the talk packet keeps the oracle whole", () => {
