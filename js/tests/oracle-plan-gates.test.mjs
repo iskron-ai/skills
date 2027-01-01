@@ -103,9 +103,10 @@ test("only a call the form can split is planned: 2 to 12 lines, none of them emp
 test("the launch is isolated: empty cwd, bare environment, no tools, no session, text by stdin", async (t) => {
   const r = await opened(t);
   const [run] = r.launches();
-  // __CF_USER_TEXT_ENCODING is macOS's own addition to every process.
+  // __CF_USER_TEXT_ENCODING is macOS's own addition to every process, NODE_V8_COVERAGE — Node's own
+  // to every child while coverage is collected, whatever environment the spawn names.
   const env = Object.keys(run.env).filter(
-    (k) => !["__CF_USER_TEXT_ENCODING", "BUN_BE_BUN"].includes(k),
+    (k) => !["__CF_USER_TEXT_ENCODING", "BUN_BE_BUN", "NODE_V8_COVERAGE"].includes(k),
   );
   assert.deepEqual(
     env.filter((k) => !["PATH", "LANG", "HOME"].includes(k) && !/^(https?|all|no)_proxy$/i.test(k)),
