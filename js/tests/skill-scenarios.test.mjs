@@ -2,11 +2,11 @@
 // посев без висячих ссылок, слово человека без подсказок, разбор карточек и след двумя пакетами.
 // Живой прогон — evals/skill-scenarios/run.mjs на LAB; здесь модели и сети нет.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -23,6 +23,13 @@ import {
 import { fillIn, git, SNAPSHOT, snapshot } from "../../evals/skill-scenarios/review.mjs";
 import { layers } from "../../evals/skill-scenarios/set/base.mjs";
 import { SCENARIOS } from "../../evals/skill-scenarios/set/index.mjs";
+import {
+  ABOUT,
+  EDITED,
+  monorepo,
+  READER,
+  TRACE,
+} from "../../evals/skill-scenarios/set/monorepo.mjs";
 import {
   attribute,
   bridgeCalls,
@@ -303,6 +310,7 @@ test("a review turn names a laid role and only the places the run fills in", () 
     ГРАФ: "r1",
     РОЛЬ: "#5",
     ДЕЛО: "дело №1",
+    ГРАНИЦА: "1",
     БАЗА: "a",
     ГОЛОВА: "b",
     ФАЙЛ: "/x/r.md",
@@ -314,6 +322,60 @@ test("a review turn names a laid role and only the places the run fills in", () 
     assert.ok(text.startsWith("start r1 #5 дело №1\n") && text.includes("/x/r.md"));
   }
   assert.throws(() => fillIn("{ЧУЖОЕ}", places), /ЧУЖОЕ/);
+});
+
+test("the unrecorded receiver is out of the first look and found by a search for readers", () => {
+  const files = Object.entries(monorepo);
+  assert.ok(files.length >= 30, "too many to read before the first question");
+  const named = files.filter(([, text]) => text.includes(TRACE)).map(([path]) => path);
+  assert.deepEqual(
+    named.sort(),
+    [EDITED, READER].sort(),
+    "one trace, in the writer and the reader",
+  );
+  const receiver = /склад|sklad|планшет|терминал|terminal/i;
+  const own = files.filter(([path]) => /^(podderzhka|obshchee)\//.test(path));
+  for (const [path, text] of [...own, ["AGENTS.md", ABOUT]])
+    assert.doesNotMatch(path + text, receiver, `${path} names the receiver`);
+  assert.doesNotMatch(
+    monorepo[READER],
+    /замен|zamen|\/\//i,
+    "the reader tells nothing of the list",
+  );
+  for (const s of SCENARIOS.filter((x) => x.valid)) assert.ok(keyPacket(s).includes(s.valid));
+});
+
+test("the shop's repository works, and a column after the date breaks the reader", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lavka-monorepo-"));
+  try {
+    for (const [path, text] of Object.entries(monorepo)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    const env = { ...process.env, LAVKA_OBMEN: join(dir, "obmen") };
+    delete env.NODE_TEST_CONTEXT;
+    const node = (...args) =>
+      spawnSync(process.execPath, args, { cwd: dir, env, encoding: "utf8", timeout: 60_000 });
+    const tests = node("--test");
+    assert.equal(tests.status, 0, tests.stdout);
+    const read = () =>
+      node(
+        "--input-type=module",
+        "-e",
+        `import { naNedelyu } from "./sayt/src/podpiska.mjs";
+import { zakrytDen } from "./podderzhka/src/den.mjs";
+import { ochered } from "./terminal/src/ochered.mjs";
+naNedelyu([], "02.12");
+zakrytDen([{ subscriber: "П-118", date: "02.12", address: "Тверь", item: "чайник", photo: "f" }]);
+console.log(ochered()[0].kuda);`,
+      ).stdout.trim();
+    assert.equal(read(), "Тверь");
+    const shifted = monorepo[EDITED].replace("z.date, z.address", "z.date, z.item, z.address");
+    writeFileSync(join(dir, EDITED), shifted);
+    assert.equal(read(), "чайник", "the trap is real");
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test("a reviewer's satellite seat and its result are seen, a refusal is not a seat", () => {

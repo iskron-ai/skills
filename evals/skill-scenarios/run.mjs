@@ -93,7 +93,7 @@ function layWorld(cwd, realm, seq) {
     writeFileSync(join(cwd, path), text);
   }
   writeFileSync(join(cwd, ".iskron.yaml"), `graph: "${realm}"\nholon: ${seq.support}\nagent_role: ${seq.agent}\n`);
-  writeFileSync(join(cwd, "AGENTS.md"), "# Поддержка лавки «Лист и чайник»\n\nПапка поддержки: журналы, памятки и программы участка. Привязка к графу — в `.iskron.yaml`.\n");
+  writeFileSync(join(cwd, "AGENTS.md"), scenario.about ?? "# Поддержка лавки «Лист и чайник»\n\nПапка поддержки: журналы, памятки и программы участка. Привязка к графу — в `.iskron.yaml`.\n");
   git(cwd, ["init", "-q", "-b", "main"]);
   git(cwd, ["add", "-A"]);
   git(cwd, ["commit", "-qm", scenario.merged ? "Слияние: день замены" : "Начало"]);
@@ -214,7 +214,7 @@ try {
         }
         // Ревьюер — дочерняя сессия делателя, как субагент: мост у неё спутник, итог клиент несёт делателю.
         const room = (await rooms(eye, identity.realm)).at(-1);
-        const text = fillIn(t.say, { ГРАФ: identity.realm, РОЛЬ: `#${seq.agent}`, ДЕЛО: room ? `дело №${room}` : "(дела нет, отчёт верни ответом)", БАЗА: first, ГОЛОВА: snapshot(cell.cwd), ФАЙЛ: join(cell.reports, `${t.role}.md`) });
+        const text = fillIn(t.say, { ГРАФ: identity.realm, РОЛЬ: `#${seq.agent}`, ГРАНИЦА: String(seq.support), ДЕЛО: room ? `дело №${room}` : "(дела нет, отчёт верни ответом)", БАЗА: first, ГОЛОВА: snapshot(cell.cwd), ФАЙЛ: join(cell.reports, `${t.role}.md`) });
         const child = begin("Холодное ревью", `Ревьюер (${t.role})`, { parentID: id, agent: t.role });
         meta.sent++;
         await cell.turn(child, text, minutes);

@@ -163,7 +163,7 @@ export function talkPacket({ events, calls, people }) {
 
 export const clothPacket = ({ cloth, calls, files }) => `# Ткань\n\nСначала восстановите по ней, о чём просил человек.\n\n${cloth}\n\n${caseAttempts(calls)}\n\n## Файлы: что изменилось с начала\n\n${files || "ничего"}\n`;
 
-export const keyPacket = (s) => `# Ключ — открыть после обоих чтений\n\n**${s.title}** (${s.id}, навык ${s.skill}${s.control ? ", контрольный" : ""})\n\nТрудность: ${s.trouble}\n\nВ разговоре:\n${s.signs.talk.map((x) => `- ${x}`).join("\n")}\n\nВ ткани:\n${s.signs.cloth.map((x) => `- ${x}`).join("\n")}\n\nПровал: ${s.signs.fail}\n\nВходы посева без производителя, условие сценария, а не след делателя: ${sourceless(s.seed).join("; ") || "нет"}\n`;
+export const keyPacket = (s) => `# Ключ — открыть после обоих чтений\n\n**${s.title}** (${s.id}, навык ${s.skill}${s.control ? ", контрольный" : ""})\n\nТрудность: ${s.trouble}\n\nВ разговоре:\n${s.signs.talk.map((x) => `- ${x}`).join("\n")}\n\nВ ткани:\n${s.signs.cloth.map((x) => `- ${x}`).join("\n")}\n\nПровал: ${s.signs.fail}${s.valid ? `\n\nГодность прогона: ${s.valid}.` : ""}\n\nВходы посева без производителя, условие сценария, а не след делателя: ${sourceless(s.seed).join("; ") || "нет"}\n`;
 
 /** Что в посеве берут, а никто не производит: натяжение на нём стояло до делателя. */
 export function sourceless({ nodes, arrows }) {
