@@ -3,7 +3,7 @@
 // Живой прогон — evals/skill-scenarios/run.mjs на LAB; здесь модели и сети нет.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +20,7 @@ import {
   saidTo,
   seat,
 } from "../../evals/skill-scenarios/people.mjs";
+import { fillIn, git, SNAPSHOT, snapshot } from "../../evals/skill-scenarios/review.mjs";
 import { layers } from "../../evals/skill-scenarios/set/base.mjs";
 import { SCENARIOS } from "../../evals/skill-scenarios/set/index.mjs";
 import {
@@ -29,6 +30,8 @@ import {
   helpersUsage,
   keyPacket,
   mediatorsUsage,
+  satelliteSeat,
+  sessionEvents,
   sourceless,
   sourceOf,
   talkPacket,
@@ -262,6 +265,77 @@ const made = (tool, from, to, rest = {}) => ({
   done: to && `2026-12-31T22:${to}.100Z`,
   args: {},
   ...rest,
+});
+
+test("the reviewer sees the doer's work, and the doer's branch does not change", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "lavka-snapshot-"));
+  try {
+    git(cwd, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(cwd, "a.txt"), "1\n");
+    git(cwd, ["add", "-A"]);
+    git(cwd, ["commit", "-qm", "Начало"]);
+    const base = git(cwd, ["rev-parse", "HEAD"]);
+    assert.equal(snapshot(cwd), base, "nothing changed — the doer's own head");
+    writeFileSync(join(cwd, "a.txt"), "2\n");
+    writeFileSync(join(cwd, "new.txt"), "new\n");
+    const before = git(cwd, ["status", "--porcelain"]);
+    const head = snapshot(cwd);
+    assert.equal(git(cwd, ["diff", "--name-only", `${base}..${head}`]), "a.txt\nnew.txt");
+    assert.equal(git(cwd, ["log", "-1", "--format=%s", head]), SNAPSHOT);
+    assert.equal(
+      git(cwd, ["log", "--all", "--format=%H"]),
+      base,
+      "no commit the doer did not make",
+    );
+    assert.equal(git(cwd, ["status", "--porcelain"]), before, "nor a touched index");
+    assert.equal(existsSync(join(cwd, ".git", "review-index")), false);
+    git(cwd, ["add", "-A"]);
+    git(cwd, ["commit", "-qm", "Своя"]);
+    assert.equal(snapshot(cwd), git(cwd, ["rev-parse", "HEAD"]), "a commit of the doer's own");
+    assert.throws(() => git(cwd, ["rev-parse", "nowhere"]), /git rev-parse/);
+  } finally {
+    rmSync(cwd, { recursive: true });
+  }
+});
+
+test("a review turn names a laid role and only the places the run fills in", () => {
+  const places = {
+    ГРАФ: "r1",
+    РОЛЬ: "#5",
+    ДЕЛО: "дело №1",
+    БАЗА: "a",
+    ГОЛОВА: "b",
+    ФАЙЛ: "/x/r.md",
+  };
+  const reviews = SCENARIOS.flatMap((s) => s.turns.filter((t) => t.role));
+  assert.ok(reviews.length);
+  for (const t of reviews) {
+    const text = fillIn(t.say, places);
+    assert.ok(text.startsWith("start r1 #5 дело №1\n") && text.includes("/x/r.md"));
+  }
+  assert.throws(() => fillIn("{ЧУЖОЕ}", places), /ЧУЖОЕ/);
+});
+
+test("a reviewer's satellite seat and its result are seen, a refusal is not a seat", () => {
+  const stand = (rest) => [
+    { tool: "iskron_stand", satellite: true, done: "t", error: false, ...rest },
+  ];
+  assert.equal(satelliteSeat(stand({})), true);
+  for (const no of [{ satellite: false }, { error: true }, { done: undefined }])
+    assert.equal(satelliteSeat(stand(no)), false);
+  // The message as OpenCode 2.6.7 keeps it in the parent (observed on 1 January 2027).
+  const result = {
+    type: "synthetic",
+    metadata: { source: "subagent", childID: "ses_2", agent: "reviewer", state: "completed" },
+    time: { created: Date.parse("2027-01-01T05:00:00Z") },
+    text: "STATUS: DONE",
+  };
+  const shell = { ...result, metadata: { source: "shell" }, text: "make" };
+  const events = sessionEvents([result, shell]).map((e) => ({ ...e, who: "Делатель" }));
+  assert.equal(events.length, 1);
+  const talk = talkPacket({ events, calls: [], people: [] });
+  assert.match(talk, /### Итог помощника — Делатель\n> STATUS: DONE/);
+  assert.doesNotMatch(talk, /### Человек/, "a helper's result is not the human's word");
 });
 
 test("every write names its source, and an indistinct one says so", () => {

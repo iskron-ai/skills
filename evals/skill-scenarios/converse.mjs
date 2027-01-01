@@ -5,6 +5,7 @@ import { sessionEvents, turnTrouble } from "./trace.mjs";
 const ROUNDS = 8;
 /**
  * Ход и всё, что за ним. `sent` зовут на каждое слово, ушедшее в сессию, — и на реплики человека тоже.
+ * Без text делателя уже разбудил итог помощника: разговор идёт с того, что он на него сказал.
  * Возвращает предел, на котором стенд остановил разговор, или null.
  */
 export async function converse({ cell, id, text, crew, owner, used, minutes, sent }) {
@@ -17,7 +18,8 @@ export async function converse({ cell, id, text, crew, owner, used, minutes, sen
     await cell.turn(id, words, minutes);
     settle();
   };
-  await turn(text);
+  if (text === null) settle();
+  else await turn(text);
   for (let round = 0; round < ROUNDS; round++) {
     let answered = 0;
     for (const p of crew) answered += await p.answer();

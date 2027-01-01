@@ -38,14 +38,14 @@ test("OpenCode raised with another settings folder is asked about its own, not t
   oc.config = join(r.dir, "other", "opencode");
   oc.elsewhere = "https://subscription.example";
   oc.baseURL = "https://paid.example";
-  r.attest(word({ opencode: "openai key https://subscription.example" }), "openai");
+  r.attest(word({ "opencode ~": "openai key https://subscription.example" }), "openai");
   assert.match(await outcome(r), /subscription not confirmed/);
   assert.equal(oc.asked.length, 0, "the text does not go to an address nobody spoke for");
   assert.deepEqual([...oc.bases], [oc.config]);
 
   // The same address in both folders, and the service's own is not up yet.
   oc.elsewhere = null;
-  r.attest(word({ opencode: "openai key https://paid.example" }), "openai");
+  r.attest(word({ "opencode ~": "openai key https://paid.example" }), "openai");
   oc.cold = true;
   assert.match(await outcome(r), /opencode: still raising its settings/);
   assert.equal(oc.asked.length, 0, "nor to the catalog's");
@@ -118,7 +118,7 @@ for (const [run, home, mode] of [
 test("a session with another home of the harness leaves the word given for the usual one", async (t) => {
   const other = "/tmp/dsh-other";
   const r = await machine(t, DSH, { env: { DSH_HOME: other } });
-  const usual = { dsh: "anthropic profile https://usual.example" };
+  const usual = { "dsh ~": "anthropic profile https://usual.example" };
   const words = () => JSON.parse(readFileSync(r.attestFile, "utf8")).routes;
   r.attest(word(usual, "anthropic"));
   assert.match(await outcome(r), /dsh: subscription not confirmed/);
@@ -137,7 +137,7 @@ test("a session with another home of the harness leaves the word given for the u
 
 test("a word for the usual home does not pay for another one with the same address", async (t) => {
   const r = await machine(t, DSH, { env: { DSH_HOME: "/tmp/dsh-other" } });
-  r.attest(word({ dsh: "anthropic profile https://gate.example" }, "anthropic"));
+  r.attest(word({ "dsh ~": "anthropic profile https://gate.example" }, "anthropic"));
   assert.match(await outcome(r), /dsh: subscription not confirmed/);
   assert.equal(r.launches().length, 0);
   if (noTerminal()) return;
@@ -147,6 +147,33 @@ test("a word for the usual home does not pay for another one with the same addre
     /dsh: anthropic profile https:\/\/gate\.example, home \/tmp\/dsh-other/,
   );
   assert.equal(await outcome(r), "dsh");
+});
+
+test("a word that names no home pays for none until it is given again", async (t) => {
+  const r = await machine(t, DSH);
+  // 8.52.0 wrote it so in any home; the address and the way are this home's own.
+  r.attest(word({ dsh: "anthropic profile https://gate.example" }, "anthropic"));
+  assert.match(await outcome(r), /dsh: subscription not confirmed/);
+  assert.equal(r.launches().length, 0);
+  const status = () =>
+    execFileSync(NODE, planArgv(r, ["status"]), { encoding: "utf8", env: r.env })
+      .split("\n")
+      .find((l) => l.startsWith("subscription-anthropic"));
+  assert.match(status(), /: dsh not in force, give the word again: oracle-plan attest anthropic/);
+  if (noTerminal()) return;
+  await typed(r, "attest", "anthropic", "--harness", "dsh");
+  assert.equal(status(), "subscription-anthropic: dsh at its usual home");
+  assert.equal(await outcome(r), "dsh");
+});
+
+test("a sign-in whose end cannot be read is not called due for a refresh", async (t) => {
+  const r = await machine(t, CODEX);
+  // Codex signed in, its home holds no auth.json: the sign-in lies elsewhere.
+  rmSync(join(r.dir, ".codex", "auth.json"));
+  const why = await outcome(r);
+  assert.match(why, /codex: when its sign-in ends cannot be read/);
+  assert.doesNotMatch(why, /due for a refresh|use the harness/);
+  assert.equal(r.launches().length, 0, "no model is asked");
 });
 
 test("status does not call standing a word written in a form no longer read", async (t) => {

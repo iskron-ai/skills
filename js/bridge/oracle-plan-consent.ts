@@ -97,16 +97,25 @@ export function planConsent(authDir: string, server: string, realm: string): Pla
 export const consentsTo = (consent: PlanConsent | null, run: PlanRun): boolean =>
   !!consent?.runs.some((r) => r.harness === run.harness && r.model === run.model);
 
-/** Whose word it is: the harness, and its home when that is not the usual one (#15898). */
+/** The usual home in a word's key; any other stands there by its full path. */
+const USUAL = "~";
+/** Whose word it is: the harness and its home (#15898). */
 const wordKey = (harness: PlanHarness, { home }: PlanRoute): string =>
-  home === null ? harness : `${harness} ${home}`;
+  `${harness} ${home ?? USUAL}`;
+/** 8.52.0 named no home, 8.53.0 left the usual one out: for which home it was said is unknown (#15924). */
+const homeless = (key: string): boolean => !key.includes(" ");
 
-/** The connections the person spoke for, by harness and its home. */
-function wordsOn(authDir: string, provider: string): Record<string, unknown> {
+/** Every connection the file names, the words no longer in force too. */
+function wordsSaid(authDir: string, provider: string): Record<string, unknown> {
   const row = readRow(authDir, attestFile(provider));
   const said = row?.provider === provider && row.mode === "subscription" ? row.routes : null;
   return said && typeof said === "object" ? { ...said } : {};
 }
+/** The connections the person spoke for, by harness and its home. */
+const wordsOn = (authDir: string, provider: string): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(wordsSaid(authDir, provider)).filter(([key]) => !homeless(key)),
+  );
 function writeWords(authDir: string, provider: string, routes: Record<string, unknown>): void {
   if (!Object.keys(routes).length) return unattestPlan(authDir, provider);
   writeRow(authDir, attestFile(provider), { provider, mode: "subscription", routes });
@@ -163,8 +172,12 @@ export const attestedProviders = (authDir: string): string[] =>
 export const wordsStanding = (authDir: string, provider: string): string[] =>
   Object.keys(wordsOn(authDir, provider)).map((key) => {
     const [harness, ...home] = key.split(" ");
-    return `${harness} at ${home.join(" ") || "its usual home"}`;
+    const at = home.join(" ");
+    return `${harness} at ${at === USUAL ? "its usual home" : at}`;
   });
+/** The harnesses whose word names no home and is not in force until given again (#15924). */
+export const wordsHomeless = (authDir: string, provider: string): string[] =>
+  Object.keys(wordsSaid(authDir, provider)).filter(homeless);
 
 /** Whether any graph has a word at all: without one nothing further is looked up. */
 export const planAsked = (authDir: string): boolean =>

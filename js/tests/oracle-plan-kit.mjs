@@ -193,7 +193,7 @@ export async function rig(
         version: 1,
         provider: "anthropic",
         mode: "subscription",
-        routes: { claude: "anthropic api_key default" },
+        routes: { "claude ~": "anthropic api_key default" },
         ...over,
       }),
     );

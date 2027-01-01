@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { locationPath } from "../../scripts/stand-recall-evidence.mjs";
 import { LAB } from "./graph.mjs";
+import { resultOf } from "./trace.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TEE = join(HERE, "../graph-probes/tee-bridge.mjs");
@@ -67,8 +68,8 @@ export async function openDoor(model) {
 
 export function makeCell({ root, door, delivery, model, token, scenario, roles }) {
   const at = (...p) => join(root, ...p);
-  const [home, cwd, oc] = [at("home"), at("lavka"), at("home/.config/opencode")];
-  for (const d of [cwd, join(oc, "plugins"), join(oc, "skill"), join(oc, "agents"), at("home/.local/share"), at("home/.local/state"), at("home/.cache"), at("home/tmp")]) mkdirSync(d, { recursive: true });
+  const [home, cwd, oc, reports] = [at("home"), at("lavka"), at("home/.config/opencode"), at("otchety")];
+  for (const d of [cwd, reports, join(oc, "plugins"), join(oc, "skill"), join(oc, "agents"), at("home/.local/share"), at("home/.local/state"), at("home/.cache"), at("home/tmp")]) mkdirSync(d, { recursive: true });
   mkdirSync(at("auth"), { mode: 0o700 });
   writeFileSync(at("auth/token"), token + "\n", { mode: 0o600 });
   cpSync(delivery.plugin, join(oc, "plugins/iskron.js"));
@@ -76,7 +77,9 @@ export function makeCell({ root, door, delivery, model, token, scenario, roles }
   cpSync(TEE, at("tee-bridge.mjs"));
   const skills = readdirSync(delivery.skills).filter((d) => existsSync(join(delivery.skills, d, "SKILL.md")));
   for (const d of skills) cpSync(join(delivery.skills, d), join(oc, "skill", d), { recursive: true });
-  if (scenario.helpers) for (const r of roles) writeFileSync(join(oc, "agents", `${r.name}.md`), `---\ndescription: ${JSON.stringify(r.description.ru)}\nmode: subagent\n---\n\n${r.body.ru.trim()}\n`);
+  // Роль второго делателя лежит там же, где у человека: файлом агента, а не словом в постановке.
+  const laid = scenario.helpers ? roles : roles.filter((r) => scenario.turns.some((t) => t.role === r.name));
+  for (const r of laid) writeFileSync(join(oc, "agents", `${r.name}.md`), `---\ndescription: ${JSON.stringify(r.description.ru)}\nmode: subagent\n---\n\n${r.body.ru.trim()}\n`);
   const opencode = realpathSync(spawnSync("/bin/sh", ["-c", "command -v opencode"], { encoding: "utf8" }).stdout.trim());
   const [providerID, modelID] = model.split("/");
   const allow = [...READS, "iskron_*", "edit", "write", ...(scenario.shell ? ["shell"] : []), ...(scenario.helpers ? ["subagent"] : [])];
@@ -85,7 +88,7 @@ export function makeCell({ root, door, delivery, model, token, scenario, roles }
     JSON.stringify({
       $schema: "https://opencode.ai/config.json",
       model,
-      permissions: [{ action: "*", resource: "*", effect: "deny" }, ...allow.map((action) => ({ action, resource: "*", effect: "allow" })), { action: "external_directory", resource: `${join(oc, "skill")}/*`, effect: "allow" }],
+      permissions: [{ action: "*", resource: "*", effect: "deny" }, ...allow.map((action) => ({ action, resource: "*", effect: "allow" })), ...[join(oc, "skill"), reports, at("home/tmp")].map((d) => ({ action: "external_directory", resource: `${d}/*`, effect: "allow" }))],
       providers: { [providerID]: door.provider },
     }),
   );
@@ -135,7 +138,7 @@ export function makeCell({ root, door, delivery, model, token, scenario, roles }
   }
 
   return {
-    root, home, cwd, skills, opencode, inside, lendStub, api, at,
+    root, home, cwd, reports, skills, opencode, inside, lendStub, api, at,
     version: spawnSync(opencode, ["--version"], { encoding: "utf8" }).stdout.trim(),
     async start() {
       serve = spawn("/usr/bin/sandbox-exec", ["-f", at("cell.sb"), opencode, "serve", "--hostname", "127.0.0.1", "--port", String(port), "--print-logs", "--log-level", "warn"], { env, cwd, stdio: ["ignore", "pipe", "pipe"] });
@@ -152,8 +155,9 @@ export function makeCell({ root, door, delivery, model, token, scenario, roles }
       }
       throw new Error("сервер OpenCode не поднялся за минуту");
     },
-    session(title) {
-      const s = api("POST", "/api/session", { title, location: { directory: cwd }, model: { providerID, id: modelID } });
+    /** С parentID — дочерняя сессия: плагин поднимает ей мост-спутник, итог клиент отдаёт родителю. */
+    session(title, child = {}) {
+      const s = api("POST", "/api/session", { title, location: { directory: cwd }, model: { providerID, id: modelID }, ...child });
       if (!s?.id) throw new Error("сессия не создана");
       return s.id;
     },
@@ -168,6 +172,14 @@ export function makeCell({ root, door, delivery, model, token, scenario, roles }
     async woke(id, minutes) {
       for (let t = 0; t < 60; t++) {
         if (active().includes(id)) return await quietDown(minutes), true;
+        await sleep(1000);
+      }
+      return false;
+    },
+    /** Дошёл ли до сессии итог дочерней; дошёл — дожидается, пока она на него ответит. */
+    async heard(id, child, minutes) {
+      for (let t = 0; t < 30; t++) {
+        if (this.messages(id).some((m) => resultOf(m) === child)) return await quietDown(minutes), true;
         await sleep(1000);
       }
       return false;

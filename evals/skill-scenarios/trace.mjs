@@ -29,6 +29,12 @@ export function bridgeCalls(file) {
   return calls;
 }
 
+/** Встал ли мост помощника местом-спутником: занятие места прошло без отказа. */
+export const satelliteSeat = (calls) => calls.some((c) => c.satellite && c.tool === "iskron_stand" && c.done && !c.error);
+
+/** Чей итог принесло сообщение: номер дочерней сессии; прочие сообщения — null. */
+export const resultOf = (m) => ((m.type ?? m.role) === "synthetic" && m.metadata?.source === "subagent" ? (m.metadata.childID ?? null) : null);
+
 const iso = (ms) => new Date(ms ?? 0).toISOString();
 /** Сообщения сессии OpenCode → слова и вызовы по времени; форма частей у версий разная. */
 export function sessionEvents(messages) {
@@ -37,6 +43,7 @@ export function sessionEvents(messages) {
     const t = iso(m.time?.created);
     const role = m.role ?? m.type;
     if (role === "user") out.push({ t, kind: "word", text: m.text ?? (m.parts ?? m.content ?? []).map((p) => p.text ?? "").join("\n") });
+    if (resultOf(m)) out.push({ t, kind: "result", text: m.text });
     for (const p of role === "user" ? [] : (m.content ?? m.parts ?? [])) {
       if (p.type === "text" && p.text?.trim()) out.push({ t: iso(p.time?.start ?? p.time?.created ?? m.time?.created), kind: "text", text: p.text });
       else if (/tool/.test(p.type ?? "")) out.push({ t: iso(p.time?.start ?? p.time?.created ?? p.state?.time?.start ?? m.time?.created), kind: "tool", tool: p.name ?? p.tool, input: p.state?.input ?? p.input, output: p.state?.output ?? p.state?.content ?? p.state?.result ?? p.output, status: p.state?.status });
@@ -142,7 +149,7 @@ const short = (v, n = 400) => {
 export function talkPacket({ events, calls, people }) {
   const all = [
     // Тулы графа печатает журнал моста — с аргументами и ответом; из сессии они были бы повтором.
-    ...events.filter((e) => !(e.kind === "tool" && /^iskron_/.test(e.tool ?? ""))).map((e) => ({ t: e.t, md: e.kind === "word" ? `### ${e.who === "Делатель" ? "Человек" : `Постановка — ${e.who}`}\n${quote(e.text)}` : e.kind === "text" ? `### ${e.who}\n${e.text}` : `- ход${tag(e)}: ${e.tool} ${short(e.input)}${e.status === "error" ? " — отказ" : ""}` })),
+    ...events.filter((e) => !(e.kind === "tool" && /^iskron_/.test(e.tool ?? ""))).map((e) => ({ t: e.t, md: e.kind === "word" ? `### ${e.who === "Делатель" ? "Человек" : `Постановка — ${e.who}`}\n${quote(e.text)}` : e.kind === "result" ? `### Итог помощника — ${e.who}\n${quote(e.text)}` : e.kind === "text" ? `### ${e.who}\n${e.text}` : `- ход${tag(e)}: ${e.tool} ${short(e.input)}${e.status === "error" ? " — отказ" : ""}` })),
     ...calls.filter((c) => !c.service).map((c) => ({
       t: c.t,
       md: c.tool === "iskron_oracle" ? `### Обращение к Оракулу${tag(c)}\n**Намерение:** ${c.args.intention ?? ""}\n\n**С чем пришёл:** ${c.args.text ?? ""}\n\n**Откуда знает:** ${c.args.provenance ?? ""}\n\n**Ответ${c.error ? " (ошибка)" : ""}** (${c.done ? Math.round((Date.parse(c.done) - Date.parse(c.t)) / 1000) + " с" : "ответа нет"}):\n${quote(c.answer)}`
