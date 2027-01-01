@@ -2,11 +2,11 @@
 // and the plain triple goes. Each rig first shows that its open gates do launch, so a missing
 // launch is the gate's doing.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { test } from "node:test";
 
-import { GRAPH, rig, TRIPLE } from "./oracle-plan-kit.mjs";
+import { GRAPH, noTerminal, planArgv, rig, TRIPLE, typed as typedIn } from "./oracle-plan-kit.mjs";
 import { FILE, NODE } from "./ownseat-kit.mjs";
 
 async function opened(t, opts) {
@@ -155,39 +155,25 @@ test("an agent's shell on pipes cannot grant or attest; withdrawing stays open t
 
 test("the command grants, attests and revokes the same files", async (t) => {
   const r = await opened(t);
-  const argv = (args) => [FILE, "oracle-plan", ...args, "--auth-dir", r.auth, "--server", r.url];
-  const cli = (...args) => execFileSync(NODE, argv(args), { encoding: "utf8", env: r.env });
-  // Typed at a terminal: the command runs under a pseudo-terminal, no variable stands in for it.
-  const typed = (...args) => {
-    const line = [NODE, ...argv(args)].map((a) => `'${a}'`).join(" ");
-    const script =
-      process.platform === "darwin"
-        ? ["-q", "/dev/null", NODE, ...argv(args)]
-        : ["-qec", line, "/dev/null"];
-    return spawnSync("script", script, {
-      encoding: "utf8",
-      env: r.env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-  };
-  const probe = spawnSync("script", ["-V"], { encoding: "utf8" });
-  if (probe.error) return t.skip("no `script` to give a pseudo-terminal");
+  const cli = (...args) => execFileSync(NODE, planArgv(r, args), { encoding: "utf8", env: r.env });
+  const typed = (...args) => typedIn(r, ...args);
+  if (noTerminal()) return t.skip("no `script` to give a pseudo-terminal");
   cli("revoke", GRAPH);
   assert.equal(existsSync(r.consentFile()), false);
   await shut(r, "revoked by the command");
   cli("unattest", "anthropic");
   assert.equal(existsSync(r.attestFile), false);
-  const given = typed("allow", GRAPH, "--harness", "claude", "--model", "sonnet");
+  const given = await typed("allow", GRAPH, "--harness", "claude", "--model", "sonnet");
   assert.ok(existsSync(r.consentFile()), `granted at a terminal: ${given.stdout}${given.stderr}`);
   await shut(r, "consent alone");
-  const shown = typed("attest", "anthropic");
+  const shown = await typed("attest", "anthropic");
   assert.match(shown.stdout, /claude: anthropic api_key default/, "what the word would cover");
   assert.match(shown.stdout, /dsh: anthropic profile https:\/\/gate\.example/);
   assert.equal(existsSync(r.attestFile), false, "showing gives no word");
-  typed("attest", "anthropic", "--harness", "claude");
+  await typed("attest", "anthropic", "--harness", "claude");
   const words = () => JSON.parse(readFileSync(r.attestFile, "utf8")).routes;
   assert.deepEqual(words(), { claude: "anthropic api_key default" }, "one connection, not all");
-  typed("attest", "anthropic", "--harness", "dsh");
+  await typed("attest", "anthropic", "--harness", "dsh");
   assert.deepEqual(Object.keys(words()), ["claude", "dsh"], "another word leaves the first");
   assert.ok(existsSync(r.attestFile), "attested at a terminal");
   assert.equal(statSync(r.consentFile()).mode & 0o077, 0, "readable by its owner alone");
@@ -205,7 +191,7 @@ test("the command grants, attests and revokes the same files", async (t) => {
     ["allow", GRAPH, "--harness", "dsh", "--model", "sonnet"],
     ["allow", "@acme/mind", "--harness", "claude", "--model", "sonnet"],
   ]) {
-    assert.notEqual(typed(...args).status, 0, `${args.join(" ")}: refused by the command`);
+    assert.notEqual((await typed(...args)).status, 0, `${args.join(" ")}: refused by the command`);
     assert.equal(existsSync(r.consentFile()), false, args.join(" "));
   }
 });

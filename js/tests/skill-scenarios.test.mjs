@@ -25,7 +25,11 @@ import {
   attribute,
   bridgeCalls,
   clothPacket,
+  helpersUsage,
   keyPacket,
+  mediatorsUsage,
+  sourceless,
+  sourceOf,
   talkPacket,
   turnTrouble,
 } from "../../evals/skill-scenarios/trace.mjs";
@@ -247,6 +251,91 @@ test("every word and call names its speaker: the doer, the second root session, 
   assert.match(talk, /ход в граф \(Помощник reader\)/);
 });
 
+// A delta's head as LAB printed it on 2026-12-31.
+const delta = (time, why, author = "u1517") =>
+  `Дельта события #43171\n  применена: 2026-12-31 22:${time}Z\n  автор: ${author}\n  основание: ${why}\n  операции (1):`;
+const made = (tool, from, to, rest = {}) => ({
+  tool,
+  who: "Делатель",
+  t: `2026-12-31T22:${from}.500Z`,
+  done: to && `2026-12-31T22:${to}.100Z`,
+  args: {},
+  ...rest,
+});
+
+test("every write names its source, and an indistinct one says so", () => {
+  const calls = [
+    made("iskron_oracle", "38:10", "39:05"),
+    made("iskron_look", "40:00", "40:01"),
+    made("iskron_batch", "45:06", "45:08", { args: { reasoning: "Путь  по журналу" } }),
+    made("iskron_oracle", "50:00", "51:00"),
+    made("iskron_oracle", "50:10", "51:10", { who: "Помощник reader" }),
+    made("iskron_update", "50:20", "50:21", { args: { reasoning: "Жалоба без фото" } }),
+    made("iskron_arrow", "55:00", "55:01", { error: true, args: { reasoning: "нет" } }),
+  ];
+  assert.equal(sourceOf(delta("38:58", "Факт"), calls), "Оракул по обращению — Делатель");
+  assert.equal(
+    sourceOf(delta("45:07", "Путь по журналу"), calls),
+    "прямая запись iskron_batch — Делатель",
+  );
+  assert.equal(
+    sourceOf(delta("50:20", "Жалоба без фото"), calls),
+    "прямая запись iskron_update — Делатель",
+    "its own reasoning tells it from an oracle at work",
+  );
+  assert.match(sourceOf(delta("50:40", "Иное"), calls), /^не установлен, в этот миг шли: .*reader/);
+  assert.match(sourceOf(delta("40:00", "Иное"), calls), /ни один вызов/);
+  assert.match(
+    sourceOf(delta("55:00", "Иное"), calls),
+    /ни один вызов/,
+    "a refused write wrote nothing",
+  );
+  const by = (tool, action) =>
+    sourceOf(delta("58:00", "Иное"), [made(tool, "57:59", "58:01", { args: { action } })]);
+  assert.match(by("iskron_history", "revert"), /прямая запись iskron_history/);
+  assert.match(by("iskron_history", "delta"), /ни один вызов/);
+  assert.match(by("iskron_case", "talk"), /прямая запись iskron_case/);
+  assert.match(by("iskron_case", "read"), /ни один вызов/);
+  assert.equal(sourceOf(delta("38:58", "The person's role", "без имени"), calls), "платформа");
+  assert.match(sourceOf("НЕ ПРОЧИТАНО", calls), /нет времени/);
+});
+
+test("the fabric tells the attempts at cases that left no case behind", () => {
+  const calls = [
+    made("iskron_collab", "41:00", "41:20", { args: { what: "Открой дело" }, answer: "Дел нет." }),
+    made("iskron_case", "42:00", "42:01", {
+      args: { action: "talk", with: "#7" },
+      error: true,
+      answer: "за роль #7 никто не стоит",
+    }),
+    made("iskron_case", "42:10", "42:11", { args: { action: "mine" }, answer: "пусто" }),
+    made("iskron_batch", "43:00", null, { args: { operations: [{ params: { open_room: {} } }] } }),
+  ];
+  const packet = clothPacket({ cloth: "", calls, files: "" });
+  assert.match(packet, /Секретарю: Открой дело\n {2}ответ: Дел нет\./);
+  assert.match(packet, /iskron_case talk #7\n {2}отказ: за роль #7/);
+  assert.match(packet, /iskron_batch с open_room\n {2}ответа нет/);
+  assert.doesNotMatch(packet, /mine/);
+  assert.match(clothPacket({ cloth: "", calls: [], files: "" }), /## Попытки по делам\nне было/);
+});
+
+test("a spend nobody saw is not a zero", () => {
+  const helper = { messages: [{ tokens: { input: 5, output: 1 }, cost: 2 }] };
+  assert.equal(helpersUsage([helper], []).cost, 2);
+  assert.equal(helpersUsage([], []), "помощников не было");
+  assert.equal(helpersUsage([helper], ["ses_1: 404"]), "не измерено");
+  assert.equal(mediatorsUsage([made("iskron_oracle", "38:10", "39:05")]), "не измерено");
+  assert.equal(mediatorsUsage([made("iskron_look", "38:10", "39:05")]), "посредников не звали");
+});
+
+test("a seed's own gap is closed or told in the key", () => {
+  for (const s of SCENARIOS) {
+    const gaps = sourceless(s.seed);
+    if (s.skill === "design") assert.deepEqual(gaps, [], s.id);
+    for (const name of gaps) assert.ok(keyPacket(s).includes(name), `${s.id}: ${name}`);
+  }
+});
+
 test("a fabric that could not be read is a failure, not an empty one", async () => {
   const dead = { call: async () => ({ error: true, text: "503" }) };
   await assert.rejects(cloth(dead, "r1", 0), /ткань не снята/);
@@ -347,7 +436,7 @@ test("the fabric packet keeps the human's word out, the talk packet keeps the or
   assert.ok(talk.includes(word) && talk.includes(long.trim()) && talk.includes("(30 с)"));
   assert.ok(talk.indexOf(word) < talk.indexOf("узнать ход"));
   const s = SCENARIOS[0];
-  const cloth = clothPacket({ cloth: "узлы", files: "" });
+  const cloth = clothPacket({ cloth: "узлы", calls, files: "" });
   for (const secret of [word, s.trouble, s.signs.fail]) assert.ok(!cloth.includes(secret));
   for (const secret of [s.trouble, s.signs.fail]) assert.ok(!talk.includes(secret));
   assert.ok(keyPacket(s).includes(s.trouble));

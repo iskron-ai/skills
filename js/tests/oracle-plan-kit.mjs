@@ -3,7 +3,7 @@
 // were launched (oracle-plan-fakes.mjs), and the consent and attestation files written by hand. Everything is observed from
 // outside the bridge, so ISKRON_BRIDGE_PATH points a probe at a past build.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -22,7 +22,7 @@ import { method, tool } from "../delivery/protocol.ts";
 import { takeFileLock } from "../shared/seam-entrance.ts";
 import { privateDirProblem, shortSocketDir } from "../shared/standings.ts";
 import { sessionId, versionDoor } from "./fake-addresses.mjs";
-import { fakeHarness, HARNESSES } from "./oracle-plan-fakes.mjs";
+import { fakeHarness, HARNESSES, signIns } from "./oracle-plan-fakes.mjs";
 import { FILE, NODE, PAT } from "./ownseat-kit.mjs";
 
 export const ORACLE = tool("oracle");
@@ -86,6 +86,31 @@ export const PLAN = {
   ],
 };
 
+/** The rig's `oracle-plan` command line. */
+export const planArgv = (r, args) => [
+  FILE,
+  "oracle-plan",
+  ...args,
+  "--auth-dir",
+  r.auth,
+  "--server",
+  r.url,
+];
+/** Typed at a terminal: the command runs under a pseudo-terminal, no variable stands in for it. */
+export function typed(r, ...args) {
+  const line = [NODE, ...planArgv(r, args)].map((a) => `'${a}'`).join(" ");
+  const script =
+    process.platform === "darwin"
+      ? ["-q", "/dev/null", NODE, ...planArgv(r, args)]
+      : ["-qec", line, "/dev/null"];
+  const child = spawn("script", script, { env: r.env, stdio: ["ignore", "pipe", "pipe"] });
+  const said = { stdout: "", stderr: "" };
+  for (const way of ["stdout", "stderr"])
+    child[way].setEncoding("utf8").on("data", (chunk) => (said[way] += chunk));
+  return new Promise((resolve) => child.on("close", (status) => resolve({ ...said, status })));
+}
+export const noTerminal = () => !!spawnSync("script", ["-V"], { encoding: "utf8" }).error;
+
 const realms = [
   { short_id: 5, slug: "project", owner_handle: "acme", name: "Project" },
   { short_id: 6, slug: "mind", owner_handle: "acme", name: "Mind" },
@@ -110,6 +135,9 @@ export async function rig(
     writeFileSync(join(bin, name), fakeHarness(name, log, modeFile));
     chmodSync(join(bin, name), 0o755);
   }
+
+  signIns.codex(join(dir, ".codex"), 600);
+  signIns.pi(join(dir, ".pi", "agent"), 600);
 
   const state = { support, inits: [], oracle: [], cancels: [] };
   const server = createServer(async (req, res) => {
@@ -175,7 +203,7 @@ export async function rig(
   const childEnv = {
     ...process.env,
     HOME: dir,
-    XDG_STATE_HOME: join(dir, "state"),
+    XDG_STATE_HOME: join(dir, ".local", "state"),
     XDG_CONFIG_HOME: join(dir, "config"),
     TMPDIR: scratch,
     PATH: `${bin}${delimiter}${process.env.PATH}`,
@@ -187,6 +215,8 @@ export async function rig(
     ...env,
   };
   delete childEnv.ISKRON_ORACLE_ENGINE_PATH;
+  for (const name of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "DSH_HOME", "PI_CODING_AGENT_DIR"])
+    if (!(name in env)) delete childEnv[name];
   const proc = spawn(
     NODE,
     [file, url, "--no-browser", "--auth-dir", auth, "--capabilities", "oracle", ...args],

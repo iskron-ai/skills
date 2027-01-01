@@ -101,8 +101,9 @@ export async function lastEvent(bridge, realm) {
 /**
  * Ткань после прогона: что изменилось с посева, карточки всех узлов, дела целиком. Без истории, списка
  * узлов и дел ткани нет — срыв; непрочитанная карточка стоит в пакете своей строкой и в `unread`.
+ * `source` называет по тексту события, чья это запись.
  */
-export async function cloth(bridge, realm, mark) {
+export async function cloth(bridge, realm, mark, source) {
   const unread = [];
   const ask = async (tool, args) => {
     const r = await bridge.call(tool, { realm, ...args });
@@ -119,7 +120,10 @@ export async function cloth(bridge, realm, mark) {
   const history = await need("iskron_history", { action: "realm", limit: 200 });
   const fresh = numbers(history, /event=(\d+)/g).filter((e) => e > mark).sort((a, b) => a - b);
   out.push(`## Новых событий после посева: ${fresh.length}${fresh.length >= 200 ? " — предел страницы, полнота не установлена" : ""}`);
-  for (const event_id of fresh) out.push(`### Событие ${event_id}\n${await ask("iskron_history", { action: "delta", event_id })}`);
+  for (const event_id of fresh) {
+    const delta = await ask("iskron_history", { action: "delta", event_id });
+    out.push(`### Событие ${event_id}\nИсточник записи: ${source(delta)}\n${delta}`);
+  }
   out.push(`## Обзор\n${await ask("iskron_orient", {})}`, `## Натяжения\n${await ask("iskron_orient", { lens: "tensions", verbose: true })}`);
   let top = 0;
   for (let offset = 0; ; offset += 100) {

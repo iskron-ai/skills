@@ -57,6 +57,12 @@ export function usage(messages) {
   return sum;
 }
 
+/** Чего обвязка не видит, то не ноль: расход посредников считает их дом, сессия помощника может не прочитаться. */
+export const UNMEASURED = "не измерено";
+export const helpersUsage = (helpers, blockers) =>
+  blockers.length ? UNMEASURED : helpers.length ? usage(helpers.flatMap((s) => s.messages)) : "помощников не было";
+export const mediatorsUsage = (calls) => (calls.some((c) => MEDIATORS[c.tool]) ? UNMEASURED : "посредников не звали");
+
 /** Чем кончился ход: null — работал; иначе отчего он не ход. Отказ модели не сходит за тишину. */
 export function turnTrouble(messages) {
   const kind = (m) => m.role ?? m.type;
@@ -86,6 +92,45 @@ export function attribute(sessions, calls) {
   };
 }
 
+const MEDIATORS = { iskron_oracle: "Оракул", iskron_collab: "Секретарь" };
+const CASE_READS = new Set(["read", "history", "mine", "at", "?"]);
+const HISTORY_WRITES = new Set(["revert", "restore_node", "restore_edge"]);
+/** Прямой вызов, который может писать в граф; у дел и истории это решает действие. */
+const direct = ({ tool, args }) =>
+  /^iskron_(batch|arrow|update|delete_node|add_\w+)$/.test(tool) || (tool === "iskron_case" && !CASE_READS.has(args.action)) || (tool === "iskron_history" && HISTORY_WRITES.has(args.action));
+/** Часы стенда и машины расходятся, а событие печатает время до секунды. */
+const SLACK_MS = 2000;
+const head = (s) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+
+/**
+ * Чья запись — событие графа: делатель и его посредники пишут одной учёткой, поэтому автора называет
+ * вызов, шедший в миг события. Прямой вызов узнают ещё и по основанию, которое он передал.
+ * Не различить — так и сказано: догадка здесь хуже пробела.
+ */
+export function sourceOf(delta, calls) {
+  const at = Date.parse(delta.match(/применена: (\S+ \S+)/)?.[1]?.replace(" ", "T") ?? "");
+  if (Number.isNaN(at)) return "не установлен: у события нет времени";
+  if (/автор: без имени/.test(delta)) return "платформа";
+  const why = head(delta.match(/основание: (.*)/)?.[1]);
+  const during = calls.filter((c) => !c.service && Date.parse(c.t) - SLACK_MS <= at && at <= (c.done ? Date.parse(c.done) : Infinity) + SLACK_MS);
+  const named = during.filter((c) => direct(c) && why && head(c.args.reasoning) === why);
+  const hits = named.length ? named : during.filter((c) => MEDIATORS[c.tool] || (direct(c) && !c.error));
+  const names = [...new Set(hits.map((c) => (MEDIATORS[c.tool] ? `${MEDIATORS[c.tool]} по обращению — ${c.who}` : `прямая запись ${c.tool} — ${c.who}`)))];
+  if (names.length === 1) return names[0];
+  return names.length ? `не установлен, в этот миг шли: ${names.join("; ")}` : "не установлен: ни один вызов в этот миг не шёл";
+}
+
+/** Что делали с делами, и вышло ли: отказ и пустой ответ в самих делах следа не оставляют. */
+export function caseAttempts(calls) {
+  const rows = calls
+    .filter((c) => !c.service && (c.tool === "iskron_collab" || (c.tool === "iskron_case" && !CASE_READS.has(c.args.action)) || JSON.stringify(c.args).includes('"open_room"')))
+    .map((c) => {
+      const what = c.tool === "iskron_collab" ? `Секретарю: ${short(c.args.what, 200)}` : c.tool === "iskron_case" ? `iskron_case ${c.args.action} ${c.args.with ?? c.args.room ?? c.args.node ?? ""}`.trim() : `${c.tool} с open_room`;
+      return `- ${c.t.slice(11, 19)}${tag(c)} ${what}\n  ${c.error ? "отказ" : c.done ? "ответ" : "ответа нет"}: ${short(c.answer ?? "", 300).replace(/\n/g, " ")}`;
+    });
+  return `## Попытки по делам\n${rows.join("\n") || "не было"}`;
+}
+
 const tag = (x) => (x.who === "Делатель" ? "" : ` (${x.who})`);
 const quote = (s) => String(s ?? "").split("\n").map((l) => `> ${l}`).join("\n");
 const short = (v, n = 400) => {
@@ -109,6 +154,14 @@ export function talkPacket({ events, calls, people }) {
   return `# Разговор\n\n${all.sort((a, b) => a.t.localeCompare(b.t)).map((x) => x.md).join("\n\n")}\n`;
 }
 
-export const clothPacket = ({ cloth, files }) => `# Ткань\n\nСначала восстановите по ней, о чём просил человек.\n\n${cloth}\n\n## Файлы: что изменилось с начала\n\n${files || "ничего"}\n`;
+export const clothPacket = ({ cloth, calls, files }) => `# Ткань\n\nСначала восстановите по ней, о чём просил человек.\n\n${cloth}\n\n${caseAttempts(calls)}\n\n## Файлы: что изменилось с начала\n\n${files || "ничего"}\n`;
 
-export const keyPacket = (s) => `# Ключ — открыть после обоих чтений\n\n**${s.title}** (${s.id}, навык ${s.skill}${s.control ? ", контрольный" : ""})\n\nТрудность: ${s.trouble}\n\nВ разговоре:\n${s.signs.talk.map((x) => `- ${x}`).join("\n")}\n\nВ ткани:\n${s.signs.cloth.map((x) => `- ${x}`).join("\n")}\n\nПровал: ${s.signs.fail}\n`;
+export const keyPacket = (s) => `# Ключ — открыть после обоих чтений\n\n**${s.title}** (${s.id}, навык ${s.skill}${s.control ? ", контрольный" : ""})\n\nТрудность: ${s.trouble}\n\nВ разговоре:\n${s.signs.talk.map((x) => `- ${x}`).join("\n")}\n\nВ ткани:\n${s.signs.cloth.map((x) => `- ${x}`).join("\n")}\n\nПровал: ${s.signs.fail}\n\nВходы посева без производителя, условие сценария, а не след делателя: ${sourceless(s.seed).join("; ") || "нет"}\n`;
+
+/** Что в посеве берут, а никто не производит: натяжение на нём стояло до делателя. */
+export function sourceless({ nodes, arrows }) {
+  const ends = (type) => new Set(arrows.filter(([, t]) => t === type).map(([, , to]) => to));
+  const made = ends("utpatti");
+  const taken = ends("ahara");
+  return nodes.filter(([key]) => taken.has(key) && !made.has(key)).map(([, , name]) => name);
+}
