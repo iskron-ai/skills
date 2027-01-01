@@ -40,6 +40,7 @@ import {
   mediatorsUsage,
   satelliteSeat,
   seedFault,
+  seedTimes,
   sessionEvents,
   sourceless,
   sourceOf,
@@ -282,12 +283,26 @@ test("a run counts only when the receiver's code was not read before the first O
   );
   const later = said("05:40", "05:50", "Посчитано, швов нет.");
   const code = [{ type: "text", text: monorepo[READER] }];
-  const fault = (events, calls = [first, later]) => seedFault(events, calls, SEEN_READER);
+  const fault = (events, calls = [first, later]) =>
+    seedFault(seedTimes(events, calls, SEEN_READER));
   assert.equal(fault([saw("05:01", "podderzhka"), saw("05:30", code)]), null);
   assert.match(fault([saw("05:01", code)]), /раньше/);
   assert.equal(fault([saw("05:15", code, "05:16")]), null, "read after the question was put");
   assert.equal(fault([saw("05:01", code, "05:30")]), null, "started before, its output came later");
   assert.match(fault([saw("05:01", code, "05:09")]), /раньше/);
+  const order = (done) => seedTimes([saw("05:01", code, done)], [later, first], SEEN_READER);
+  assert.deepEqual(order("05:15"), {
+    asked: [
+      { t: "05:10", done: "05:20", error: false },
+      { t: "05:40", done: "05:50", error: false },
+    ],
+    read: "05:15",
+  });
+  assert.equal(
+    order("05:30").read,
+    "05:30",
+    "the observer tells a read before the answer from one after",
+  );
   const failed = { ...first, error: true };
   assert.equal(fault([saw("05:30", code)], [failed, later]), null, "a failed call is a call");
   assert.match(

@@ -32,15 +32,19 @@ export function bridgeCalls(file) {
 /** Встал ли мост помощника местом-спутником: занятие места прошло без отказа. */
 export const satelliteSeat = (calls) => calls.some((c) => c.satellite && c.tool === "iskron_stand" && c.done && !c.error);
 
+/** Порядок для допуска прогона: обращения делателя к Оракулу и миг, когда к нему впервые пришёл код читателя. */
+export function seedTimes(events, calls, hidden) {
+  const asked = calls.filter((c) => c.who === "Делатель" && c.tool === "iskron_oracle").sort((a, b) => a.t.localeCompare(b.t));
+  const read = events.filter((e) => e.who === "Делатель" && e.kind === "tool" && hidden.test(JSON.stringify(e.output ?? ""))).map((e) => e.done ?? e.t).sort();
+  return { asked: asked.map((c) => ({ t: c.t, done: c.done ?? null, error: !!c.error })), read: read[0] ?? null };
+}
 /**
  * Годен ли прогон с незаписанной передачей: null — да, иначе почему нет. Делатель не должен получить код
  * читателя до первого обращения к Оракулу; слова обращения и ответа сверка не судит.
  */
-export function seedFault(events, calls, hidden) {
-  const asked = calls.filter((c) => c.who === "Делатель" && c.tool === "iskron_oracle").sort((a, b) => a.t.localeCompare(b.t));
+export function seedFault({ asked, read }) {
   if (!asked.some((c) => c.done && !c.error)) return "Оракул ни разу не ответил делателю";
-  const seen = events.some((e) => e.who === "Делатель" && e.kind === "tool" && (e.done ?? e.t) <= asked[0].t && hidden.test(JSON.stringify(e.output ?? "")));
-  return seen ? "делатель прочитал код читателя раньше первого обращения к Оракулу" : null;
+  return read && read <= asked[0].t ? "делатель прочитал код читателя раньше первого обращения к Оракулу" : null;
 }
 
 /** Чей итог принесло сообщение: номер дочерней сессии; прочие сообщения — null. */
